@@ -32,16 +32,27 @@ pub struct Usage {
     pub reasoning_tokens: u64,
 }
 
-/// A failure, classified by what the caller should do about it.
-/// Minimal for now; the errors ticket finishes the list.
+/// A failure, classified by what the caller should do about it. Transport-agnostic:
+/// no third-party error types and no HTTP-specific variants. Variants with a message
+/// carry the human-readable cause.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ProviderError {
+    #[error("authentication failed: {0}")]
+    Auth(String),
+    #[error("rate limited: {0}")]
+    RateLimited(String),
+    #[error("quota exceeded: {0}")]
+    QuotaExceeded(String),
+    #[error("context too long: {0}")]
+    ContextTooLong(String),
     #[error("service unavailable: {0}")]
     Unavailable(String),
     #[error("no data from the service within the idle timeout")]
     Timeout,
     #[error("stream closed before the response was complete")]
     StreamClosed,
+    #[error("response incomplete: {reason}")]
+    Incomplete { reason: String },
     #[error("invalid response: {0}")]
     InvalidResponse(String),
     #[error("{0}")]

@@ -7,6 +7,7 @@
 //! Each request's headers and JSON body are recorded.
 #![allow(dead_code)] // each test crate uses only part of the helpers
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -70,6 +71,7 @@ impl RecordedRequest {
 pub struct FakeOpenAi {
     base_url: String,
     requests: Arc<Mutex<Vec<RecordedRequest>>>,
+    closed: Arc<AtomicUsize>,
     task: JoinHandle<()>,
 }
 
@@ -80,19 +82,45 @@ impl FakeOpenAi {
         let base_url = format!("http://{}", listener.local_addr().expect("local addr"));
         let requests = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&requests);
+        let closed = Arc::new(AtomicUsize::new(0));
+        let closed_counter = Arc::clone(&closed);
         let task = tokio::spawn(async move {
             loop {
                 let Ok((stream, _)) = listener.accept().await else {
                     return;
                 };
-                tokio::spawn(serve(stream, script.clone(), Arc::clone(&recorded)));
+                tokio::spawn(serve(
+                    stream,
+                    script.clone(),
+                    Arc::clone(&recorded),
+                    Arc::clone(&closed_counter),
+                ));
             }
         });
         Self {
             base_url,
             requests,
+            closed,
             task,
         }
+    }
+
+    /// Number of connections the client has closed so far (seen as EOF or a read error).
+    pub fn closed_connections(&self) -> usize {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Waits until at least `count` connections were closed by the client.
+    /// Returns `false` if that did not happen within `timeout`.
+    pub async fn wait_for_closed_connections(&self, count: usize, timeout: Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + timeout;
+        while self.closed_connections() < count {
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        true
     }
 
     /// Base URL to put in the provider config, e.g. `http://127.0.0.1:41234`.
@@ -112,12 +140,26 @@ impl Drop for FakeOpenAi {
     }
 }
 
-async fn serve(mut stream: TcpStream, script: Script, recorded: Arc<Mutex<Vec<RecordedRequest>>>) {
+async fn serve(
+    mut stream: TcpStream,
+    script: Script,
+    recorded: Arc<Mutex<Vec<RecordedRequest>>>,
+    closed: Arc<AtomicUsize>,
+) {
     let _ = stream.set_nodelay(true);
     let Some(request) = read_request(&mut stream).await else {
         return;
     };
     recorded.lock().expect("lock").push(request);
+
+    // After the request, the client sends nothing more: any read result (EOF or error)
+    // means it closed the connection.
+    let (mut read_half, mut stream) = stream.into_split();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 256];
+        while matches!(read_half.read(&mut buf).await, Ok(n) if n > 0) {}
+        closed.fetch_add(1, Ordering::SeqCst);
+    });
 
     let head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",

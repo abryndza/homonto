@@ -1,5 +1,6 @@
 //! Mapping between domain types and the wire format.
 
+use super::errors;
 use super::wire::{
     ContentPart, InputMessage, OutputItem, OutputPart, Reasoning, Request, StreamEvent, WireUsage,
 };
@@ -74,6 +75,38 @@ pub(super) fn map_event(data: &str) -> Result<Option<ModelEvent>, ProviderError>
         StreamEvent::Completed { response } => Some(ModelEvent::Done {
             usage: usage(response.usage),
         }),
+        StreamEvent::Failed { response } => {
+            let error = response.error;
+            return Err(errors::from_error_code(
+                error.as_ref().and_then(|e| e.code.as_deref()),
+                error
+                    .as_ref()
+                    .and_then(|e| e.message.as_deref())
+                    .unwrap_or("response failed"),
+            ));
+        }
+        StreamEvent::Incomplete { response } => {
+            return Err(ProviderError::Incomplete {
+                reason: response
+                    .incomplete_details
+                    .and_then(|d| d.reason)
+                    .unwrap_or_else(|| "unknown".to_string()),
+            });
+        }
+        StreamEvent::Error {
+            code,
+            message,
+            error,
+        } => {
+            let (code, message) = match error {
+                Some(e) => (e.code.or(code), e.message.or(message)),
+                None => (code, message),
+            };
+            return Err(errors::from_error_code(
+                code.as_deref(),
+                message.as_deref().unwrap_or("error event"),
+            ));
+        }
         _ => None,
     })
 }

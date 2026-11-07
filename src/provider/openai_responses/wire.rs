@@ -42,8 +42,41 @@ pub(super) enum StreamEvent {
     OutputItemDone { item: OutputItem },
     #[serde(rename = "response.completed")]
     Completed { response: CompletedResponse },
+    #[serde(rename = "response.failed")]
+    Failed { response: FailedResponse },
+    #[serde(rename = "response.incomplete")]
+    Incomplete { response: IncompleteResponse },
+    /// Standalone error event. The code and message are top-level in the documented
+    /// shape; a nested `error` object is accepted too.
+    #[serde(rename = "error")]
+    Error {
+        code: Option<String>,
+        message: Option<String>,
+        error: Option<WireError>,
+    },
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+pub(super) struct IncompleteResponse {
+    pub incomplete_details: Option<IncompleteDetails>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct IncompleteDetails {
+    pub reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct FailedResponse {
+    pub error: Option<WireError>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct WireError {
+    pub code: Option<String>,
+    pub message: Option<String>,
 }
 
 #[derive(Deserialize)]

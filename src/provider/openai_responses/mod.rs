@@ -9,6 +9,7 @@ use crate::provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Str
 use crate::sse::SseParser;
 
 mod config;
+mod errors;
 mod mapping;
 mod wire;
 
@@ -42,6 +43,15 @@ impl OpenAiResponsesProvider {
             .send()
             .await
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = tokio::time::timeout(self.config.idle_timeout, response.text())
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            return Err(errors::from_http_status(status.as_u16(), &body));
+        }
         let (tx, stream) = ModelEventStream::channel();
         tokio::spawn(pump(response, self.config.idle_timeout, tx));
         Ok(stream)
@@ -59,7 +69,13 @@ impl Provider for OpenAiResponsesProvider {
 async fn pump(mut response: reqwest::Response, idle_timeout: Duration, tx: EventSender) {
     let mut parser = SseParser::new();
     loop {
-        let chunk = match tokio::time::timeout(idle_timeout, response.chunk()).await {
+        // Dropping the receiver cancels the request: returning drops the response,
+        // which closes the connection.
+        let next = tokio::select! {
+            _ = tx.closed() => return,
+            next = tokio::time::timeout(idle_timeout, response.chunk()) => next,
+        };
+        let chunk = match next {
             Err(_) => return fail(&tx, ProviderError::Timeout).await,
             Ok(Err(e)) => return fail(&tx, ProviderError::Unavailable(e.to_string())).await,
             Ok(Ok(None)) => return fail(&tx, ProviderError::StreamClosed).await,
