@@ -1,6 +1,8 @@
 //! Shared support code for integration tests.
 #![allow(dead_code)] // each test crate uses only part of the helpers
 
+pub mod fake_openai;
+
 use std::path::PathBuf;
 
 fn fixture_path(name: &str) -> PathBuf {

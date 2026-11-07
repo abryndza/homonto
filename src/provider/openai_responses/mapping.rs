@@ -1,0 +1,87 @@
+//! Mapping between domain types and the wire format.
+
+use super::wire::{
+    ContentPart, InputMessage, OutputItem, OutputPart, Reasoning, Request, StreamEvent, WireUsage,
+};
+use crate::conversation::{Conversation, ResponseItem};
+use crate::provider::{ModelEvent, ProviderError, Usage};
+
+const MODEL: &str = "gpt-5-mini";
+const EFFORT: &str = "low";
+
+/// Serializes the conversation into the request body.
+pub(super) fn request_body(conversation: &Conversation) -> Result<String, ProviderError> {
+    let mut input = vec![InputMessage {
+        id: None,
+        role: "developer",
+        content: vec![ContentPart {
+            kind: "input_text",
+            text: &conversation.system_prompt,
+        }],
+    }];
+    for item in &conversation.items {
+        input.push(match item {
+            ResponseItem::User { text } => InputMessage {
+                id: None,
+                role: "user",
+                content: vec![ContentPart {
+                    kind: "input_text",
+                    text,
+                }],
+            },
+            ResponseItem::Assistant { id, text } => InputMessage {
+                id: id.as_deref(),
+                role: "assistant",
+                content: vec![ContentPart {
+                    kind: "output_text",
+                    text,
+                }],
+            },
+        });
+    }
+    serde_json::to_string(&Request {
+        model: MODEL,
+        stream: true,
+        store: false,
+        include: ["reasoning.encrypted_content"],
+        reasoning: Reasoning { effort: EFFORT },
+        input,
+    })
+    .map_err(|e| ProviderError::Other(format!("cannot serialize request: {e}")))
+}
+
+/// Maps one SSE `data` payload to a model event. `Ok(None)` means "ignore".
+pub(super) fn map_event(data: &str) -> Result<Option<ModelEvent>, ProviderError> {
+    let event: StreamEvent = serde_json::from_str(data)
+        .map_err(|e| ProviderError::InvalidResponse(format!("bad event JSON: {e}")))?;
+    Ok(match event {
+        StreamEvent::OutputTextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
+        StreamEvent::OutputItemDone {
+            item: OutputItem::Message { id, role, content },
+        } if role == "assistant" => {
+            let text: String = content
+                .into_iter()
+                .filter_map(|part| match part {
+                    OutputPart::OutputText { text } => Some(text),
+                    OutputPart::Other => None,
+                })
+                .collect();
+            Some(ModelEvent::ItemCompleted(ResponseItem::Assistant {
+                id,
+                text,
+            }))
+        }
+        StreamEvent::Completed { response } => Some(ModelEvent::Done {
+            usage: usage(response.usage),
+        }),
+        _ => None,
+    })
+}
+
+fn usage(wire: WireUsage) -> Usage {
+    Usage {
+        input_tokens: wire.input_tokens,
+        output_tokens: wire.output_tokens,
+        reasoning_tokens: wire.output_tokens_details.reasoning_tokens,
+    }
+}

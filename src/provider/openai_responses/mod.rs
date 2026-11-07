@@ -1,4 +1,85 @@
-//! OpenAI Responses provider.
+//! OpenAI Responses provider (Azure). No HTTP types appear in its public API.
 
-#[derive(Debug, Default)]
-pub struct OpenAiResponsesProvider {}
+use std::time::Duration;
+
+use tokio::sync::mpsc::Sender;
+
+use crate::conversation::Conversation;
+use crate::provider::{ModelEvent, ModelEventStream, Provider, ProviderError, StreamFuture};
+use crate::sse::SseParser;
+
+mod config;
+mod mapping;
+mod wire;
+
+pub use config::OpenAiResponsesConfig;
+
+type EventSender = Sender<Result<ModelEvent, ProviderError>>;
+
+#[derive(Debug)]
+pub struct OpenAiResponsesProvider {
+    config: OpenAiResponsesConfig,
+    client: reqwest::Client,
+}
+
+impl OpenAiResponsesProvider {
+    pub fn new(config: OpenAiResponsesConfig) -> Self {
+        Self {
+            config,
+            client: reqwest::Client::new(),
+        }
+    }
+
+    async fn start(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
+        // Serialized from the borrowed conversation before any background task starts.
+        let body = mapping::request_body(conversation)?;
+        let response = self
+            .client
+            .post(format!("{}/responses", self.config.base_url))
+            .header("api-key", &self.config.api_key)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
+        let (tx, stream) = ModelEventStream::channel();
+        tokio::spawn(pump(response, self.config.idle_timeout, tx));
+        Ok(stream)
+    }
+}
+
+impl Provider for OpenAiResponsesProvider {
+    fn stream<'a>(&'a self, conversation: &'a Conversation) -> StreamFuture<'a> {
+        Box::pin(self.start(conversation))
+    }
+}
+
+/// Reads the response body, parses SSE and forwards model events until the
+/// response ends, an error happens or the receiver is dropped.
+async fn pump(mut response: reqwest::Response, idle_timeout: Duration, tx: EventSender) {
+    let mut parser = SseParser::new();
+    loop {
+        let chunk = match tokio::time::timeout(idle_timeout, response.chunk()).await {
+            Err(_) => return fail(&tx, ProviderError::Timeout).await,
+            Ok(Err(e)) => return fail(&tx, ProviderError::Unavailable(e.to_string())).await,
+            Ok(Ok(None)) => return fail(&tx, ProviderError::StreamClosed).await,
+            Ok(Ok(Some(chunk))) => chunk,
+        };
+        for sse in parser.feed(&chunk) {
+            match mapping::map_event(&sse.data) {
+                Ok(Some(event)) => {
+                    let done = matches!(event, ModelEvent::Done { .. });
+                    if tx.send(Ok(event)).await.is_err() || done {
+                        return;
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => return fail(&tx, e).await,
+            }
+        }
+    }
+}
+
+async fn fail(tx: &EventSender, error: ProviderError) {
+    let _ = tx.send(Err(error)).await;
+}
