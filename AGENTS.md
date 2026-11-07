@@ -2,12 +2,12 @@
 
 ### Issue tracker
 
-Issues żyją w GitHub Issues repo `abryndza/harness` (CLI `gh`). Stan pracy jest w polu Status w GitHub Projects. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues of the repo `abryndza/harness` (CLI `gh`). Work state is in the Status field in GitHub Projects. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Dwa labele: `needs-grilling`, `ready-for-agent`. See `docs/agents/triage-labels.md`.
+Two labels: `needs-grilling`, `ready-for-agent`. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
-Single-context: jeden `GLOSSARY.md` + `docs/adr/` w root. See `docs/agents/domain.md`.
+Single-context: one `GLOSSARY.md` + `docs/adr/` in the root. See `docs/agents/domain.md`.

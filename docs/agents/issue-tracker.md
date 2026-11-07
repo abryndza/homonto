@@ -51,8 +51,8 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 ## GitHub Projects (kanban)
 
-Kanban prowadzi użytkownik ręcznie w GitHub Projects. Agent go nie rusza.
+The user runs the kanban by hand in GitHub Projects. The agent does not touch it.
 
-- **Statusy**: `Idea`, `Todo`, `In progress`, `In review`, `Done`.
-- Karty to zwykłe issues z repo. Nowe issues wpadają na board przez workflow Auto-add.
-- Label (`needs-grilling`, `ready-for-agent`) opisuje gotowość zadania. Status to osobna rzecz.
+- **Statuses**: `Idea`, `Todo`, `In progress`, `In review`, `Done`.
+- Cards are plain issues from the repo. New issues land on the board through the Auto-add workflow.
+- Label (`needs-grilling`, `ready-for-agent`) describes task readiness. Status is a separate thing.

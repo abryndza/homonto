@@ -1,12 +1,12 @@
 # Triage Labels
 
-Ten repo używa tylko dwóch labeli. Reszta ról z `mattpocock/skills` nie jest używana.
+This repo uses only two labels. The other roles from `mattpocock/skills` are not used.
 
-| Label | Znaczenie |
+| Label | Meaning |
 | ----- | --------- |
-| `needs-grilling` | Pomysł jest za surowy. Trzeba go najpierw przegrillować (skill `grilling`). |
-| `ready-for-agent` | Doprecyzowane. Można zlecić agentowi. |
+| `needs-grilling` | The idea is too raw. Grill it first (skill `grilling`). |
+| `ready-for-agent` | Clarified. Can be assigned to an agent. |
 
-Nie ma labeli `needs-triage`, `needs-info`, `ready-for-human`. Odrzucone issue: zamknij je z komentarzem (domyślny label GitHuba `wontfix` jest dozwolony).
+There are no `needs-triage`, `needs-info`, `ready-for-human` labels. Rejected issue: close it with a comment (the default GitHub label `wontfix` is allowed).
 
-Agent bierze do pracy tylko to, co użytkownik mu zleci. Label `ready-for-agent` mówi, że issue jest gotowe, ale nie zleca go.
+The agent works only on what the user assigns. The `ready-for-agent` label says the issue is ready, but does not assign it.
