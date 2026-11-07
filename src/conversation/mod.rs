@@ -14,4 +14,9 @@ pub enum ResponseItem {
     User { text: String },
     /// An assistant message; `id` is the API id when it came from the API.
     Assistant { id: Option<String>, text: String },
+    /// Hidden reasoning of the model; the summary is not kept.
+    Reasoning {
+        id: Option<String>,
+        encrypted: String,
+    },
 }

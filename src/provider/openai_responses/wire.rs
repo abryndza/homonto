@@ -9,13 +9,31 @@ pub(super) struct Request<'a> {
     pub store: bool,
     pub include: [&'static str; 1],
     pub reasoning: Reasoning,
-    pub input: Vec<InputMessage<'a>>,
+    pub input: Vec<InputItem<'a>>,
 }
 
 /// Reasoning settings. No `summary`: summaries are neither requested nor stored.
 #[derive(Serialize)]
 pub(super) struct Reasoning {
     pub effort: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum InputItem<'a> {
+    Message(InputMessage<'a>),
+    Reasoning(InputReasoning<'a>),
+}
+
+/// The API requires `summary`, even when empty.
+#[derive(Serialize)]
+pub(super) struct InputReasoning<'a> {
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<&'a str>,
+    pub summary: [(); 0],
+    pub encrypted_content: &'a str,
 }
 
 #[derive(Serialize)]
@@ -54,6 +72,11 @@ pub(super) enum OutputItem {
         id: Option<String>,
         role: String,
         content: Vec<OutputPart>,
+    },
+    #[serde(rename = "reasoning")]
+    Reasoning {
+        id: Option<String>,
+        encrypted_content: String,
     },
     #[serde(other)]
     Other,
