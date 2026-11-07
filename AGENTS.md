@@ -11,3 +11,7 @@ Two labels: `needs-grilling`, `ready-for-agent`. See `docs/agents/triage-labels.
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` + `docs/adr/` in the root. See `docs/agents/domain.md`.
+
+### Commit messages
+
+Commit messages are written in English.
