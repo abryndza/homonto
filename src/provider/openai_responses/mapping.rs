@@ -2,7 +2,8 @@
 
 use super::errors;
 use super::wire::{
-    ContentPart, InputMessage, OutputItem, OutputPart, Reasoning, Request, StreamEvent, WireUsage,
+    ContentPart, InputItem, InputMessage, InputReasoning, OutputItem, OutputPart, Reasoning,
+    Request, StreamEvent, WireUsage,
 };
 use crate::conversation::{Conversation, ResponseItem};
 use crate::provider::{ModelEvent, ProviderError, Usage};
@@ -12,32 +13,38 @@ const EFFORT: &str = "low";
 
 /// Serializes the conversation into the request body.
 pub(super) fn request_body(conversation: &Conversation) -> Result<String, ProviderError> {
-    let mut input = vec![InputMessage {
+    let mut input = vec![InputItem::Message(InputMessage {
         id: None,
         role: "developer",
         content: vec![ContentPart {
             kind: "input_text",
             text: &conversation.system_prompt,
         }],
-    }];
+    })];
     for item in &conversation.items {
         input.push(match item {
-            ResponseItem::User { text } => InputMessage {
+            ResponseItem::User { text } => InputItem::Message(InputMessage {
                 id: None,
                 role: "user",
                 content: vec![ContentPart {
                     kind: "input_text",
                     text,
                 }],
-            },
-            ResponseItem::Assistant { id, text } => InputMessage {
+            }),
+            ResponseItem::Assistant { id, text } => InputItem::Message(InputMessage {
                 id: id.as_deref(),
                 role: "assistant",
                 content: vec![ContentPart {
                     kind: "output_text",
                     text,
                 }],
-            },
+            }),
+            ResponseItem::Reasoning { id, encrypted } => InputItem::Reasoning(InputReasoning {
+                kind: "reasoning",
+                id: id.as_deref(),
+                summary: [],
+                encrypted_content: encrypted,
+            }),
         });
     }
     serde_json::to_string(&Request {
@@ -60,18 +67,33 @@ pub(super) fn map_event(data: &str) -> Result<Option<ModelEvent>, ProviderError>
         StreamEvent::OutputItemDone {
             item: OutputItem::Message { id, role, content },
         } if role == "assistant" => {
-            let text: String = content
+            let texts: Vec<String> = content
                 .into_iter()
                 .filter_map(|part| match part {
                     OutputPart::OutputText { text } => Some(text),
                     OutputPart::Other => None,
                 })
                 .collect();
-            Some(ModelEvent::ItemCompleted(ResponseItem::Assistant {
-                id,
-                text,
-            }))
+            // A message without any `output_text` is skipped.
+            if texts.is_empty() {
+                None
+            } else {
+                Some(ModelEvent::ItemCompleted(ResponseItem::Assistant {
+                    id,
+                    text: texts.concat(),
+                }))
+            }
         }
+        StreamEvent::OutputItemDone {
+            item:
+                OutputItem::Reasoning {
+                    id,
+                    encrypted_content,
+                },
+        } => Some(ModelEvent::ItemCompleted(ResponseItem::Reasoning {
+            id,
+            encrypted: encrypted_content,
+        })),
         StreamEvent::Completed { response } => Some(ModelEvent::Done {
             usage: usage(response.usage),
         }),

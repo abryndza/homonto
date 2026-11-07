@@ -64,7 +64,15 @@ async fn streams_text_chunks_then_assistant_item_then_done() {
             }
         }
     );
-    let (item, chunks) = rest.split_last().expect("item");
+    let (item, rest) = rest.split_last().expect("item");
+    let (reasoning, chunks) = rest.split_first().expect("reasoning");
+    assert_eq!(
+        *reasoning,
+        ModelEvent::ItemCompleted(ResponseItem::Reasoning {
+            id: Some("rs_a01".to_string()),
+            encrypted: "ENCRYPTED_REASONING_PLACEHOLDER_a02".to_string(),
+        })
+    );
     assert_eq!(
         *item,
         ModelEvent::ItemCompleted(ResponseItem::Assistant {
@@ -118,4 +126,126 @@ async fn sends_expected_request() {
     );
     assert_eq!(input[1]["role"], "user");
     assert_eq!(input[1]["content"][0]["text"], "Ile to 17*23?");
+}
+
+#[tokio::test]
+async fn sends_full_history_with_reasoning_and_ids() {
+    let sse = common::stream_answer_sse();
+    let server = FakeOpenAi::start(Script::ok(pieces(&sse, 4096, Duration::ZERO))).await;
+    let provider = provider_for(&server);
+    let conversation = Conversation {
+        system_prompt: "sys".to_string(),
+        items: vec![
+            ResponseItem::User {
+                text: "q1".to_string(),
+            },
+            ResponseItem::Reasoning {
+                id: Some("rs_1".to_string()),
+                encrypted: "ENC1".to_string(),
+            },
+            ResponseItem::Assistant {
+                id: Some("msg_1".to_string()),
+                text: "a1".to_string(),
+            },
+            ResponseItem::Reasoning {
+                id: None,
+                encrypted: "ENC2".to_string(),
+            },
+            ResponseItem::Assistant {
+                id: None,
+                text: "a2".to_string(),
+            },
+            ResponseItem::User {
+                text: "q2".to_string(),
+            },
+        ],
+    };
+
+    collect(provider.as_ref(), &conversation).await;
+
+    let requests = server.requests();
+    let input = &requests[0].body["input"];
+    assert_eq!(
+        *input,
+        serde_json::json!([
+            {"role": "developer", "content": [{"type": "input_text", "text": "sys"}]},
+            {"role": "user", "content": [{"type": "input_text", "text": "q1"}]},
+            {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "ENC1"},
+            {"id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "a1"}]},
+            {"type": "reasoning", "summary": [], "encrypted_content": "ENC2"},
+            {"role": "assistant", "content": [{"type": "output_text", "text": "a2"}]},
+            {"role": "user", "content": [{"type": "input_text", "text": "q2"}]},
+        ])
+    );
+}
+
+fn sse_for(items: &[serde_json::Value]) -> Vec<u8> {
+    let mut out = String::new();
+    for item in items {
+        let event = serde_json::json!({"type": "response.output_item.done", "item": item});
+        out.push_str(&format!("data: {event}\n\n"));
+    }
+    let completed = serde_json::json!({
+        "type": "response.completed",
+        "response": {"usage": {
+            "input_tokens": 1, "output_tokens": 2,
+            "output_tokens_details": {"reasoning_tokens": 0}
+        }}
+    });
+    out.push_str(&format!("data: {completed}\n\n"));
+    out.into_bytes()
+}
+
+async fn items_from(items: &[serde_json::Value]) -> Vec<ResponseItem> {
+    let sse = sse_for(items);
+    let server = FakeOpenAi::start(Script::ok(pieces(&sse, 4096, Duration::ZERO))).await;
+    let provider = provider_for(&server);
+    collect(provider.as_ref(), &conversation())
+        .await
+        .into_iter()
+        .filter_map(|e| match e.expect("no error") {
+            ModelEvent::ItemCompleted(item) => Some(item),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn concatenates_output_text_parts_and_ignores_refusal() {
+    let items = items_from(&[serde_json::json!({
+        "type": "message", "id": "msg_x", "role": "assistant",
+        "content": [
+            {"type": "output_text", "text": "Hello, "},
+            {"type": "refusal", "refusal": "nope"},
+            {"type": "output_text", "text": "world"}
+        ]
+    })])
+    .await;
+    assert_eq!(
+        items,
+        vec![ResponseItem::Assistant {
+            id: Some("msg_x".to_string()),
+            text: "Hello, world".to_string()
+        }]
+    );
+}
+
+#[tokio::test]
+async fn message_with_only_refusal_gives_no_item() {
+    let items = items_from(&[serde_json::json!({
+        "type": "message", "id": "msg_x", "role": "assistant",
+        "content": [{"type": "refusal", "refusal": "nope"}]
+    })])
+    .await;
+    assert!(items.is_empty());
+}
+
+#[tokio::test]
+async fn non_assistant_message_is_ignored() {
+    let items = items_from(&[serde_json::json!({
+        "type": "message", "id": "msg_x", "role": "user",
+        "content": [{"type": "output_text", "text": "hi"}]
+    })])
+    .await;
+    assert!(items.is_empty());
 }
