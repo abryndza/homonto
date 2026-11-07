@@ -1,8 +1,6 @@
 //! Provider abstraction: one `stream` call, events back over a channel.
 
-use std::future::Future;
-use std::pin::Pin;
-
+use async_trait::async_trait;
 use thiserror::Error;
 use tokio::sync::mpsc;
 
@@ -80,18 +78,11 @@ impl ModelEventStream {
     }
 }
 
-/// Boxed future returned by [`Provider::stream`].
-pub type StreamFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<ModelEventStream, ProviderError>> + Send + 'a>>;
-
 /// A source of model responses. Usable as `Arc<dyn Provider>`.
 ///
 /// `stream` returns `Err` for failures before streaming starts; later failures
 /// arrive in the returned stream, and nothing follows the first `Err`.
-///
-// TODO: the spec asks for the `async-trait` crate; it was not available offline when
-// this was written. The signature below is what `#[async_trait]` expands to, so
-// switching to the macro does not change callers or implementors.
+#[async_trait]
 pub trait Provider: Send + Sync {
-    fn stream<'a>(&'a self, conversation: &'a Conversation) -> StreamFuture<'a>;
+    async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError>;
 }

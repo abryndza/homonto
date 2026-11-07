@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
+use async_trait::async_trait;
 use tokio::sync::mpsc::Sender;
 
 use crate::conversation::Conversation;
-use crate::provider::{ModelEvent, ModelEventStream, Provider, ProviderError, StreamFuture};
+use crate::provider::{ModelEvent, ModelEventStream, Provider, ProviderError};
 use crate::sse::SseParser;
 
 mod config;
@@ -58,9 +59,10 @@ impl OpenAiResponsesProvider {
     }
 }
 
+#[async_trait]
 impl Provider for OpenAiResponsesProvider {
-    fn stream<'a>(&'a self, conversation: &'a Conversation) -> StreamFuture<'a> {
-        Box::pin(self.start(conversation))
+    async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
+        self.start(conversation).await
     }
 }
 
