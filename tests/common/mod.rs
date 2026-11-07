@@ -1,4 +1,5 @@
 //! Shared support code for integration tests.
+#![allow(dead_code)] // each test crate uses only part of the helpers
 
 use std::path::PathBuf;
 
