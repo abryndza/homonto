@@ -13,14 +13,18 @@ const EFFORT: &str = "low";
 
 /// Serializes the conversation into the request body.
 pub(super) fn request_body(conversation: &Conversation) -> Result<String, ProviderError> {
-    let mut input = vec![InputItem::Message(InputMessage {
-        id: None,
-        role: "developer",
-        content: vec![ContentPart {
-            kind: "input_text",
-            text: &conversation.system_prompt,
-        }],
-    })];
+    let mut input = Vec::new();
+    // An empty system prompt (e.g. `--print`) sends no developer message at all.
+    if !conversation.system_prompt.is_empty() {
+        input.push(InputItem::Message(InputMessage {
+            id: None,
+            role: "developer",
+            content: vec![ContentPart {
+                kind: "input_text",
+                text: &conversation.system_prompt,
+            }],
+        }));
+    }
     for item in &conversation.items {
         input.push(match item {
             ResponseItem::User { text } => InputItem::Message(InputMessage {

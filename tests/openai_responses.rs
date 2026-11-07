@@ -129,6 +129,27 @@ async fn sends_expected_request() {
 }
 
 #[tokio::test]
+async fn empty_system_prompt_sends_no_developer_message() {
+    let sse = common::stream_answer_sse();
+    let server = FakeOpenAi::start(Script::ok(pieces(&sse, 4096, Duration::ZERO))).await;
+    let provider = provider_for(&server);
+    let conversation = Conversation {
+        system_prompt: String::new(),
+        ..conversation()
+    };
+
+    collect(provider.as_ref(), &conversation).await;
+
+    let requests = server.requests();
+    assert_eq!(
+        requests[0].body["input"],
+        serde_json::json!([
+            {"role": "user", "content": [{"type": "input_text", "text": "Ile to 17*23?"}]},
+        ])
+    );
+}
+
+#[tokio::test]
 async fn sends_full_history_with_reasoning_and_ids() {
     let sse = common::stream_answer_sse();
     let server = FakeOpenAi::start(Script::ok(pieces(&sse, 4096, Duration::ZERO))).await;

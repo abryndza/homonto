@@ -82,7 +82,7 @@ async fn print_sends_the_prompt_as_one_user_message() {
     let last = input.last().expect("an item");
     assert_eq!(last["role"], "user");
     assert!(last.to_string().contains("Ile to 17*23?"), "{last}");
-    assert_eq!(input.len(), 2, "developer message + one user message");
+    assert_eq!(input.len(), 1, "one user message, no developer message");
 }
 
 #[tokio::test]
