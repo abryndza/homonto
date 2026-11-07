@@ -14,7 +14,7 @@ mod errors;
 mod mapping;
 mod wire;
 
-pub use config::OpenAiResponsesConfig;
+pub use config::{ConfigError, OpenAiResponsesConfig};
 
 type EventSender = Sender<Result<ModelEvent, ProviderError>>;
 
