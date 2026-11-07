@@ -5,7 +5,7 @@ use std::io::Write;
 use thiserror::Error;
 
 use crate::conversation::{Conversation, ResponseItem};
-use crate::provider::{ModelEvent, Provider};
+use crate::provider::{ModelEvent, Provider, ProviderError};
 
 /// What the binary was asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +75,7 @@ pub async fn run_print(
             Err(error) => return report(err, &error.to_string()),
         }
     }
-    report(err, "response ended without a completion event")
+    report(err, &ProviderError::StreamClosed.to_string())
 }
 
 fn report(err: &mut dyn Write, message: &str) -> u8 {

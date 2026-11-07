@@ -16,33 +16,19 @@ pub(super) fn request_body(conversation: &Conversation) -> Result<String, Provid
     let mut input = Vec::new();
     // An empty system prompt (e.g. `--print`) sends no developer message at all.
     if !conversation.system_prompt.is_empty() {
-        input.push(InputItem::Message(InputMessage {
-            id: None,
-            role: "developer",
-            content: vec![ContentPart {
-                kind: "input_text",
-                text: &conversation.system_prompt,
-            }],
-        }));
+        input.push(message(
+            None,
+            "developer",
+            "input_text",
+            &conversation.system_prompt,
+        ));
     }
     for item in &conversation.items {
         input.push(match item {
-            ResponseItem::User { text } => InputItem::Message(InputMessage {
-                id: None,
-                role: "user",
-                content: vec![ContentPart {
-                    kind: "input_text",
-                    text,
-                }],
-            }),
-            ResponseItem::Assistant { id, text } => InputItem::Message(InputMessage {
-                id: id.as_deref(),
-                role: "assistant",
-                content: vec![ContentPart {
-                    kind: "output_text",
-                    text,
-                }],
-            }),
+            ResponseItem::User { text } => message(None, "user", "input_text", text),
+            ResponseItem::Assistant { id, text } => {
+                message(id.as_deref(), "assistant", "output_text", text)
+            }
             ResponseItem::Reasoning { id, encrypted } => InputItem::Reasoning(InputReasoning {
                 kind: "reasoning",
                 id: id.as_deref(),
@@ -60,6 +46,20 @@ pub(super) fn request_body(conversation: &Conversation) -> Result<String, Provid
         input,
     })
     .map_err(|e| ProviderError::Other(format!("cannot serialize request: {e}")))
+}
+
+/// A message input item with a single text part.
+fn message<'a>(
+    id: Option<&'a str>,
+    role: &'static str,
+    kind: &'static str,
+    text: &'a str,
+) -> InputItem<'a> {
+    InputItem::Message(InputMessage {
+        id,
+        role,
+        content: vec![ContentPart { kind, text }],
+    })
 }
 
 /// Maps one SSE `data` payload to a model event. `Ok(None)` means "ignore".
@@ -102,14 +102,8 @@ pub(super) fn map_event(data: &str) -> Result<Option<ModelEvent>, ProviderError>
             usage: usage(response.usage),
         }),
         StreamEvent::Failed { response } => {
-            let error = response.error;
-            return Err(errors::from_error_code(
-                error.as_ref().and_then(|e| e.code.as_deref()),
-                error
-                    .as_ref()
-                    .and_then(|e| e.message.as_deref())
-                    .unwrap_or("response failed"),
-            ));
+            let (code, message) = response.error.map_or((None, None), |e| (e.code, e.message));
+            return Err(stream_error(code, message, "response failed"));
         }
         StreamEvent::Incomplete { response } => {
             return Err(ProviderError::Incomplete {
@@ -128,13 +122,21 @@ pub(super) fn map_event(data: &str) -> Result<Option<ModelEvent>, ProviderError>
                 Some(e) => (e.code.or(code), e.message.or(message)),
                 None => (code, message),
             };
-            return Err(errors::from_error_code(
-                code.as_deref(),
-                message.as_deref().unwrap_or("error event"),
-            ));
+            return Err(stream_error(code, message, "error event"));
         }
         _ => None,
     })
+}
+
+fn stream_error(
+    code: Option<String>,
+    message: Option<String>,
+    default_message: &str,
+) -> ProviderError {
+    errors::from_error_code(
+        code.as_deref(),
+        message.as_deref().unwrap_or(default_message),
+    )
 }
 
 fn usage(wire: WireUsage) -> Usage {

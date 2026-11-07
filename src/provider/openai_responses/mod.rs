@@ -32,7 +32,10 @@ impl OpenAiResponsesProvider {
         }
     }
 
-    async fn start(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
+    async fn open_stream(
+        &self,
+        conversation: &Conversation,
+    ) -> Result<ModelEventStream, ProviderError> {
         // Serialized from the borrowed conversation before any background task starts.
         let body = mapping::request_body(conversation)?;
         let request = self
@@ -65,7 +68,7 @@ impl OpenAiResponsesProvider {
 #[async_trait]
 impl Provider for OpenAiResponsesProvider {
     async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
-        self.start(conversation).await
+        self.open_stream(conversation).await
     }
 }
 
@@ -81,9 +84,9 @@ async fn pump(mut response: reqwest::Response, idle_timeout: Duration, tx: Event
             next = tokio::time::timeout(idle_timeout, response.chunk()) => next,
         };
         let chunk = match next {
-            Err(_) => return fail(&tx, ProviderError::Timeout).await,
-            Ok(Err(e)) => return fail(&tx, ProviderError::Unavailable(e.to_string())).await,
-            Ok(Ok(None)) => return fail(&tx, ProviderError::StreamClosed).await,
+            Err(_) => return send_error(&tx, ProviderError::Timeout).await,
+            Ok(Err(e)) => return send_error(&tx, ProviderError::Unavailable(e.to_string())).await,
+            Ok(Ok(None)) => return send_error(&tx, ProviderError::StreamClosed).await,
             Ok(Ok(Some(chunk))) => chunk,
         };
         for sse in parser.feed(&chunk) {
@@ -95,12 +98,12 @@ async fn pump(mut response: reqwest::Response, idle_timeout: Duration, tx: Event
                     }
                 }
                 Ok(None) => {}
-                Err(e) => return fail(&tx, e).await,
+                Err(e) => return send_error(&tx, e).await,
             }
         }
     }
 }
 
-async fn fail(tx: &EventSender, error: ProviderError) {
+async fn send_error(tx: &EventSender, error: ProviderError) {
     let _ = tx.send(Err(error)).await;
 }
