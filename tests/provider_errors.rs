@@ -320,3 +320,59 @@ async fn server_silent_after_request_is_timeout_from_stream() {
     assert_eq!(error, ProviderError::Timeout);
     assert!(started.elapsed() < IDLE * 10, "timeout fired too late");
 }
+
+fn error_body(code: &str) -> Vec<u8> {
+    format!(r#"{{"error":{{"message":"msg for {code}","code":"{code}"}}}}"#).into_bytes()
+}
+
+#[tokio::test]
+async fn http_429_with_insufficient_quota_is_quota_exceeded() {
+    let error = start_error(Script::status(429, &error_body("insufficient_quota"))).await;
+    assert!(
+        matches!(error, ProviderError::QuotaExceeded(_)),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("msg for insufficient_quota"));
+}
+
+#[tokio::test]
+async fn http_400_with_context_length_exceeded_is_context_too_long() {
+    let error = start_error(Script::status(400, &error_body("context_length_exceeded"))).await;
+    assert!(
+        matches!(error, ProviderError::ContextTooLong(_)),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn http_400_with_rate_limit_exceeded_code_is_rate_limited() {
+    let error = start_error(Script::status(400, &error_body("rate_limit_exceeded"))).await;
+    assert!(matches!(error, ProviderError::RateLimited(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn http_error_code_at_top_level_of_body_is_used() {
+    let body = br#"{"code":"context_length_exceeded","message":"too long"}"#;
+    let error = start_error(Script::status(400, body)).await;
+    assert!(
+        matches!(error, ProviderError::ContextTooLong(_)),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn http_error_code_wins_over_status() {
+    let error = start_error(Script::status(503, &error_body("insufficient_quota"))).await;
+    assert!(
+        matches!(error, ProviderError::QuotaExceeded(_)),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn http_400_with_unknown_code_or_non_json_body_is_other() {
+    for body in [&error_body("invalid_prompt")[..], b"<html>bad</html>"] {
+        let error = start_error(Script::status(400, body)).await;
+        assert!(matches!(error, ProviderError::Other(_)), "{error:?}");
+    }
+}
