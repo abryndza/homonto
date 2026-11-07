@@ -35,14 +35,17 @@ impl OpenAiResponsesProvider {
     async fn start(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
         // Serialized from the borrowed conversation before any background task starts.
         let body = mapping::request_body(conversation)?;
-        let response = self
+        let request = self
             .client
             .post(format!("{}/responses", self.config.base_url))
             .header("api-key", &self.config.api_key)
             .header("content-type", "application/json")
             .body(body)
-            .send()
+            .send();
+        // The idle timeout also covers waiting for the response headers.
+        let response = tokio::time::timeout(self.config.idle_timeout, request)
             .await
+            .map_err(|_| ProviderError::Timeout)?
             .map_err(|e| ProviderError::Unavailable(e.to_string()))?;
         let status = response.status();
         if !status.is_success() {

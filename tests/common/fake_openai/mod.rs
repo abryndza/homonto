@@ -36,13 +36,36 @@ pub fn pieces(bytes: &[u8], piece_len: usize, pause: Duration) -> Vec<Step> {
 #[derive(Debug, Clone)]
 pub struct Script {
     pub status: u16,
+    /// Pause after reading the request, before the status line is written.
+    pub head_delay: Duration,
     pub steps: Vec<Step>,
 }
 
 impl Script {
     /// Status 200 with the given steps.
     pub fn ok(steps: Vec<Step>) -> Self {
-        Self { status: 200, steps }
+        Self {
+            status: 200,
+            head_delay: Duration::ZERO,
+            steps,
+        }
+    }
+
+    /// Status `status` with the given body bytes.
+    pub fn status(status: u16, body: &[u8]) -> Self {
+        Self {
+            status,
+            head_delay: Duration::ZERO,
+            steps: vec![Step::Send(body.to_vec())],
+        }
+    }
+
+    /// Accepts the request, then waits `delay` before answering anything.
+    pub fn delayed_head(delay: Duration) -> Self {
+        Self {
+            head_delay: delay,
+            ..Self::ok(Vec::new())
+        }
     }
 }
 
@@ -161,6 +184,7 @@ async fn serve(
         closed.fetch_add(1, Ordering::SeqCst);
     });
 
+    tokio::time::sleep(script.head_delay).await;
     let head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
         script.status,

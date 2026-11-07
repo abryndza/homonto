@@ -30,12 +30,7 @@ fn conversation() -> Conversation {
 }
 
 fn status_script(status: u16) -> Script {
-    Script {
-        status,
-        steps: vec![Step::Send(
-            br#"{"error":{"message":"nope","code":"whatever"}}"#.to_vec(),
-        )],
-    }
+    Script::status(status, br#"{"error":{"message":"nope","code":"whatever"}}"#)
 }
 
 /// Error returned by `stream` itself; panics if the stream starts.
@@ -312,4 +307,16 @@ async fn connection_failure_is_unavailable_from_stream() {
     let error = provider.stream(&conversation()).await.unwrap_err();
 
     assert!(matches!(error, ProviderError::Unavailable(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn server_silent_after_request_is_timeout_from_stream() {
+    let server = FakeOpenAi::start(Script::delayed_head(IDLE * 20)).await;
+    let provider = provider_for(&server);
+
+    let started = std::time::Instant::now();
+    let error = provider.stream(&conversation()).await.unwrap_err();
+
+    assert_eq!(error, ProviderError::Timeout);
+    assert!(started.elapsed() < IDLE * 10, "timeout fired too late");
 }

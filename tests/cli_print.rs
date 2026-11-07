@@ -117,12 +117,10 @@ async fn print_flushes_text_as_it_arrives() {
 
 #[tokio::test]
 async fn print_reports_error_before_stream_and_exits_non_zero() {
-    let server = FakeOpenAi::start(Script {
-        status: 401,
-        steps: vec![Step::Send(
-            br#"{"error":{"code":"401","message":"Access denied: wrong key"}}"#.to_vec(),
-        )],
-    })
+    let server = FakeOpenAi::start(Script::status(
+        401,
+        br#"{"error":{"code":"401","message":"Access denied: wrong key"}}"#,
+    ))
     .await;
     let (mut out, mut err) = (Terminal::default(), Terminal::default());
 
