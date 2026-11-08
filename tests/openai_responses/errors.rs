@@ -300,6 +300,35 @@ async fn pause_longer_than_idle_timeout_is_timeout_error_in_stream() -> TestResu
 }
 
 #[tokio::test]
+async fn no_response_headers_within_idle_timeout_is_timeout_error_returned_from_stream()
+-> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(vec![Step::Wait(IDLE_TIMEOUT * 3)])).await?;
+
+    let error = stream_error(&server).await;
+
+    assert_eq!(error, ProviderError::Timeout);
+    Ok(())
+}
+
+#[tokio::test]
+async fn error_body_stalling_longer_than_idle_timeout_is_timeout_error_returned_from_stream()
+-> TestResult {
+    let server = FakeOpenAiServer::start(Script {
+        status: 500,
+        steps: vec![
+            Step::Send(br#"{"error":"#.to_vec()),
+            Step::Wait(IDLE_TIMEOUT * 3),
+        ],
+    })
+    .await?;
+
+    let error = stream_error(&server).await;
+
+    assert_eq!(error, ProviderError::Timeout);
+    Ok(())
+}
+
+#[tokio::test]
 async fn slow_stream_with_pauses_shorter_than_idle_timeout_completes() -> TestResult {
     let pause = IDLE_TIMEOUT / 2;
     let server =

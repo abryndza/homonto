@@ -29,13 +29,14 @@ impl OpenAiResponsesProvider {
     }
 
     async fn send(&self, conversation: &Conversation) -> Result<reqwest::Response, ProviderError> {
-        let response = self
+        let request = self
             .client
             .post(format!("{}/responses", self.config.base_url))
             .header("api-key", &self.config.api_key)
             .json(&mapping::request(conversation))
-            .send()
-            .await
+            .send();
+        let response = within_idle_timeout(self.config.idle_timeout, request)
+            .await?
             .map_err(send_error)?;
 
         let status = response.status();
@@ -43,7 +44,7 @@ impl OpenAiResponsesProvider {
             return Ok(response);
         }
 
-        let body = match response.text().await {
+        let body = match within_idle_timeout(self.config.idle_timeout, response.text()).await? {
             Ok(body) => body,
             // The status alone still classifies the error; the read error stands in for the body.
             Err(error) => error.to_string(),
@@ -131,10 +132,18 @@ async fn next_chunk(
     response: &mut reqwest::Response,
     idle_timeout: Duration,
 ) -> Result<Option<impl AsRef<[u8]>>, ProviderError> {
-    match tokio::time::timeout(idle_timeout, response.chunk()).await {
-        Ok(Ok(chunk)) => Ok(chunk),
+    match within_idle_timeout(idle_timeout, response.chunk()).await? {
+        Ok(chunk) => Ok(chunk),
         // A broken connection ends the stream just like an early close does.
-        Ok(Err(_)) => Err(ProviderError::StreamClosed),
-        Err(_elapsed) => Err(ProviderError::Timeout),
+        Err(_) => Err(ProviderError::StreamClosed),
     }
+}
+
+async fn within_idle_timeout<T>(
+    idle_timeout: Duration,
+    future: impl Future<Output = T>,
+) -> Result<T, ProviderError> {
+    tokio::time::timeout(idle_timeout, future)
+        .await
+        .map_err(|_elapsed| ProviderError::Timeout)
 }

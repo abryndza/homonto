@@ -21,7 +21,9 @@ pub enum Step {
     WaitForClientClose,
 }
 
-/// The response to every request: a status line, then the steps, then the connection closes.
+/// The response to every request: the steps, then the connection closes. The status line
+/// and headers go out with the first `Send` (or at the close), so a `Wait` before it
+/// delays them.
 #[derive(Clone)]
 pub struct Script {
     pub status: u16,
@@ -163,15 +165,19 @@ async fn answer(
     client_closed: Arc<Notify>,
 ) -> io::Result<()> {
     // No Content-Length: the client reads the body until the connection closes.
-    let head = format!(
+    let mut head = Some(format!(
         "HTTP/1.1 {} \r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
         script.status
-    );
-    connection.write_all(head.as_bytes()).await?;
+    ));
 
     for step in script.steps {
         match step {
-            Step::Send(bytes) => connection.write_all(&bytes).await?,
+            Step::Send(bytes) => {
+                if let Some(head) = head.take() {
+                    connection.write_all(head.as_bytes()).await?;
+                }
+                connection.write_all(&bytes).await?;
+            }
             Step::Wait(pause) => tokio::time::sleep(pause).await,
             Step::WaitForClientClose => {
                 wait_for_close(&mut connection).await;
@@ -181,6 +187,9 @@ async fn answer(
         }
     }
 
+    if let Some(head) = head {
+        connection.write_all(head.as_bytes()).await?;
+    }
     connection.shutdown().await
 }
 
