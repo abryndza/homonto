@@ -1,0 +1,161 @@
+//! Translation between domain types and the Responses API's JSON.
+
+use super::wire;
+use crate::{
+    conversation::{Conversation, ResponseItem},
+    provider::{ModelEvent, ProviderError, Usage},
+};
+
+const MODEL: &str = "gpt-5-mini";
+const REASONING_EFFORT: &str = "low";
+
+pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
+    wire::Request {
+        model: MODEL,
+        stream: true,
+        // The API stores responses by default. The provider is stateless, so the
+        // reasoning comes back encrypted and is sent with the history instead.
+        store: false,
+        include: ["reasoning.encrypted_content"],
+        reasoning: wire::ReasoningConfig {
+            effort: REASONING_EFFORT,
+        },
+        input: input(conversation),
+    }
+}
+
+/// The system prompt goes first as a `developer` message, like Codex sends it.
+fn input(conversation: &Conversation) -> Vec<wire::InputItem<'_>> {
+    let developer = wire::InputItem::Message {
+        id: None,
+        role: "developer",
+        content: vec![wire::InputContent::InputText {
+            text: &conversation.system_prompt,
+        }],
+    };
+
+    std::iter::once(developer)
+        .chain(conversation.items.iter().map(input_item))
+        .collect()
+}
+
+fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
+    match item {
+        ResponseItem::User { text } => wire::InputItem::Message {
+            id: None,
+            role: "user",
+            content: vec![wire::InputContent::InputText { text }],
+        },
+        ResponseItem::Assistant { id, text } => wire::InputItem::Message {
+            id: id.as_deref(),
+            role: "assistant",
+            content: vec![wire::InputContent::OutputText { text }],
+        },
+        ResponseItem::Reasoning { id, encrypted } => wire::InputItem::Reasoning {
+            id: id.as_deref(),
+            summary: [],
+            encrypted_content: encrypted,
+        },
+    }
+}
+
+/// Maps the `data` of one SSE event. Returns `None` for events the agent doesn't need,
+/// and `Err` for events that end the response with an error.
+pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderError> {
+    let event = serde_json::from_str(data).map_err(|error| {
+        ProviderError::InvalidResponse(format!("unparsable event {data}: {error}"))
+    })?;
+
+    match event {
+        wire::StreamEvent::OutputTextDelta { delta } => Ok(Some(ModelEvent::TextChunk(delta))),
+        wire::StreamEvent::OutputItemDone { item } => {
+            Ok(completed_item(item).map(ModelEvent::ItemCompleted))
+        }
+        wire::StreamEvent::Completed { response } => Ok(Some(ModelEvent::Done {
+            usage: usage(response.usage),
+        })),
+        wire::StreamEvent::Failed { response } => Err(api_error(response.error)),
+        wire::StreamEvent::Incomplete { response } => Err(ProviderError::Incomplete {
+            reason: response.incomplete_details.reason,
+        }),
+        wire::StreamEvent::Error(error) => Err(api_error(error)),
+        wire::StreamEvent::Ignored => Ok(None),
+    }
+}
+
+fn completed_item(item: wire::OutputItem) -> Option<ResponseItem> {
+    match item {
+        wire::OutputItem::Message { id, role, content } if role == "assistant" => {
+            assistant_text(content).map(|text| ResponseItem::Assistant { id, text })
+        }
+        wire::OutputItem::Reasoning {
+            id,
+            encrypted_content,
+        } => Some(ResponseItem::Reasoning {
+            id,
+            encrypted: encrypted_content,
+        }),
+        wire::OutputItem::Message { .. } | wire::OutputItem::Ignored => None,
+    }
+}
+
+/// Joins the `output_text` parts, or returns `None` if there are none.
+fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String> {
+    let texts: Vec<String> = content
+        .into_iter()
+        .filter_map(|part| match part {
+            wire::OutputContent::OutputText { text } => Some(text),
+            wire::OutputContent::Ignored => None,
+        })
+        .collect();
+
+    (!texts.is_empty()).then(|| texts.concat())
+}
+
+fn usage(usage: wire::Usage) -> Usage {
+    Usage {
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        reasoning_tokens: usage.output_tokens_details.reasoning_tokens,
+    }
+}
+
+/// Classifies a response with an error status. Only this provider sees HTTP status codes.
+pub(super) fn http_error(status: reqwest::StatusCode, body: &str) -> ProviderError {
+    // A body that isn't the API's error JSON (e.g. from a proxy) is shown as it is.
+    let (code, message) = match serde_json::from_str::<wire::ErrorResponse>(body) {
+        Ok(response) => (response.error.code, response.error.message),
+        Err(_) => (None, body.to_owned()),
+    };
+
+    let variant = if matches!(
+        status,
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+    ) {
+        ProviderError::Auth
+    } else if let Some(variant) = variant_for_code(code.as_deref()) {
+        variant
+    } else if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        ProviderError::RateLimited
+    } else if status.is_server_error() {
+        ProviderError::Unavailable
+    } else {
+        ProviderError::Other
+    };
+    variant(format!("HTTP {status}: {message}"))
+}
+
+fn api_error(error: wire::ApiError) -> ProviderError {
+    let variant = variant_for_code(error.code.as_deref()).unwrap_or(ProviderError::Other);
+    variant(error.message)
+}
+
+/// The variant for an `error.code` of the API, or `None` if the code says nothing the agent can act on.
+fn variant_for_code(code: Option<&str>) -> Option<fn(String) -> ProviderError> {
+    match code? {
+        "rate_limit_exceeded" => Some(ProviderError::RateLimited),
+        "insufficient_quota" => Some(ProviderError::QuotaExceeded),
+        "context_length_exceeded" => Some(ProviderError::ContextTooLong),
+        _ => None,
+    }
+}
