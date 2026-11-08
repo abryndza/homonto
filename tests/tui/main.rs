@@ -1,7 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use harness::{
     agent::{Command, Event},
-    provider::Usage,
+    provider::{ProviderError, Usage},
     tui::{App, Status, ViewMessage},
 };
 
@@ -40,6 +40,10 @@ fn enter_when_idle_sends_the_typed_message_and_shows_it() -> TestResult {
     assert_eq!(app.input(), "");
     assert_eq!(app.status(), Status::Streaming);
     Ok(())
+}
+
+fn error(text: &str) -> ViewMessage {
+    ViewMessage::Error(text.to_owned())
 }
 
 fn chunk(text: &str) -> Event {
@@ -153,5 +157,56 @@ fn escape_quits() -> TestResult {
     app.handle_key(key(KeyCode::Esc));
 
     assert!(app.should_quit());
+    Ok(())
+}
+
+#[test]
+fn turn_failed_removes_the_unfinished_answer_shows_the_error_and_goes_idle() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Hel"));
+
+    app.apply_event(Event::TurnFailed(ProviderError::RateLimited(
+        "slow down".to_owned(),
+    )));
+
+    assert_eq!(
+        app.messages(),
+        [user("Hi"), error("rate limited: slow down")]
+    );
+    assert_eq!(app.status(), Status::Idle);
+    Ok(())
+}
+
+#[test]
+fn turn_failed_before_any_chunk_keeps_earlier_answers() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Hello"));
+    app.apply_event(turn_done());
+    type_text(&mut app, "More");
+    app.handle_key(key(KeyCode::Enter));
+
+    app.apply_event(Event::TurnFailed(ProviderError::Timeout));
+
+    assert_eq!(
+        app.messages(),
+        [
+            user("Hi"),
+            assistant("Hello", false),
+            user("More"),
+            error("no data from the model within the idle timeout"),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn after_a_failed_turn_the_next_message_is_sent() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::TurnFailed(ProviderError::Timeout));
+    type_text(&mut app, "Retry");
+
+    let command = app.handle_key(key(KeyCode::Enter));
+
+    assert_eq!(command, Some(Command::UserMessage("Retry".to_owned())));
     Ok(())
 }

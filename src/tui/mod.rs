@@ -13,6 +13,7 @@ pub use run::run;
 pub enum ViewMessage {
     User(String),
     Assistant { text: String, streaming: bool },
+    Error(String),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -51,6 +52,7 @@ impl App {
         match event {
             Event::TextChunk(chunk) => self.append_to_answer(&chunk),
             Event::TurnDone { .. } => self.finish_answer(),
+            Event::TurnFailed(error) => self.fail_turn(&error.to_string()),
         }
     }
 
@@ -97,6 +99,17 @@ impl App {
         if let Some(ViewMessage::Assistant { streaming, .. }) = self.messages.last_mut() {
             *streaming = false;
         }
+        self.status = Status::Idle;
+    }
+
+    fn fail_turn(&mut self, error: &str) {
+        if let Some(ViewMessage::Assistant {
+            streaming: true, ..
+        }) = self.messages.last()
+        {
+            self.messages.pop();
+        }
+        self.messages.push(ViewMessage::Error(error.to_owned()));
         self.status = Status::Idle;
     }
 }

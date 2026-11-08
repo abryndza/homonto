@@ -25,17 +25,28 @@ pub struct Request {
     pub stored_response_id: Option<String>,
 }
 
+/// What one provider call gives: an error before streaming, or a stream of events and errors.
+type Reply = Result<Vec<Result<ModelEvent, ProviderError>>, ProviderError>;
+
 /// Replays one prepared answer per call and records what it received.
 #[derive(Default)]
 pub struct FakeProvider {
-    answers: Mutex<VecDeque<Vec<ModelEvent>>>,
+    replies: Mutex<VecDeque<Reply>>,
     requests: Mutex<Vec<Request>>,
 }
 
 impl FakeProvider {
     pub fn answering(answers: Vec<Vec<ModelEvent>>) -> Arc<Self> {
+        let replies = answers
+            .into_iter()
+            .map(|answer| Ok(answer.into_iter().map(Ok).collect()))
+            .collect();
+        Self::replying(replies)
+    }
+
+    pub fn replying(replies: Vec<Reply>) -> Arc<Self> {
         Arc::new(Self {
-            answers: Mutex::new(answers.into()),
+            replies: Mutex::new(replies.into()),
             requests: Mutex::default(),
         })
     }
@@ -54,16 +65,16 @@ impl Provider for FakeProvider {
             stored_response_id: conversation.stored_response_id().map(str::to_owned),
         });
         let answer = self
-            .answers
+            .replies
             .lock()
-            .expect("answers lock poisoned")
+            .expect("replies lock poisoned")
             .pop_front()
-            .ok_or_else(|| ProviderError::Other("no prepared answer".to_owned()))?;
+            .ok_or_else(|| ProviderError::Other("no prepared answer".to_owned()))??;
 
         let (sender, receiver) = mpsc::channel(answer.len().max(1));
         for event in answer {
             sender
-                .try_send(Ok(event))
+                .try_send(event)
                 .expect("channel sized for the answer");
         }
         Ok(receiver)
@@ -81,11 +92,11 @@ pub fn send(agent: &Agent, text: &str) {
         .expect("agent is running");
 }
 
-/// Reads events up to and including `TurnDone`.
+/// Reads events up to and including `TurnDone` or `TurnFailed`.
 pub async fn events_of_turn(agent: &mut Agent) -> Vec<Event> {
     let mut events = Vec::new();
     while let Some(event) = agent.events.recv().await {
-        let done = matches!(event, Event::TurnDone { .. });
+        let done = matches!(event, Event::TurnDone { .. } | Event::TurnFailed(_));
         events.push(event);
         if done {
             break;

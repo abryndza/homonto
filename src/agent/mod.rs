@@ -6,7 +6,7 @@ use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
     conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, Provider, Usage},
+    provider::{ModelEvent, Provider, ProviderError, Usage},
 };
 
 /// What the front end tells the agent.
@@ -20,6 +20,7 @@ pub enum Command {
 pub enum Event {
     TextChunk(String),
     TurnDone { usage: Usage },
+    TurnFailed(ProviderError),
 }
 
 /// The ends of a running agent. Dropping `commands` ends the `task`.
@@ -58,20 +59,30 @@ async fn run(
     }
 }
 
-/// One request to the provider and its answer.
+/// One request to the provider and its answer. A failed turn keeps only the user message.
 async fn run_turn(
     provider: &dyn Provider,
     conversation: &mut Conversation,
     events: &mpsc::UnboundedSender<Event>,
 ) {
-    // Provider errors are not reported yet: no event carries them in this stage.
-    let Ok(mut stream) = provider.stream(conversation).await else {
-        return;
-    };
+    let item_count = conversation.items.len();
 
-    while let Some(Ok(model_event)) = stream.recv().await {
-        // A closed receiver means the front end is gone; the agent ends with its command sender.
-        match model_event {
+    // A closed receiver means the front end is gone; the agent ends with its command sender.
+    if let Err(error) = stream_answer(provider, conversation, events).await {
+        conversation.items.truncate(item_count);
+        let _ = events.send(Event::TurnFailed(error));
+    }
+}
+
+async fn stream_answer(
+    provider: &dyn Provider,
+    conversation: &mut Conversation,
+    events: &mpsc::UnboundedSender<Event>,
+) -> Result<(), ProviderError> {
+    let mut stream = provider.stream(conversation).await?;
+
+    while let Some(model_event) = stream.recv().await {
+        match model_event? {
             ModelEvent::TextChunk(text) => {
                 let _ = events.send(Event::TextChunk(text));
             }
@@ -79,8 +90,10 @@ async fn run_turn(
             ModelEvent::Done { response_id, usage } => {
                 conversation.record_stored_response(response_id);
                 let _ = events.send(Event::TurnDone { usage });
-                return;
+                return Ok(());
             }
         }
     }
+
+    Ok(())
 }

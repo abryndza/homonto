@@ -36,6 +36,10 @@ fn chat_text(app: &App) -> Text<'_> {
                 Style::new().fg(Color::Cyan),
             )),
             ViewMessage::Assistant { text, .. } => lines.extend(text.lines().map(Line::from)),
+            ViewMessage::Error(text) => lines.push(Line::styled(
+                format!("error: {text}"),
+                Style::new().fg(Color::Red),
+            )),
         }
         lines.push(Line::default());
     }

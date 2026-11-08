@@ -2,7 +2,10 @@ mod support;
 
 use std::time::Duration;
 
-use harness::{agent::Event, provider::ModelEvent};
+use harness::{
+    agent::Event,
+    provider::{ModelEvent, ProviderError},
+};
 use support::{
     FakeProvider, TestResult, answer, assistant, done, events_of_turn, reasoning, send,
     start_agent, usage, user,
@@ -85,5 +88,93 @@ async fn dropping_the_command_sender_ends_the_agent_task() -> TestResult {
     drop(agent.commands);
 
     tokio::time::timeout(Duration::from_secs(1), agent.task).await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn error_before_streaming_fails_the_turn_and_the_next_message_is_accepted() -> TestResult {
+    let provider = FakeProvider::replying(vec![
+        Err(ProviderError::RateLimited("slow down".to_owned())),
+        Ok(answer(&["Fine"], "resp_1").into_iter().map(Ok).collect()),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    let failed = events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    let next = events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        failed,
+        vec![Event::TurnFailed(ProviderError::RateLimited(
+            "slow down".to_owned()
+        ))]
+    );
+    assert_eq!(next.last(), Some(&Event::TurnDone { usage: usage() }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn error_in_the_stream_fails_the_turn_and_the_next_message_is_accepted() -> TestResult {
+    let broken = vec![
+        Ok(ModelEvent::TextChunk("Hel".to_owned())),
+        Err(ProviderError::StreamClosed),
+    ];
+    let provider = FakeProvider::replying(vec![
+        Ok(broken),
+        Ok(answer(&["Fine"], "resp_1").into_iter().map(Ok).collect()),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    let failed = events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    let next = events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        failed,
+        vec![
+            Event::TextChunk("Hel".to_owned()),
+            Event::TurnFailed(ProviderError::StreamClosed),
+        ]
+    );
+    assert_eq!(next.last(), Some(&Event::TurnDone { usage: usage() }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_turn_leaves_no_partial_answer_and_keeps_the_cursor_of_the_last_response()
+-> TestResult {
+    let broken = vec![
+        Ok(ModelEvent::ItemCompleted(reasoning("half"))),
+        Ok(ModelEvent::ItemCompleted(assistant("Hel"))),
+        Err(ProviderError::Timeout),
+    ];
+    let provider = FakeProvider::replying(vec![
+        Ok(answer(&["Hello"], "resp_1").into_iter().map(Ok).collect()),
+        Ok(broken),
+        Ok(answer(&["Fine"], "resp_2").into_iter().map(Ok).collect()),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    events_of_turn(&mut agent).await;
+    send(&agent, "Once more");
+    events_of_turn(&mut agent).await;
+
+    let requests = provider.requests();
+    let third = &requests[2];
+    assert_eq!(
+        third.items,
+        vec![
+            user("Hi"),
+            assistant("Hello"),
+            user("Again"),
+            user("Once more"),
+        ]
+    );
+    assert_eq!(third.stored_response_id.as_deref(), Some("resp_1"));
     Ok(())
 }
