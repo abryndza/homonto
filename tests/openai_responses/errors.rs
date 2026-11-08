@@ -171,13 +171,10 @@ async fn failed_response_with_unknown_code_is_other_error_in_stream() -> TestRes
 
 #[tokio::test]
 async fn error_event_is_classified_by_its_code_in_stream() -> TestResult {
-    let server = FakeOpenAiServer::start(answer_with_events(&[json!({
-        "type": "error",
-        "code": "rate_limit_exceeded",
-        "message": "Too many requests.",
-        "param": null,
-        "sequence_number": 1,
-    })]))
+    let server = FakeOpenAiServer::start(answer_with_events(&[error_event(
+        "rate_limit_exceeded",
+        "Too many requests.",
+    )]))
     .await?;
 
     let results = stream_results(&server).await?;
@@ -186,6 +183,45 @@ async fn error_event_is_classified_by_its_code_in_stream() -> TestResult {
         results,
         [Err(ProviderError::RateLimited(
             "Too many requests.".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn error_event_with_context_length_exceeded_is_context_too_long_error_in_stream() -> TestResult
+{
+    let server = FakeOpenAiServer::start(answer_with_events(&[error_event(
+        "context_length_exceeded",
+        "Your input exceeds the context window of this model.",
+    )]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::ContextTooLong(
+            "Your input exceeds the context window of this model.".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn error_event_with_insufficient_quota_is_quota_exceeded_error_in_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[error_event(
+        "insufficient_quota",
+        "You exceeded your current quota.",
+    )]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::QuotaExceeded(
+            "You exceeded your current quota.".to_owned()
         ))]
     );
     Ok(())
@@ -392,6 +428,16 @@ async fn dropping_the_stream_mid_response_closes_the_connection() -> TestResult 
 
 fn text_delta(delta: &str) -> Value {
     json!({ "type": "response.output_text.delta", "delta": delta })
+}
+
+fn error_event(code: &str, message: &str) -> Value {
+    json!({
+        "type": "error",
+        "code": code,
+        "message": message,
+        "param": null,
+        "sequence_number": 1,
+    })
 }
 
 /// `response.failed` as Codex's tests send it.
