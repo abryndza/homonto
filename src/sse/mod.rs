@@ -39,6 +39,8 @@ impl SseParser {
 
     fn process_line(&mut self, events: &mut Vec<SseEvent>) {
         let bytes = std::mem::take(&mut self.line);
+        // The SSE spec decodes the stream as UTF-8 and replaces invalid bytes with U+FFFD,
+        // so a bad byte costs one character instead of the whole stream.
         let line = String::from_utf8_lossy(&bytes);
         if line.is_empty() {
             let event = self.event.take();

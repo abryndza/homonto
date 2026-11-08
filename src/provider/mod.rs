@@ -22,10 +22,6 @@ pub type ModelEventStream = mpsc::Receiver<Result<ModelEvent, ProviderError>>;
 
 type ModelEventSender = mpsc::Sender<Result<ModelEvent, ProviderError>>;
 
-fn model_event_channel() -> (ModelEventSender, ModelEventStream) {
-    mpsc::channel(MODEL_EVENT_STREAM_CAPACITY)
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum ModelEvent {
     /// A piece of text for live display. The full text also arrives in `ItemCompleted`.

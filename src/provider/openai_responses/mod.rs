@@ -10,8 +10,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
+use tokio::sync::mpsc;
+
 use super::{
-    ModelEvent, ModelEventSender, ModelEventStream, Provider, ProviderError, model_event_channel,
+    MODEL_EVENT_STREAM_CAPACITY, ModelEvent, ModelEventSender, ModelEventStream, Provider,
+    ProviderError,
 };
 use crate::{conversation::Conversation, sse::SseParser};
 
@@ -57,7 +60,7 @@ impl OpenAiResponsesProvider {
 impl Provider for OpenAiResponsesProvider {
     async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
         let response = self.send(conversation).await?;
-        let (events, stream) = model_event_channel();
+        let (events, stream) = mpsc::channel(MODEL_EVENT_STREAM_CAPACITY);
 
         tokio::spawn(forward_events(response, events, self.config.idle_timeout));
 
