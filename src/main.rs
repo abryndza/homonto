@@ -2,6 +2,7 @@ use std::{
     error::Error,
     io::{self, Write},
     process::ExitCode,
+    sync::Arc,
 };
 
 use harness::{
@@ -10,9 +11,11 @@ use harness::{
         ModelEvent, Provider, Usage,
         openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
     },
+    tui,
 };
 
 const PRINT_SYSTEM_PROMPT: &str = "You are a helpful assistant.";
+const CHAT_SYSTEM_PROMPT: &str = PRINT_SYSTEM_PROMPT;
 
 fn main() -> ExitCode {
     match start() {
@@ -33,11 +36,17 @@ fn start() -> Result<(), Box<dyn Error>> {
             tokio::runtime::Runtime::new()?.block_on(print_answer(prompt))
         }
         [flag, ..] if flag == "--print" => Err("usage: harness --print \"<prompt>\"".into()),
-        _ => {
-            harness::run();
-            Ok(())
-        }
+        _ => tokio::runtime::Runtime::new()?.block_on(chat()),
     }
+}
+
+async fn chat() -> Result<(), Box<dyn Error>> {
+    let provider = Arc::new(OpenAiResponsesProvider::new(
+        OpenAiResponsesConfig::from_env()?,
+    ));
+
+    tui::run(provider, CHAT_SYSTEM_PROMPT.to_owned()).await?;
+    Ok(())
 }
 
 /// Loads `.env` into the environment, if the file exists. Must run before the

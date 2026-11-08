@@ -1,8 +1,13 @@
 //! The chat screen: a view state changed by agent events and keys, and the code that draws it.
 
+mod run;
+mod view;
+
 use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::agent::{Command, Event};
+
+pub use run::run;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
@@ -10,12 +15,14 @@ pub enum ViewMessage {
     Assistant { text: String, streaming: bool },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Status {
+    #[default]
     Idle,
     Streaming,
 }
 
+#[derive(Default)]
 pub struct App {
     messages: Vec<ViewMessage>,
     input: String,
@@ -24,15 +31,6 @@ pub struct App {
 }
 
 impl App {
-    pub fn new() -> Self {
-        Self {
-            messages: Vec::new(),
-            input: String::new(),
-            status: Status::Idle,
-            should_quit: false,
-        }
-    }
-
     pub fn messages(&self) -> &[ViewMessage] {
         &self.messages
     }

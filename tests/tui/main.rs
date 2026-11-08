@@ -30,7 +30,7 @@ fn assistant(text: &str, streaming: bool) -> ViewMessage {
 
 #[test]
 fn enter_when_idle_sends_the_typed_message_and_shows_it() -> TestResult {
-    let mut app = App::new();
+    let mut app = App::default();
     type_text(&mut app, "Hi");
 
     let command = app.handle_key(key(KeyCode::Enter));
@@ -57,7 +57,7 @@ fn turn_done() -> Event {
 }
 
 fn app_waiting_for_answer() -> App {
-    let mut app = App::new();
+    let mut app = App::default();
     type_text(&mut app, "Hi");
     app.handle_key(key(KeyCode::Enter));
     app
@@ -124,7 +124,7 @@ fn enter_while_streaming_sends_nothing_and_keeps_the_input() -> TestResult {
 
 #[test]
 fn enter_with_empty_input_sends_nothing() -> TestResult {
-    let mut app = App::new();
+    let mut app = App::default();
 
     let command = app.handle_key(key(KeyCode::Enter));
 
@@ -136,7 +136,7 @@ fn enter_with_empty_input_sends_nothing() -> TestResult {
 
 #[test]
 fn backspace_removes_the_last_typed_character() -> TestResult {
-    let mut app = App::new();
+    let mut app = App::default();
     type_text(&mut app, "Hix");
 
     app.handle_key(key(KeyCode::Backspace));
@@ -147,7 +147,7 @@ fn backspace_removes_the_last_typed_character() -> TestResult {
 
 #[test]
 fn escape_quits() -> TestResult {
-    let mut app = App::new();
+    let mut app = App::default();
     assert!(!app.should_quit());
 
     app.handle_key(key(KeyCode::Esc));
