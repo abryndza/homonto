@@ -44,6 +44,12 @@ pub(super) enum StreamEvent {
     OutputItemDone { item: OutputItem },
     #[serde(rename = "response.completed")]
     Completed { response: CompletedResponse },
+    #[serde(rename = "response.failed")]
+    Failed { response: FailedResponse },
+    #[serde(rename = "response.incomplete")]
+    Incomplete { response: IncompleteResponse },
+    #[serde(rename = "error")]
+    Error(ApiError),
     #[serde(other)]
     Ignored,
 }
@@ -85,4 +91,31 @@ pub(super) struct Usage {
 #[derive(Deserialize)]
 pub(super) struct OutputTokensDetails {
     pub reasoning_tokens: u64,
+}
+
+#[derive(Deserialize)]
+pub(super) struct FailedResponse {
+    pub error: ApiError,
+}
+
+#[derive(Deserialize)]
+pub(super) struct IncompleteResponse {
+    pub incomplete_details: IncompleteDetails,
+}
+
+#[derive(Deserialize)]
+pub(super) struct IncompleteDetails {
+    pub reason: String,
+}
+
+/// The body of a response with an error status.
+#[derive(Deserialize)]
+pub(super) struct ErrorResponse {
+    pub error: ApiError,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ApiError {
+    pub code: Option<String>,
+    pub message: String,
 }

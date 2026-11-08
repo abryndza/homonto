@@ -43,8 +43,27 @@ pub struct Usage {
     pub reasoning_tokens: u64,
 }
 
+/// Why a response failed, classified by what the agent can do about it.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ProviderError {
+    #[error("authentication failed: {0}")]
+    Auth(String),
+    #[error("rate limited: {0}")]
+    RateLimited(String),
+    #[error("quota exceeded: {0}")]
+    QuotaExceeded(String),
+    #[error("context too long: {0}")]
+    ContextTooLong(String),
+    #[error("model unavailable: {0}")]
+    Unavailable(String),
+    #[error("no data from the model within the idle timeout")]
+    Timeout,
+    #[error("the stream ended before the response was complete")]
+    StreamClosed,
+    #[error("response incomplete: {reason}")]
+    Incomplete { reason: String },
+    #[error("invalid response: {0}")]
+    InvalidResponse(String),
     #[error("{0}")]
     Other(String),
 }

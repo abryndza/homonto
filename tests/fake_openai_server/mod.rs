@@ -10,12 +10,15 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
+    sync::Notify,
 };
 
 #[derive(Clone)]
 pub enum Step {
     Send(Vec<u8>),
     Wait(Duration),
+    /// Keeps the connection open until the client closes it; later steps are skipped.
+    WaitForClientClose,
 }
 
 /// The response to every request: a status line, then the steps, then the connection closes.
@@ -39,6 +42,7 @@ impl CapturedRequest {
 pub struct FakeOpenAiServer {
     base_url: String,
     requests: Arc<Mutex<Vec<CapturedRequest>>>,
+    client_closed: Arc<Notify>,
 }
 
 impl FakeOpenAiServer {
@@ -47,14 +51,29 @@ impl FakeOpenAiServer {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let base_url = format!("http://{}", listener.local_addr()?);
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let client_closed = Arc::new(Notify::new());
 
-        tokio::spawn(serve(listener, script, Arc::clone(&requests)));
+        tokio::spawn(serve(
+            listener,
+            script,
+            Arc::clone(&requests),
+            Arc::clone(&client_closed),
+        ));
 
-        Ok(Self { base_url, requests })
+        Ok(Self {
+            base_url,
+            requests,
+            client_closed,
+        })
     }
 
     pub fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    /// Returns once the client has closed a connection during `Step::WaitForClientClose`.
+    pub async fn client_closed(&self) {
+        self.client_closed.notified().await;
     }
 
     pub fn single_request(&self) -> CapturedRequest {
@@ -62,6 +81,12 @@ impl FakeOpenAiServer {
         assert_eq!(requests.len(), 1, "expected exactly one request");
         requests.remove(0)
     }
+}
+
+/// A base URL where nothing listens, so connecting to it fails.
+pub async fn unused_base_url() -> io::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    Ok(format!("http://{}", listener.local_addr()?))
 }
 
 /// Splits `bytes` into pieces of `size` bytes with `pause` between them.
@@ -72,14 +97,23 @@ pub fn in_pieces(bytes: &[u8], size: usize, pause: Duration) -> Vec<Step> {
         .collect()
 }
 
-async fn serve(listener: TcpListener, script: Script, requests: Arc<Mutex<Vec<CapturedRequest>>>) {
+async fn serve(
+    listener: TcpListener,
+    script: Script,
+    requests: Arc<Mutex<Vec<CapturedRequest>>>,
+    client_closed: Arc<Notify>,
+) {
     while let Ok((mut connection, _)) = listener.accept().await {
         let request = read_request(&mut connection)
             .await
             .expect("readable HTTP request");
         requests.lock().expect("requests lock").push(request);
 
-        tokio::spawn(answer(connection, script.clone()));
+        tokio::spawn(answer(
+            connection,
+            script.clone(),
+            Arc::clone(&client_closed),
+        ));
     }
 }
 
@@ -123,7 +157,11 @@ fn parse_headers(head: &str) -> HashMap<String, String> {
         .collect()
 }
 
-async fn answer(mut connection: TcpStream, script: Script) -> io::Result<()> {
+async fn answer(
+    mut connection: TcpStream,
+    script: Script,
+    client_closed: Arc<Notify>,
+) -> io::Result<()> {
     // No Content-Length: the client reads the body until the connection closes.
     let head = format!(
         "HTTP/1.1 {} \r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
@@ -135,8 +173,23 @@ async fn answer(mut connection: TcpStream, script: Script) -> io::Result<()> {
         match step {
             Step::Send(bytes) => connection.write_all(&bytes).await?,
             Step::Wait(pause) => tokio::time::sleep(pause).await,
+            Step::WaitForClientClose => {
+                wait_for_close(&mut connection).await;
+                client_closed.notify_one();
+                return Ok(());
+            }
         }
     }
 
     connection.shutdown().await
+}
+
+/// Reads until the client closes the connection (end of stream or a reset).
+async fn wait_for_close(connection: &mut TcpStream) {
+    let mut buffer = [0; 4096];
+    while let Ok(length) = connection.read(&mut buffer).await {
+        if length == 0 {
+            return;
+        }
+    }
 }

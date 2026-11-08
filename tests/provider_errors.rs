@@ -1,0 +1,447 @@
+// Each test crate uses a different part of the fake server.
+#[allow(dead_code)]
+mod fake_openai_server;
+
+use std::{error::Error, sync::Arc, time::Duration};
+
+use fake_openai_server::{FakeOpenAiServer, Script, Step, in_pieces};
+use serde_json::{Value, json};
+
+use harness::{
+    conversation::{Conversation, ResponseItem},
+    provider::{
+        ModelEvent, Provider, ProviderError,
+        openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
+    },
+};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+const IDLE_TIMEOUT: Duration = Duration::from_millis(200);
+
+const STREAMED_ANSWER: &[u8] = include_bytes!("fixtures/streamed_answer.sse");
+
+#[tokio::test]
+async fn http_401_is_auth_error_returned_from_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(http_error(
+        401,
+        r#"{"error":{"code":"401","message":"Access denied due to invalid subscription key."}}"#,
+    ))
+    .await?;
+
+    let error = stream_error(&server).await;
+
+    assert_eq!(
+        error,
+        ProviderError::Auth(
+            "HTTP 401 Unauthorized: Access denied due to invalid subscription key.".to_owned()
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_403_is_auth_error_returned_from_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(http_error(403, "Forbidden")).await?;
+
+    let error = stream_error(&server).await;
+
+    assert!(matches!(error, ProviderError::Auth(_)), "{error:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_429_is_rate_limited_error_returned_from_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(http_error(429, "Too Many Requests")).await?;
+
+    let error = stream_error(&server).await;
+
+    assert!(matches!(error, ProviderError::RateLimited(_)), "{error:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_429_with_insufficient_quota_code_is_quota_exceeded_error() -> TestResult {
+    let server = FakeOpenAiServer::start(http_error(
+        429,
+        r#"{"error":{"code":"insufficient_quota","message":"You exceeded your current quota."}}"#,
+    ))
+    .await?;
+
+    let error = stream_error(&server).await;
+
+    assert!(
+        matches!(error, ProviderError::QuotaExceeded(_)),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_500_is_unavailable_error_returned_from_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(http_error(500, "")).await?;
+
+    let error = stream_error(&server).await;
+
+    assert!(matches!(error, ProviderError::Unavailable(_)), "{error:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn connection_failure_is_unavailable_error_returned_from_stream() -> TestResult {
+    let base_url = fake_openai_server::unused_base_url().await?;
+
+    let result = provider(&base_url).stream(&question()).await;
+
+    assert!(
+        matches!(result, Err(ProviderError::Unavailable(_))),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_response_with_rate_limit_exceeded_is_rate_limited_error_in_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[failed_response(
+        "rate_limit_exceeded",
+        "Rate limit reached for gpt-5.1 on tokens per min (TPM).",
+    )]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::RateLimited(
+            "Rate limit reached for gpt-5.1 on tokens per min (TPM).".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_response_with_insufficient_quota_is_quota_exceeded_error_in_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[failed_response(
+        "insufficient_quota",
+        "You exceeded your current quota.",
+    )]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::QuotaExceeded(
+            "You exceeded your current quota.".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_response_with_context_length_exceeded_is_context_too_long_error_in_stream()
+-> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[failed_response(
+        "context_length_exceeded",
+        "Your input exceeds the context window of this model.",
+    )]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::ContextTooLong(
+            "Your input exceeds the context window of this model.".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_response_with_unknown_code_is_other_error_in_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[failed_response(
+        "server_error",
+        "The server had an error.",
+    )]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::Other(
+            "The server had an error.".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn error_event_is_classified_by_its_code_in_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[json!({
+        "type": "error",
+        "code": "rate_limit_exceeded",
+        "message": "Too many requests.",
+        "param": null,
+        "sequence_number": 1,
+    })]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::RateLimited(
+            "Too many requests.".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn incomplete_response_is_incomplete_error_with_reason_in_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[json!({
+        "type": "response.incomplete",
+        "response": {
+            "id": "resp_codex03",
+            "incomplete_details": { "reason": "max_output_tokens" },
+            "output": [],
+        },
+    })]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::Incomplete {
+            reason: "max_output_tokens".to_owned()
+        })]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn unparsable_event_data_is_invalid_response_error_in_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(vec![Step::Send(
+        b"data: {not json\n\n".to_vec(),
+    )]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert!(
+        matches!(results.as_slice(), [Err(ProviderError::InvalidResponse(_))]),
+        "{results:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn stream_closed_before_completed_keeps_earlier_item_and_ends_with_stream_closed_error()
+-> TestResult {
+    let server =
+        FakeOpenAiServer::start(answer_with_events(&[assistant_message_done("Hello")])).await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [
+            Ok(ModelEvent::ItemCompleted(ResponseItem::Assistant {
+                id: Some("msg_a01".to_owned()),
+                text: "Hello".to_owned(),
+            })),
+            Err(ProviderError::StreamClosed),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn nothing_arrives_in_stream_after_an_error() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[
+        failed_response("server_error", "The server had an error."),
+        text_delta("Hello"),
+        assistant_message_done("Hello"),
+        completed_response(),
+    ]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [Err(ProviderError::Other(
+            "The server had an error.".to_owned()
+        ))]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn pause_longer_than_idle_timeout_is_timeout_error_in_stream() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(vec![
+        Step::Send(sse_events(&[text_delta("Hello")])),
+        Step::Wait(IDLE_TIMEOUT * 3),
+        Step::Send(sse_events(&[completed_response()])),
+    ]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    assert_eq!(
+        results,
+        [
+            Ok(ModelEvent::TextChunk("Hello".to_owned())),
+            Err(ProviderError::Timeout),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn slow_stream_with_pauses_shorter_than_idle_timeout_completes() -> TestResult {
+    let pause = IDLE_TIMEOUT / 2;
+    let server =
+        FakeOpenAiServer::start(answer_with(in_pieces(STREAMED_ANSWER, 4000, pause))).await?;
+
+    let results = stream_results(&server).await?;
+
+    assert!(results.len() > 1, "{results:?}");
+    assert!(results.iter().all(Result::is_ok), "{results:?}");
+    assert!(
+        matches!(results.last(), Some(Ok(ModelEvent::Done { .. }))),
+        "{results:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropping_the_stream_mid_response_closes_the_connection() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(vec![
+        Step::Send(sse_events(&[text_delta("Hello")])),
+        Step::WaitForClientClose,
+    ]))
+    .await?;
+    // Long enough that only the drop, not the idle timeout, can close the connection.
+    let provider = provider_with_idle_timeout(server.base_url(), Duration::from_secs(60));
+    let mut stream = provider.stream(&question()).await?;
+    assert_eq!(
+        stream.recv().await,
+        Some(Ok(ModelEvent::TextChunk("Hello".to_owned())))
+    );
+
+    drop(stream);
+
+    tokio::time::timeout(Duration::from_secs(5), server.client_closed()).await?;
+    Ok(())
+}
+
+fn text_delta(delta: &str) -> Value {
+    json!({ "type": "response.output_text.delta", "delta": delta })
+}
+
+fn assistant_message_done(text: &str) -> Value {
+    json!({
+        "type": "response.output_item.done",
+        "item": {
+            "type": "message",
+            "id": "msg_a01",
+            "role": "assistant",
+            "content": [{ "type": "output_text", "text": text }],
+        },
+    })
+}
+
+fn completed_response() -> Value {
+    json!({
+        "type": "response.completed",
+        "response": {
+            "usage": {
+                "input_tokens": 14,
+                "output_tokens": 108,
+                "output_tokens_details": { "reasoning_tokens": 64 },
+            },
+        },
+    })
+}
+
+/// `response.failed` as Codex's tests send it.
+fn failed_response(code: &str, message: &str) -> Value {
+    json!({
+        "type": "response.failed",
+        "sequence_number": 3,
+        "response": {
+            "id": "resp_codex01",
+            "object": "response",
+            "status": "failed",
+            "error": { "code": code, "message": message },
+            "usage": null,
+        },
+    })
+}
+
+fn answer_with_events(events: &[Value]) -> Script {
+    answer_with(vec![Step::Send(sse_events(events))])
+}
+
+fn sse_events(events: &[Value]) -> Vec<u8> {
+    events
+        .iter()
+        .flat_map(|event| format!("data: {event}\n\n").into_bytes())
+        .collect()
+}
+
+fn answer_with(steps: Vec<Step>) -> Script {
+    Script { status: 200, steps }
+}
+
+/// Everything the stream delivers until it ends.
+async fn stream_results(
+    server: &FakeOpenAiServer,
+) -> Result<Vec<Result<ModelEvent, ProviderError>>, ProviderError> {
+    let mut stream = provider(server.base_url()).stream(&question()).await?;
+    let mut results = Vec::new();
+    while let Some(result) = stream.recv().await {
+        results.push(result);
+    }
+    Ok(results)
+}
+
+fn http_error(status: u16, body: &str) -> Script {
+    Script {
+        status,
+        steps: vec![Step::Send(body.as_bytes().to_vec())],
+    }
+}
+
+/// The error that `stream` itself returns.
+async fn stream_error(server: &FakeOpenAiServer) -> ProviderError {
+    match provider(server.base_url()).stream(&question()).await {
+        Ok(_) => panic!("expected stream to fail before streaming"),
+        Err(error) => error,
+    }
+}
+
+fn provider(base_url: &str) -> Arc<dyn Provider> {
+    provider_with_idle_timeout(base_url, IDLE_TIMEOUT)
+}
+
+fn provider_with_idle_timeout(base_url: &str, idle_timeout: Duration) -> Arc<dyn Provider> {
+    Arc::new(OpenAiResponsesProvider::new(OpenAiResponsesConfig {
+        base_url: base_url.to_owned(),
+        api_key: "test-key".to_owned(),
+        idle_timeout,
+    }))
+}
+
+fn question() -> Conversation {
+    Conversation {
+        system_prompt: "You are a helpful assistant.".to_owned(),
+        items: vec![ResponseItem::User {
+            text: "Ile to 17*23?".to_owned(),
+        }],
+    }
+}

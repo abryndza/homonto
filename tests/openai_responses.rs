@@ -1,3 +1,5 @@
+// Each test crate uses a different part of the fake server.
+#[allow(dead_code)]
 mod fake_openai_server;
 
 use std::{error::Error, sync::Arc, time::Duration};
@@ -59,7 +61,7 @@ async fn request_streams_without_storing_and_sends_system_prompt_as_first_develo
 -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    collect(provider(&server).stream(&question()).await?).await?;
+    provider(&server).stream(&question()).await?;
 
     let request = server.single_request();
     assert_eq!(request.header("api-key"), Some("test-key"));
