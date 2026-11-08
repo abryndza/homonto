@@ -4,7 +4,7 @@ mod config;
 mod mapping;
 mod wire;
 
-pub use config::OpenAiResponsesConfig;
+pub use config::{ConfigError, OpenAiResponsesConfig};
 
 use async_trait::async_trait;
 
