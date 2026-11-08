@@ -13,6 +13,7 @@ use crate::{
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     UserMessage(String),
+    Cancel,
 }
 
 /// What the agent tells the front end.
@@ -21,6 +22,7 @@ pub enum Event {
     TextChunk(String),
     TurnDone { usage: Usage },
     TurnFailed(ProviderError),
+    TurnCancelled,
 }
 
 /// The ends of a running agent. Dropping `commands` ends the `task`.
@@ -53,47 +55,78 @@ async fn run(
         match command {
             Command::UserMessage(text) => {
                 conversation.items.push(ResponseItem::User { text });
-                run_turn(provider.as_ref(), &mut conversation, &events).await;
+                let turn = run_turn(provider.as_ref(), &mut conversation, &mut commands, &events);
+                if turn.await == TurnEnd::CommandsClosed {
+                    return;
+                }
             }
+            Command::Cancel => {}
         }
     }
 }
 
-/// One request to the provider and its answer. A failed turn keeps only the user message.
+#[derive(PartialEq, Eq)]
+enum TurnEnd {
+    Finished,
+    CommandsClosed,
+}
+
+/// One request to the provider and its answer. Reads commands while the answer streams.
+/// A failed or cancelled turn keeps only the user message.
 async fn run_turn(
     provider: &dyn Provider,
     conversation: &mut Conversation,
+    commands: &mut mpsc::UnboundedReceiver<Command>,
     events: &mpsc::UnboundedSender<Event>,
-) {
+) -> TurnEnd {
     let item_count = conversation.items.len();
 
     // A closed receiver means the front end is gone; the agent ends with its command sender.
-    if let Err(error) = stream_answer(provider, conversation, events).await {
-        conversation.items.truncate(item_count);
-        let _ = events.send(Event::TurnFailed(error));
+    match stream_answer(provider, conversation, commands, events).await {
+        Ok(TurnEnd::Finished) => TurnEnd::Finished,
+        Ok(TurnEnd::CommandsClosed) => TurnEnd::CommandsClosed,
+        Err(error) => {
+            conversation.items.truncate(item_count);
+            let _ = events.send(Event::TurnFailed(error));
+            TurnEnd::Finished
+        }
     }
 }
 
 async fn stream_answer(
     provider: &dyn Provider,
     conversation: &mut Conversation,
+    commands: &mut mpsc::UnboundedReceiver<Command>,
     events: &mpsc::UnboundedSender<Event>,
-) -> Result<(), ProviderError> {
+) -> Result<TurnEnd, ProviderError> {
+    let item_count = conversation.items.len();
     let mut stream = provider.stream(conversation).await?;
 
-    while let Some(model_event) = stream.recv().await {
-        match model_event? {
-            ModelEvent::TextChunk(text) => {
-                let _ = events.send(Event::TextChunk(text));
-            }
-            ModelEvent::ItemCompleted(item) => conversation.items.push(item),
-            ModelEvent::Done { response_id, usage } => {
-                conversation.record_stored_response(response_id);
-                let _ = events.send(Event::TurnDone { usage });
-                return Ok(());
-            }
+    loop {
+        // Returning drops the stream, which cancels the response.
+        tokio::select! {
+            command = commands.recv() => match command {
+                Some(Command::Cancel) => {
+                    conversation.items.truncate(item_count);
+                    let _ = events.send(Event::TurnCancelled);
+                    return Ok(TurnEnd::Finished);
+                }
+                Some(Command::UserMessage(_)) => {}
+                None => return Ok(TurnEnd::CommandsClosed),
+            },
+            model_event = stream.recv() => match model_event {
+                Some(Ok(ModelEvent::TextChunk(text))) => {
+                    let _ = events.send(Event::TextChunk(text));
+                }
+                Some(Ok(ModelEvent::ItemCompleted(item))) => conversation.items.push(item),
+                Some(Ok(ModelEvent::Done { response_id, usage })) => {
+                    conversation.record_stored_response(response_id);
+                    let _ = events.send(Event::TurnDone { usage });
+                    return Ok(TurnEnd::Finished);
+                }
+                Some(Err(error)) => return Err(error),
+                None => return Ok(TurnEnd::Finished),
+            },
         }
     }
-
-    Ok(())
 }

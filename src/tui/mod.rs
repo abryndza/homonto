@@ -3,7 +3,7 @@
 mod run;
 mod view;
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::agent::{Command, Event};
 
@@ -14,6 +14,7 @@ pub enum ViewMessage {
     User(String),
     Assistant { text: String, streaming: bool },
     Error(String),
+    Interrupted,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -53,11 +54,16 @@ impl App {
             Event::TextChunk(chunk) => self.append_to_answer(&chunk),
             Event::TurnDone { .. } => self.finish_answer(),
             Event::TurnFailed(error) => self.fail_turn(&error.to_string()),
+            Event::TurnCancelled => self.cancel_answer(),
         }
     }
 
     /// Returns the command to send to the agent, if the key asks for one.
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<Command> {
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return self.cancel_turn();
+        }
+
         match key.code {
             KeyCode::Char(character) => self.input.push(character),
             KeyCode::Backspace => {
@@ -69,6 +75,11 @@ impl App {
         }
 
         None
+    }
+
+    /// The view changes only on `TurnCancelled`: chunks sent before the agent saw `Cancel` are still coming.
+    fn cancel_turn(&self) -> Option<Command> {
+        (self.status == Status::Streaming).then_some(Command::Cancel)
     }
 
     fn send_input(&mut self) -> Option<Command> {
@@ -103,13 +114,21 @@ impl App {
     }
 
     fn fail_turn(&mut self, error: &str) {
+        self.end_turn(ViewMessage::Error(error.to_owned()));
+    }
+
+    fn cancel_answer(&mut self) {
+        self.end_turn(ViewMessage::Interrupted);
+    }
+
+    fn end_turn(&mut self, notice: ViewMessage) {
         if let Some(ViewMessage::Assistant {
             streaming: true, ..
         }) = self.messages.last()
         {
             self.messages.pop();
         }
-        self.messages.push(ViewMessage::Error(error.to_owned()));
+        self.messages.push(notice);
         self.status = Status::Idle;
     }
 }

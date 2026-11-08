@@ -4,6 +4,7 @@ use std::{
     collections::VecDeque,
     error::Error,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use async_trait::async_trait;
@@ -33,6 +34,8 @@ type Reply = Result<Vec<Result<ModelEvent, ProviderError>>, ProviderError>;
 pub struct FakeProvider {
     replies: Mutex<VecDeque<Reply>>,
     requests: Mutex<Vec<Request>>,
+    stalled: Mutex<Option<mpsc::Sender<Result<ModelEvent, ProviderError>>>>,
+    stalls_first_answer: bool,
 }
 
 impl FakeProvider {
@@ -47,8 +50,32 @@ impl FakeProvider {
     pub fn replying(replies: Vec<Reply>) -> Arc<Self> {
         Arc::new(Self {
             replies: Mutex::new(replies.into()),
-            requests: Mutex::default(),
+            ..Self::default()
         })
+    }
+
+    /// The first answer stops after its events and stays open until the agent drops the stream.
+    pub fn stalling_first(answers: Vec<Vec<ModelEvent>>) -> Arc<Self> {
+        let replies: Vec<Reply> = answers
+            .into_iter()
+            .map(|answer| Ok(answer.into_iter().map(Ok).collect()))
+            .collect();
+        Arc::new(Self {
+            replies: Mutex::new(replies.into()),
+            stalls_first_answer: true,
+            ..Self::default()
+        })
+    }
+
+    /// Resolves when the agent has dropped the stalled stream.
+    pub async fn stalled_stream_dropped(&self) {
+        let sender = self
+            .stalled
+            .lock()
+            .expect("stalled lock poisoned")
+            .clone()
+            .expect("the first answer was requested");
+        sender.closed().await;
     }
 
     pub fn requests(&self) -> std::sync::MutexGuard<'_, Vec<Request>> {
@@ -77,6 +104,9 @@ impl Provider for FakeProvider {
                 .try_send(event)
                 .expect("channel sized for the answer");
         }
+        if self.stalls_first_answer && self.requests().len() == 1 {
+            *self.stalled.lock().expect("stalled lock poisoned") = Some(sender);
+        }
         Ok(receiver)
     }
 }
@@ -92,17 +122,33 @@ pub fn send(agent: &Agent, text: &str) {
         .expect("agent is running");
 }
 
-/// Reads events up to and including `TurnDone` or `TurnFailed`.
+pub fn cancel(agent: &Agent) {
+    agent
+        .commands
+        .send(Command::Cancel)
+        .expect("agent is running");
+}
+
+/// Reads events up to and including `TurnDone`, `TurnFailed` or `TurnCancelled`.
 pub async fn events_of_turn(agent: &mut Agent) -> Vec<Event> {
     let mut events = Vec::new();
-    while let Some(event) = agent.events.recv().await {
-        let done = matches!(event, Event::TurnDone { .. } | Event::TurnFailed(_));
+    while let Some(event) = next_event(agent).await {
+        let finished = matches!(
+            event,
+            Event::TurnDone { .. } | Event::TurnFailed(_) | Event::TurnCancelled
+        );
         events.push(event);
-        if done {
+        if finished {
             break;
         }
     }
     events
+}
+
+pub async fn next_event(agent: &mut Agent) -> Option<Event> {
+    tokio::time::timeout(Duration::from_secs(1), agent.events.recv())
+        .await
+        .expect("the agent sent an event within a second")
 }
 
 pub fn user(text: &str) -> ResponseItem {

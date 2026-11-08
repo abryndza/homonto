@@ -177,6 +177,37 @@ fn turn_failed_removes_the_unfinished_answer_shows_the_error_and_goes_idle() -> 
     Ok(())
 }
 
+fn ctrl_c() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)
+}
+
+#[test]
+fn ctrl_c_while_streaming_sends_cancel_and_leaves_the_view_unchanged() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Hel"));
+
+    let command = app.handle_key(ctrl_c());
+
+    assert_eq!(command, Some(Command::Cancel));
+    assert_eq!(app.messages(), [user("Hi"), assistant("Hel", true)]);
+    assert_eq!(app.status(), Status::Streaming);
+    assert_eq!(app.input(), "");
+    Ok(())
+}
+
+#[test]
+fn turn_cancelled_removes_the_partial_answer_and_shows_the_notice() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Hel"));
+    app.handle_key(ctrl_c());
+
+    app.apply_event(Event::TurnCancelled);
+
+    assert_eq!(app.messages(), [user("Hi"), ViewMessage::Interrupted]);
+    assert_eq!(app.status(), Status::Idle);
+    Ok(())
+}
+
 #[test]
 fn turn_failed_before_any_chunk_keeps_earlier_answers() -> TestResult {
     let mut app = app_waiting_for_answer();
@@ -200,6 +231,18 @@ fn turn_failed_before_any_chunk_keeps_earlier_answers() -> TestResult {
 }
 
 #[test]
+fn chunks_between_ctrl_c_and_turn_cancelled_leave_no_text() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.handle_key(ctrl_c());
+    app.apply_event(chunk("late"));
+
+    app.apply_event(Event::TurnCancelled);
+
+    assert_eq!(app.messages(), [user("Hi"), ViewMessage::Interrupted]);
+    Ok(())
+}
+
+#[test]
 fn after_a_failed_turn_the_next_message_is_sent() -> TestResult {
     let mut app = app_waiting_for_answer();
     app.apply_event(Event::TurnFailed(ProviderError::Timeout));
@@ -208,5 +251,16 @@ fn after_a_failed_turn_the_next_message_is_sent() -> TestResult {
     let command = app.handle_key(key(KeyCode::Enter));
 
     assert_eq!(command, Some(Command::UserMessage("Retry".to_owned())));
+    Ok(())
+}
+
+#[test]
+fn ctrl_c_when_idle_sends_nothing() -> TestResult {
+    let mut app = App::default();
+
+    let command = app.handle_key(ctrl_c());
+
+    assert_eq!(command, None);
+    assert_eq!(app.input(), "");
     Ok(())
 }

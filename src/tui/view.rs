@@ -40,6 +40,10 @@ fn chat_text(app: &App) -> Text<'_> {
                 format!("error: {text}"),
                 Style::new().fg(Color::Red),
             )),
+            ViewMessage::Interrupted => lines.push(Line::styled(
+                "interrupted by user",
+                Style::new().fg(Color::Red),
+            )),
         }
         lines.push(Line::default());
     }
@@ -50,6 +54,6 @@ fn chat_text(app: &App) -> Text<'_> {
 fn status_text(status: Status) -> &'static str {
     match status {
         Status::Idle => "idle - Enter sends, Esc quits",
-        Status::Streaming => "streaming - Esc quits",
+        Status::Streaming => "streaming - Ctrl+C interrupts, Esc quits",
     }
 }
