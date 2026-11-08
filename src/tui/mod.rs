@@ -7,6 +7,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::agent::{Command, Event};
 
+const PAGE_LINES: u16 = 10;
+
 pub use run::run;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,6 +31,8 @@ pub struct App {
     messages: Vec<ViewMessage>,
     input: String,
     status: Status,
+    /// Lines the chat is scrolled back from the bottom. 0 follows the newest text.
+    scroll_back: u16,
     should_quit: bool,
 }
 
@@ -43,6 +47,15 @@ impl App {
 
     pub fn status(&self) -> Status {
         self.status
+    }
+
+    pub fn scroll_back(&self) -> u16 {
+        self.scroll_back
+    }
+
+    /// Keeps the scroll inside the history. The drawing knows how many lines there are.
+    pub fn limit_scroll(&mut self, max_scroll_back: u16) {
+        self.scroll_back = self.scroll_back.min(max_scroll_back);
     }
 
     pub fn should_quit(&self) -> bool {
@@ -70,6 +83,10 @@ impl App {
                 self.input.pop();
             }
             KeyCode::Enter => return self.send_input(),
+            KeyCode::Up => self.scroll_up(1),
+            KeyCode::Down => self.scroll_down(1),
+            KeyCode::PageUp => self.scroll_up(PAGE_LINES),
+            KeyCode::PageDown => self.scroll_down(PAGE_LINES),
             KeyCode::Esc => self.should_quit = true,
             _ => {}
         }
@@ -89,8 +106,17 @@ impl App {
 
         let text = std::mem::take(&mut self.input);
         self.messages.push(ViewMessage::User(text.clone()));
+        self.scroll_back = 0;
         self.status = Status::Streaming;
         Some(Command::UserMessage(text))
+    }
+
+    fn scroll_up(&mut self, lines: u16) {
+        self.scroll_back = self.scroll_back.saturating_add(lines);
+    }
+
+    fn scroll_down(&mut self, lines: u16) {
+        self.scroll_back = self.scroll_back.saturating_sub(lines);
     }
 
     fn append_to_answer(&mut self, chunk: &str) {
