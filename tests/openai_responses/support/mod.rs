@@ -34,12 +34,12 @@ pub fn provider_with_idle_timeout(base_url: &str, idle_timeout: Duration) -> Arc
 }
 
 pub fn question() -> Conversation {
-    Conversation {
-        system_prompt: "You are a helpful assistant.".to_owned(),
-        items: vec![ResponseItem::User {
+    Conversation::new(
+        "You are a helpful assistant.".to_owned(),
+        vec![ResponseItem::User {
             text: "Ile to 17*23?".to_owned(),
         }],
-    }
+    )
 }
 
 pub fn answer_with(steps: Vec<Step>) -> Script {
@@ -69,6 +69,7 @@ pub fn completed_response() -> Value {
     json!({
         "type": "response.completed",
         "response": {
+            "id": "resp_a01",
             "usage": {
                 "input_tokens": 10,
                 "output_tokens": 5,

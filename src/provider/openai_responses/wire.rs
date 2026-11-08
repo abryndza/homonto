@@ -7,6 +7,8 @@ pub(super) struct Request<'a> {
     pub model: &'static str,
     pub stream: bool,
     pub store: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_response_id: Option<&'a str>,
     pub include: [&'static str; 1],
     pub reasoning: ReasoningConfig,
     pub input: Vec<InputItem<'a>>,
@@ -47,16 +49,22 @@ pub(super) enum InputContent<'a> {
 pub(super) enum StreamEvent {
     #[serde(rename = "response.output_text.delta")]
     OutputTextDelta { delta: String },
+
     #[serde(rename = "response.output_item.done")]
     OutputItemDone { item: OutputItem },
+
     #[serde(rename = "response.completed")]
     Completed { response: CompletedResponse },
+
     #[serde(rename = "response.failed")]
     Failed { response: FailedResponse },
+
     #[serde(rename = "response.incomplete")]
     Incomplete { response: IncompleteResponse },
+
     #[serde(rename = "error")]
     Error(ApiError),
+
     #[serde(other)]
     Ignored,
 }
@@ -90,6 +98,7 @@ pub(super) enum OutputContent {
 
 #[derive(Deserialize)]
 pub(super) struct CompletedResponse {
+    pub id: String,
     pub usage: Usage,
 }
 

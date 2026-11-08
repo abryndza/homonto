@@ -7,7 +7,7 @@ use serde_json::json;
 
 use harness::{
     conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, Usage},
+    provider::{ModelEvent, Provider, Usage},
 };
 use support::{
     STREAMED_ANSWER, TestResult, answer_with, answer_with_events, completed_response,
@@ -16,7 +16,7 @@ use support::{
 };
 
 #[tokio::test]
-async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_message_then_usage()
+async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_message_then_done()
 -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(in_pieces(
         STREAMED_ANSWER,
@@ -50,6 +50,7 @@ async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_messag
     assert_eq!(
         done,
         &ModelEvent::Done {
+            response_id: "resp_a01".to_owned(),
             usage: Usage {
                 input_tokens: 14,
                 output_tokens: 108,
@@ -83,15 +84,17 @@ async fn request_asks_gpt_5_mini_for_low_reasoning_effort() -> TestResult {
 }
 
 #[tokio::test]
-async fn request_streams_without_storing_and_includes_encrypted_reasoning() -> TestResult {
+async fn first_request_streams_and_stores_the_response_without_previous_response_id() -> TestResult
+{
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
     provider(server.base_url()).stream(&question()).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["stream"], json!(true));
-    assert_eq!(body["store"], json!(false));
+    assert_eq!(body["store"], json!(true));
     assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
+    assert_eq!(body.get("previous_response_id"), None);
     Ok(())
 }
 
@@ -123,9 +126,9 @@ async fn request_sends_system_prompt_as_first_developer_message() -> TestResult 
 async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasoning_summary()
 -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
-    let conversation = Conversation {
-        system_prompt: "You are a helpful assistant.".to_owned(),
-        items: vec![
+    let conversation = Conversation::new(
+        "You are a helpful assistant.".to_owned(),
+        vec![
             ResponseItem::User {
                 text: "Ile to 17*23?".to_owned(),
             },
@@ -149,7 +152,7 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
                 text: "A 17*24?".to_owned(),
             },
         ],
-    };
+    );
 
     provider(server.base_url()).stream(&conversation).await?;
 
@@ -192,6 +195,97 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
                 "type": "message",
                 "role": "user",
                 "content": [{ "type": "input_text", "text": "A 17*24?" }],
+            },
+        ])
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn second_request_continues_from_the_first_response_with_only_the_new_items() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[
+        message_done(
+            "assistant",
+            json!([{ "type": "output_text", "text": "391" }]),
+        ),
+        completed_response(),
+    ]))
+    .await?;
+    let provider = provider(server.base_url());
+    let mut conversation = question();
+    run_turn(provider.as_ref(), &mut conversation).await?;
+
+    conversation.items.push(ResponseItem::User {
+        text: "A 17*24?".to_owned(),
+    });
+    run_turn(provider.as_ref(), &mut conversation).await?;
+
+    let [_, second] = server
+        .take_requests()
+        .try_into()
+        .map_err(|_| "two requests")?;
+    assert_eq!(second.body["previous_response_id"], json!("resp_a01"));
+    assert_eq!(
+        second.body["input"],
+        json!([{
+            "type": "message",
+            "role": "user",
+            "content": [{ "type": "input_text", "text": "A 17*24?" }],
+        }])
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_stream_leaves_the_cursor_and_the_next_request_resends_its_items() -> TestResult {
+    let server = FakeOpenAiServer::start_sequence(vec![
+        answer_with_events(&[
+            message_done(
+                "assistant",
+                json!([{ "type": "output_text", "text": "391" }]),
+            ),
+            completed_response(),
+        ]),
+        // The stream ends after an item, without `response.completed`.
+        answer_with_events(&[message_done(
+            "assistant",
+            json!([{ "type": "output_text", "text": "Half an answ" }]),
+        )]),
+        answer_with_events(&[completed_response()]),
+    ])
+    .await?;
+    let provider = provider(server.base_url());
+    let mut conversation = question();
+    run_turn(provider.as_ref(), &mut conversation).await?;
+    conversation.items.push(ResponseItem::User {
+        text: "A 17*24?".to_owned(),
+    });
+
+    let failed = run_turn(provider.as_ref(), &mut conversation).await;
+
+    assert!(failed.is_err(), "the second stream should fail");
+    assert_eq!(conversation.stored_response_id(), Some("resp_a01"));
+
+    run_turn(provider.as_ref(), &mut conversation).await?;
+
+    let [_, _, third] = server
+        .take_requests()
+        .try_into()
+        .map_err(|_| "three requests")?;
+    assert_eq!(third.body["previous_response_id"], json!("resp_a01"));
+    assert_eq!(
+        third.body["input"],
+        json!([
+            {
+                "type": "message",
+                "role": "user",
+                "content": [{ "type": "input_text", "text": "A 17*24?" }],
+            },
+            {
+                "id": "msg_a01",
+                "type": "message",
+                "role": "assistant",
+                "content": [{ "type": "output_text", "text": "Half an answ" }],
             },
         ])
     );
@@ -265,12 +359,32 @@ async fn message_with_a_role_other_than_assistant_yields_no_item() -> TestResult
 /// The `Done` event for [`completed_response`].
 fn completed_usage() -> ModelEvent {
     ModelEvent::Done {
+        response_id: "resp_a01".to_owned(),
         usage: Usage {
             input_tokens: 10,
             output_tokens: 5,
             reasoning_tokens: 2,
         },
     }
+}
+
+/// What the agent does with one turn: adds the completed items to the conversation and
+/// records the response once it is done.
+async fn run_turn(
+    provider: &dyn Provider,
+    conversation: &mut Conversation,
+) -> Result<(), Box<dyn Error>> {
+    let mut stream = provider.stream(conversation).await?;
+    while let Some(event) = stream.recv().await {
+        match event? {
+            ModelEvent::TextChunk(_) => {}
+            ModelEvent::ItemCompleted(item) => conversation.items.push(item),
+            ModelEvent::Done { response_id, .. } => {
+                conversation.record_stored_response(response_id)
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Every event the stream delivers until it ends; fails on the first error.

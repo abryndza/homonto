@@ -51,6 +51,12 @@ pub struct FakeOpenAiServer {
 
 impl FakeOpenAiServer {
     pub async fn start(script: Script) -> io::Result<Self> {
+        Self::start_sequence(vec![script]).await
+    }
+
+    /// Answers the nth request with the nth script; the last script answers all later requests.
+    pub async fn start_sequence(scripts: Vec<Script>) -> io::Result<Self> {
+        assert!(!scripts.is_empty(), "expected at least one script");
         // Port 0 lets the system pick a free port, so tests can run in parallel.
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let base_url = format!("http://{}", listener.local_addr()?);
@@ -59,7 +65,7 @@ impl FakeOpenAiServer {
 
         tokio::spawn(serve(
             listener,
-            script,
+            scripts,
             Arc::clone(&requests),
             Arc::clone(&client_closed),
         ));
@@ -81,9 +87,14 @@ impl FakeOpenAiServer {
     }
 
     pub fn single_request(&self) -> CapturedRequest {
-        let mut requests = self.requests.lock().expect("requests lock");
+        let mut requests = self.take_requests();
         assert_eq!(requests.len(), 1, "expected exactly one request");
         requests.remove(0)
+    }
+
+    /// Takes the requests received so far, oldest first; later calls return only newer ones.
+    pub fn take_requests(&self) -> Vec<CapturedRequest> {
+        std::mem::take(&mut *self.requests.lock().expect("requests lock"))
     }
 }
 
@@ -103,21 +114,23 @@ pub fn in_pieces(bytes: &[u8], size: usize, pause: Duration) -> Vec<Step> {
 
 async fn serve(
     listener: TcpListener,
-    script: Script,
+    scripts: Vec<Script>,
     requests: Arc<Mutex<Vec<CapturedRequest>>>,
     client_closed: Arc<Notify>,
 ) {
+    let mut scripts = scripts.into_iter().peekable();
     while let Ok((mut connection, _)) = listener.accept().await {
         let request = read_request(&mut connection)
             .await
             .expect("readable HTTP request");
         requests.lock().expect("requests lock").push(request);
 
-        tokio::spawn(answer(
-            connection,
-            script.clone(),
-            Arc::clone(&client_closed),
-        ));
+        let script = if scripts.len() > 1 {
+            scripts.next().expect("a script")
+        } else {
+            scripts.peek().expect("a script").clone()
+        };
+        tokio::spawn(answer(connection, script, Arc::clone(&client_closed)));
     }
 }
 
