@@ -25,7 +25,7 @@ Agent harness dla LLM w Rust: TUI z czatem, w którym model sam używa tools (pl
 | **Usage of Rust functionalities (3)** | async (`tokio`, `select!`, kanały, `JoinSet`). TUI (`ratatui`, `crossterm`). Traits z dynamic dispatch (`Provider`, `Tool`, `PermissionPolicy`). Serde dla JSON schema tools. `tree-sitter-bash`. Testy unit + integracyjne. | Kod z trait objects, async streams, enumami stanów i obsługą błędów (`thiserror`/`anyhow`). Testy w `cargo test`. |
 | **Programming challenges (3)** | 1) Parser SSE odporny na chunki pocięte w dowolnym miejscu. 2) Składanie tool calls z delt (argumenty JSON przychodzą kawałkami). 3) Read-only tools uruchamiane w trakcie streamingu, równolegle, z zachowaniem kolejności wyników. 4) Analiza bash: rozbicie pipes/`&&`/subshell i decyzja allow/ask. 5) Event loop TUI, który nie blokuje się na streamie ani na dialogu permissions. | Testy trudnych przypadków. ADR-y w `docs/adr/` z decyzjami projektowymi. |
 | **Size of project (1)** | 6 tools, provider, permissions, TUI, agent loop, mock. Extras na koniec. | Lista features w README. |
-| **Quality of code (1)** | Moduły według odpowiedzialności (`provider/`, `agent/`, `tools/`, `permissions/`, `tui/`). Reguły z `docs/agents/project-rules.md`. CI: `fmt`, `clippy -D warnings`, `test`. | Czysty `clippy`, mało `pub`, brak `unwrap`. |
+| **Quality of code (1)** | Moduły według odpowiedzialności (`provider/`, `agent/`, `tools/`, `permissions/`, `tui/`). Reguły z `CODING_STANDARDS.md`. CI: `fmt`, `clippy -D warnings`, `test`. | Czysty `clippy`, mało `pub`, brak `unwrap`. |
 
 ## Harmonogram
 
