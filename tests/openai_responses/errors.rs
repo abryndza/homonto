@@ -255,6 +255,30 @@ async fn stream_closed_before_completed_keeps_earlier_item_and_ends_with_stream_
 }
 
 #[tokio::test]
+async fn connection_reset_mid_stream_keeps_earlier_chunk_and_ends_with_unavailable_error_naming_the_cause()
+-> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(vec![
+        Step::Send(sse(&[text_delta("Hello")])),
+        // Lets the client read the chunk before the reset discards unread data.
+        Step::Wait(Duration::from_millis(50)),
+        Step::Reset,
+    ]))
+    .await?;
+
+    let results = stream_results(&server).await?;
+
+    let [Ok(chunk), Err(ProviderError::Unavailable(message))] = results.as_slice() else {
+        panic!("expected a chunk and then an Unavailable error, got {results:?}");
+    };
+    assert_eq!(chunk, &ModelEvent::TextChunk("Hello".to_owned()));
+    assert!(
+        message.contains("reset"),
+        "the message hides the cause: {message}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn nothing_arrives_in_stream_after_an_error() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with_events(&[
         failed_response("server_error", "The server had an error."),

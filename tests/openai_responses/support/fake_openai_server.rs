@@ -19,6 +19,8 @@ pub enum Step {
     Wait(Duration),
     /// Keeps the connection open until the client closes it; later steps are skipped.
     WaitForClientClose,
+    /// Aborts the connection with a TCP reset; later steps are skipped.
+    Reset,
 }
 
 /// The response to every request: the steps, then the connection closes. The status line
@@ -182,6 +184,11 @@ async fn answer(
             Step::WaitForClientClose => {
                 wait_for_close(&mut connection).await;
                 client_closed.notify_one();
+                return Ok(());
+            }
+            Step::Reset => {
+                // With a zero linger time, dropping the connection sends a reset instead of a close.
+                connection.set_zero_linger()?;
                 return Ok(());
             }
         }

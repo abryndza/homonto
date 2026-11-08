@@ -134,8 +134,9 @@ async fn next_chunk(
 ) -> Result<Option<impl AsRef<[u8]>>, ProviderError> {
     match within_idle_timeout(idle_timeout, response.chunk()).await? {
         Ok(chunk) => Ok(chunk),
-        // A broken connection ends the stream just like an early close does.
-        Err(_) => Err(ProviderError::StreamClosed),
+        // A broken connection is a connection failure, unlike a clean early close
+        // (`StreamClosed`), and its cause is kept for the message.
+        Err(error) => Err(ProviderError::Unavailable(error_chain(&error))),
     }
 }
 
