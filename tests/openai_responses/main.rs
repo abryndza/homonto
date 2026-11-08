@@ -1,23 +1,19 @@
-// Each test crate uses a different part of the fake server.
-#[allow(dead_code)]
-mod fake_openai_server;
+mod errors;
+mod support;
 
-use std::{error::Error, sync::Arc, time::Duration};
+use std::{error::Error, time::Duration};
 
-use fake_openai_server::{FakeOpenAiServer, Script, Step, in_pieces};
 use serde_json::json;
 
 use harness::{
     conversation::{Conversation, ResponseItem},
-    provider::{
-        ModelEvent, ModelEventStream, Provider, Usage,
-        openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
-    },
+    provider::{ModelEvent, Usage},
 };
-
-type TestResult = Result<(), Box<dyn Error>>;
-
-const STREAMED_ANSWER: &[u8] = include_bytes!("fixtures/streamed_answer.sse");
+use support::{
+    STREAMED_ANSWER, TestResult, answer_with, answer_with_events, completed_response,
+    fake_openai_server::{FakeOpenAiServer, in_pieces},
+    message_done, provider, question,
+};
 
 #[tokio::test]
 async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_message_then_usage()
@@ -29,7 +25,7 @@ async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_messag
     )))
     .await?;
 
-    let events = collect(provider(&server).stream(&question()).await?).await?;
+    let events = stream_events(&server).await?;
 
     let text = "17 × 23 = 391.\n\n(17×20 = 340; 17×3 = 51; 340 + 51 = 391)";
     let [reasoning, chunks @ .., item, done] = events.as_slice() else {
@@ -65,24 +61,48 @@ async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_messag
 }
 
 #[tokio::test]
-async fn request_streams_without_storing_and_sends_system_prompt_as_first_developer_message()
--> TestResult {
+async fn request_sends_the_api_key_header() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    provider(&server).stream(&question()).await?;
+    provider(server.base_url()).stream(&question()).await?;
 
-    let request = server.single_request();
-    assert_eq!(request.header("api-key"), Some("test-key"));
-    assert_eq!(request.body["model"], json!("gpt-5-mini"));
-    assert_eq!(request.body["stream"], json!(true));
-    assert_eq!(request.body["store"], json!(false));
+    assert_eq!(server.single_request().header("api-key"), Some("test-key"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_asks_gpt_5_mini_for_low_reasoning_effort() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
+
+    provider(server.base_url()).stream(&question()).await?;
+
+    let body = server.single_request().body;
+    assert_eq!(body["model"], json!("gpt-5-mini"));
+    assert_eq!(body["reasoning"], json!({ "effort": "low" }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_streams_without_storing_and_includes_encrypted_reasoning() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
+
+    provider(server.base_url()).stream(&question()).await?;
+
+    let body = server.single_request().body;
+    assert_eq!(body["stream"], json!(true));
+    assert_eq!(body["store"], json!(false));
+    assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_sends_system_prompt_as_first_developer_message() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
+
+    provider(server.base_url()).stream(&question()).await?;
+
     assert_eq!(
-        request.body["include"],
-        json!(["reasoning.encrypted_content"])
-    );
-    assert_eq!(request.body["reasoning"], json!({ "effort": "low" }));
-    assert_eq!(
-        request.body["input"],
+        server.single_request().body["input"],
         json!([
             {
                 "type": "message",
@@ -131,7 +151,7 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
         ],
     };
 
-    provider(&server).stream(&conversation).await?;
+    provider(server.base_url()).stream(&conversation).await?;
 
     assert_eq!(
         server.single_request().body["input"],
@@ -180,7 +200,7 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
 
 #[tokio::test]
 async fn assistant_message_text_is_its_output_text_parts_concatenated() -> TestResult {
-    let server = FakeOpenAiServer::start(answer_with(sse(&[
+    let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(
             "assistant",
             json!([
@@ -189,17 +209,17 @@ async fn assistant_message_text_is_its_output_text_parts_concatenated() -> TestR
                 { "type": "output_text", "text": "= 391." },
             ]),
         ),
-        completed(),
-    ])))
+        completed_response(),
+    ]))
     .await?;
 
-    let events = collect(provider(&server).stream(&question()).await?).await?;
+    let events = stream_events(&server).await?;
 
     assert_eq!(
         events,
         [
             ModelEvent::ItemCompleted(ResponseItem::Assistant {
-                id: Some("msg_b01".to_owned()),
+                id: Some("msg_a01".to_owned()),
                 text: "17 × 23 = 391.".to_owned(),
             }),
             completed_usage(),
@@ -210,16 +230,16 @@ async fn assistant_message_text_is_its_output_text_parts_concatenated() -> TestR
 
 #[tokio::test]
 async fn message_with_only_a_refusal_yields_no_item() -> TestResult {
-    let server = FakeOpenAiServer::start(answer_with(sse(&[
+    let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(
             "assistant",
             json!([{ "type": "refusal", "refusal": "I can't help with that." }]),
         ),
-        completed(),
-    ])))
+        completed_response(),
+    ]))
     .await?;
 
-    let events = collect(provider(&server).stream(&question()).await?).await?;
+    let events = stream_events(&server).await?;
 
     assert_eq!(events, [completed_usage()]);
     Ok(())
@@ -227,51 +247,22 @@ async fn message_with_only_a_refusal_yields_no_item() -> TestResult {
 
 #[tokio::test]
 async fn message_with_a_role_other_than_assistant_yields_no_item() -> TestResult {
-    let server = FakeOpenAiServer::start(answer_with(sse(&[
+    let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(
             "user",
             json!([{ "type": "output_text", "text": "Not from the model." }]),
         ),
-        completed(),
-    ])))
+        completed_response(),
+    ]))
     .await?;
 
-    let events = collect(provider(&server).stream(&question()).await?).await?;
+    let events = stream_events(&server).await?;
 
     assert_eq!(events, [completed_usage()]);
     Ok(())
 }
 
-/// An SSE body with one `data:` event per JSON value, sent in one piece.
-fn sse(events: &[serde_json::Value]) -> Vec<Step> {
-    let body: String = events
-        .iter()
-        .map(|event| format!("data: {event}\n\n"))
-        .collect();
-    vec![Step::Send(body.into_bytes())]
-}
-
-fn message_done(role: &str, content: serde_json::Value) -> serde_json::Value {
-    json!({
-        "type": "response.output_item.done",
-        "item": { "id": "msg_b01", "type": "message", "role": role, "content": content },
-    })
-}
-
-fn completed() -> serde_json::Value {
-    json!({
-        "type": "response.completed",
-        "response": {
-            "usage": {
-                "input_tokens": 10,
-                "output_tokens": 5,
-                "output_tokens_details": { "reasoning_tokens": 2 },
-            },
-        },
-    })
-}
-
-/// The `Done` event for [`completed`].
+/// The `Done` event for [`completed_response`].
 fn completed_usage() -> ModelEvent {
     ModelEvent::Done {
         usage: Usage {
@@ -282,28 +273,9 @@ fn completed_usage() -> ModelEvent {
     }
 }
 
-fn answer_with(steps: Vec<Step>) -> Script {
-    Script { status: 200, steps }
-}
-
-fn provider(server: &FakeOpenAiServer) -> Arc<dyn Provider> {
-    Arc::new(OpenAiResponsesProvider::new(OpenAiResponsesConfig {
-        base_url: server.base_url().to_owned(),
-        api_key: "test-key".to_owned(),
-        idle_timeout: Duration::from_millis(200),
-    }))
-}
-
-fn question() -> Conversation {
-    Conversation {
-        system_prompt: "You are a helpful assistant.".to_owned(),
-        items: vec![ResponseItem::User {
-            text: "Ile to 17*23?".to_owned(),
-        }],
-    }
-}
-
-async fn collect(mut stream: ModelEventStream) -> Result<Vec<ModelEvent>, Box<dyn Error>> {
+/// Every event the stream delivers until it ends; fails on the first error.
+async fn stream_events(server: &FakeOpenAiServer) -> Result<Vec<ModelEvent>, Box<dyn Error>> {
+    let mut stream = provider(server.base_url()).stream(&question()).await?;
     let mut events = Vec::new();
     while let Some(event) = stream.recv().await {
         events.push(event?);

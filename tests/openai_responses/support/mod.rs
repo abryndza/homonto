@@ -1,0 +1,79 @@
+//! Building blocks for tests of `OpenAiResponsesProvider` against the fake OpenAI server.
+
+pub mod fake_openai_server;
+
+use std::{error::Error, sync::Arc, time::Duration};
+
+use fake_openai_server::{Script, Step};
+use serde_json::{Value, json};
+
+use harness::{
+    conversation::{Conversation, ResponseItem},
+    provider::{
+        Provider,
+        openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
+    },
+};
+
+pub type TestResult = Result<(), Box<dyn Error>>;
+
+pub const IDLE_TIMEOUT: Duration = Duration::from_millis(200);
+
+pub const STREAMED_ANSWER: &[u8] = include_bytes!("../../fixtures/streamed_answer.sse");
+
+pub fn provider(base_url: &str) -> Arc<dyn Provider> {
+    provider_with_idle_timeout(base_url, IDLE_TIMEOUT)
+}
+
+pub fn provider_with_idle_timeout(base_url: &str, idle_timeout: Duration) -> Arc<dyn Provider> {
+    Arc::new(OpenAiResponsesProvider::new(OpenAiResponsesConfig {
+        base_url: base_url.to_owned(),
+        api_key: "test-key".to_owned(),
+        idle_timeout,
+    }))
+}
+
+pub fn question() -> Conversation {
+    Conversation {
+        system_prompt: "You are a helpful assistant.".to_owned(),
+        items: vec![ResponseItem::User {
+            text: "Ile to 17*23?".to_owned(),
+        }],
+    }
+}
+
+pub fn answer_with(steps: Vec<Step>) -> Script {
+    Script { status: 200, steps }
+}
+
+pub fn answer_with_events(events: &[Value]) -> Script {
+    answer_with(vec![Step::Send(sse(events))])
+}
+
+/// An SSE body with one `data:` event per JSON value.
+pub fn sse(events: &[Value]) -> Vec<u8> {
+    events
+        .iter()
+        .flat_map(|event| format!("data: {event}\n\n").into_bytes())
+        .collect()
+}
+
+pub fn message_done(role: &str, content: Value) -> Value {
+    json!({
+        "type": "response.output_item.done",
+        "item": { "id": "msg_a01", "type": "message", "role": role, "content": content },
+    })
+}
+
+pub fn completed_response() -> Value {
+    json!({
+        "type": "response.completed",
+        "response": {
+            "usage": {
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "output_tokens_details": { "reasoning_tokens": 2 },
+            },
+        },
+    })
+}

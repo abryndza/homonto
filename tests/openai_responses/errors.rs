@@ -1,25 +1,17 @@
-// Each test crate uses a different part of the fake server.
-#[allow(dead_code)]
-mod fake_openai_server;
+use std::time::Duration;
 
-use std::{error::Error, sync::Arc, time::Duration};
-
-use fake_openai_server::{FakeOpenAiServer, Script, Step, in_pieces};
 use serde_json::{Value, json};
 
 use harness::{
-    conversation::{Conversation, ResponseItem},
-    provider::{
-        ModelEvent, Provider, ProviderError,
-        openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
-    },
+    conversation::ResponseItem,
+    provider::{ModelEvent, ProviderError},
 };
 
-type TestResult = Result<(), Box<dyn Error>>;
-
-const IDLE_TIMEOUT: Duration = Duration::from_millis(200);
-
-const STREAMED_ANSWER: &[u8] = include_bytes!("fixtures/streamed_answer.sse");
+use crate::support::{
+    IDLE_TIMEOUT, STREAMED_ANSWER, TestResult, answer_with, answer_with_events, completed_response,
+    fake_openai_server::{self, FakeOpenAiServer, Script, Step, in_pieces},
+    message_done, provider, provider_with_idle_timeout, question, sse,
+};
 
 #[tokio::test]
 async fn http_401_is_auth_error_returned_from_stream() -> TestResult {
@@ -241,8 +233,11 @@ async fn unparsable_event_data_is_invalid_response_error_in_stream() -> TestResu
 #[tokio::test]
 async fn stream_closed_before_completed_keeps_earlier_item_and_ends_with_stream_closed_error()
 -> TestResult {
-    let server =
-        FakeOpenAiServer::start(answer_with_events(&[assistant_message_done("Hello")])).await?;
+    let server = FakeOpenAiServer::start(answer_with_events(&[message_done(
+        "assistant",
+        json!([{ "type": "output_text", "text": "Hello" }]),
+    )]))
+    .await?;
 
     let results = stream_results(&server).await?;
 
@@ -264,7 +259,10 @@ async fn nothing_arrives_in_stream_after_an_error() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with_events(&[
         failed_response("server_error", "The server had an error."),
         text_delta("Hello"),
-        assistant_message_done("Hello"),
+        message_done(
+            "assistant",
+            json!([{ "type": "output_text", "text": "Hello" }]),
+        ),
         completed_response(),
     ]))
     .await?;
@@ -283,9 +281,9 @@ async fn nothing_arrives_in_stream_after_an_error() -> TestResult {
 #[tokio::test]
 async fn pause_longer_than_idle_timeout_is_timeout_error_in_stream() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(vec![
-        Step::Send(sse_events(&[text_delta("Hello")])),
+        Step::Send(sse(&[text_delta("Hello")])),
         Step::Wait(IDLE_TIMEOUT * 3),
-        Step::Send(sse_events(&[completed_response()])),
+        Step::Send(sse(&[completed_response()])),
     ]))
     .await?;
 
@@ -321,7 +319,7 @@ async fn slow_stream_with_pauses_shorter_than_idle_timeout_completes() -> TestRe
 #[tokio::test]
 async fn dropping_the_stream_mid_response_closes_the_connection() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(vec![
-        Step::Send(sse_events(&[text_delta("Hello")])),
+        Step::Send(sse(&[text_delta("Hello")])),
         Step::WaitForClientClose,
     ]))
     .await?;
@@ -343,31 +341,6 @@ fn text_delta(delta: &str) -> Value {
     json!({ "type": "response.output_text.delta", "delta": delta })
 }
 
-fn assistant_message_done(text: &str) -> Value {
-    json!({
-        "type": "response.output_item.done",
-        "item": {
-            "type": "message",
-            "id": "msg_a01",
-            "role": "assistant",
-            "content": [{ "type": "output_text", "text": text }],
-        },
-    })
-}
-
-fn completed_response() -> Value {
-    json!({
-        "type": "response.completed",
-        "response": {
-            "usage": {
-                "input_tokens": 14,
-                "output_tokens": 108,
-                "output_tokens_details": { "reasoning_tokens": 64 },
-            },
-        },
-    })
-}
-
 /// `response.failed` as Codex's tests send it.
 fn failed_response(code: &str, message: &str) -> Value {
     json!({
@@ -381,21 +354,6 @@ fn failed_response(code: &str, message: &str) -> Value {
             "usage": null,
         },
     })
-}
-
-fn answer_with_events(events: &[Value]) -> Script {
-    answer_with(vec![Step::Send(sse_events(events))])
-}
-
-fn sse_events(events: &[Value]) -> Vec<u8> {
-    events
-        .iter()
-        .flat_map(|event| format!("data: {event}\n\n").into_bytes())
-        .collect()
-}
-
-fn answer_with(steps: Vec<Step>) -> Script {
-    Script { status: 200, steps }
 }
 
 /// Everything the stream delivers until it ends.
@@ -422,26 +380,5 @@ async fn stream_error(server: &FakeOpenAiServer) -> ProviderError {
     match provider(server.base_url()).stream(&question()).await {
         Ok(_) => panic!("expected stream to fail before streaming"),
         Err(error) => error,
-    }
-}
-
-fn provider(base_url: &str) -> Arc<dyn Provider> {
-    provider_with_idle_timeout(base_url, IDLE_TIMEOUT)
-}
-
-fn provider_with_idle_timeout(base_url: &str, idle_timeout: Duration) -> Arc<dyn Provider> {
-    Arc::new(OpenAiResponsesProvider::new(OpenAiResponsesConfig {
-        base_url: base_url.to_owned(),
-        api_key: "test-key".to_owned(),
-        idle_timeout,
-    }))
-}
-
-fn question() -> Conversation {
-    Conversation {
-        system_prompt: "You are a helpful assistant.".to_owned(),
-        items: vec![ResponseItem::User {
-            text: "Ile to 17*23?".to_owned(),
-        }],
     }
 }

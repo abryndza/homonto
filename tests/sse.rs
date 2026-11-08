@@ -1,27 +1,34 @@
 use harness::sse::{SseEvent, SseParser};
 
+const STREAMED_ANSWER: &[u8] = include_bytes!("fixtures/streamed_answer.sse");
+
 #[test]
 fn fixture_yields_121_identical_events_for_every_byte_split() {
-    let fixture = include_bytes!("fixtures/streamed_answer.sse");
-    let expected = SseParser::default().feed(fixture);
+    let expected = SseParser::default().feed(STREAMED_ANSWER);
     assert_eq!(expected.len(), 121);
 
-    for split in 0..=fixture.len() {
+    for split in 0..=STREAMED_ANSWER.len() {
         let mut parser = SseParser::default();
-        let (first, second) = fixture.split_at(split);
+        let (first, second) = STREAMED_ANSWER.split_at(split);
 
         let mut events = parser.feed(first);
         events.extend(parser.feed(second));
 
         assert_eq!(events, expected, "split at byte {split}");
     }
+}
 
+#[test]
+fn fixture_fed_in_single_bytes_yields_the_same_events_as_fed_whole() {
+    let expected = SseParser::default().feed(STREAMED_ANSWER);
     let mut parser = SseParser::default();
     let mut events = Vec::new();
-    for chunk in fixture.chunks(1) {
+
+    for chunk in STREAMED_ANSWER.chunks(1) {
         events.extend(parser.feed(chunk));
     }
-    assert_eq!(events, expected, "single-byte chunks");
+
+    assert_eq!(events, expected);
 }
 
 #[test]
