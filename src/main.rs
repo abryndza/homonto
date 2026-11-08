@@ -51,7 +51,7 @@ fn load_dotenv() -> Result<(), dotenvy::Error> {
 }
 
 /// Streams the answer to `prompt` to stdout and the token usage to stderr,
-/// so that stdout holds only the answer.
+/// so that stdout holds only the answer (not even a final newline).
 async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
     let provider = OpenAiResponsesProvider::new(OpenAiResponsesConfig::from_env()?);
     let mut events = provider.stream(&question(prompt)).await?;
@@ -64,10 +64,7 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
                 stdout.flush()?;
             }
             ModelEvent::ItemCompleted(_) => {}
-            ModelEvent::Done { usage } => {
-                writeln!(stdout)?;
-                eprintln!("{}", usage_line(&usage));
-            }
+            ModelEvent::Done { usage } => eprintln!("\n{}", usage_line(&usage)),
         }
     }
 
