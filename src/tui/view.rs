@@ -2,7 +2,7 @@
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
+    layout::{Constraint, Layout, Position, Rect},
     style::{Color, Style},
     text::{Line, Text},
     widgets::{Block, Paragraph, Wrap},
@@ -25,10 +25,37 @@ pub(super) fn draw(frame: &mut Frame, app: &App) -> u16 {
     let top = max_scroll_back - app.scroll_back().min(max_scroll_back);
 
     frame.render_widget(history.scroll((top, 0)), chat);
-    frame.render_widget(Paragraph::new(app.input()).block(Block::bordered()), input);
+    draw_input(frame, app.input(), input);
     frame.render_widget(Paragraph::new(status_text(app.status())), status);
 
     max_scroll_back
+}
+
+/// Shows the end of the input, so the text being typed stays visible, and puts the cursor after it.
+fn draw_input(frame: &mut Frame, input: &str, area: Rect) {
+    let block = Block::bordered();
+    let inner = block.inner(area);
+    let line = Line::from(printable(input));
+    let width = u16::try_from(line.width()).unwrap_or(u16::MAX);
+    // One column stays free for the cursor.
+    let hidden = width.saturating_sub(inner.width.saturating_sub(1));
+
+    frame.render_widget(Paragraph::new(line).block(block).scroll((0, hidden)), area);
+    frame.set_cursor_position(Position::new(inner.x + width - hidden, inner.y));
+}
+
+/// Tabs become spaces and other control characters are dropped, so model output
+/// cannot break the line count or send escape sequences to the terminal.
+/// Newlines stay: they split the text into lines.
+fn printable(text: &str) -> String {
+    text.chars()
+        .filter_map(|character| match character {
+            '\t' => Some(' '),
+            '\n' => Some('\n'),
+            _ if character.is_control() => None,
+            _ => Some(character),
+        })
+        .collect()
 }
 
 fn chat_text(app: &App) -> Text<'_> {
@@ -37,12 +64,18 @@ fn chat_text(app: &App) -> Text<'_> {
     for message in app.messages() {
         match message {
             ViewMessage::User(text) => lines.push(Line::styled(
-                format!("> {text}"),
+                format!("> {}", printable(text)),
                 Style::new().fg(Color::Cyan),
             )),
-            ViewMessage::Assistant { text, .. } => lines.extend(text.lines().map(Line::from)),
+            ViewMessage::Assistant { text, .. } => {
+                lines.extend(
+                    printable(text)
+                        .lines()
+                        .map(|line| Line::from(line.to_owned())),
+                );
+            }
             ViewMessage::Error(text) => lines.push(Line::styled(
-                format!("error: {text}"),
+                format!("error: {}", printable(text)),
                 Style::new().fg(Color::Red),
             )),
             ViewMessage::Interrupted => lines.push(Line::styled(
