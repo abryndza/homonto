@@ -1,0 +1,141 @@
+//! A `FakeProvider` and helpers for testing the agent without a terminal or HTTP.
+
+use std::{
+    collections::VecDeque,
+    error::Error,
+    sync::{Arc, Mutex},
+};
+
+use async_trait::async_trait;
+use tokio::sync::mpsc;
+
+use harness::{
+    agent::{Agent, Command, Event, spawn},
+    conversation::{Conversation, ResponseItem},
+    provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
+};
+
+pub type TestResult = Result<(), Box<dyn Error>>;
+
+/// What the provider received in one call.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Request {
+    pub items: Vec<ResponseItem>,
+    pub unstored_items: Vec<ResponseItem>,
+    pub stored_response_id: Option<String>,
+}
+
+/// Replays one prepared answer per call and records what it received.
+#[derive(Default)]
+pub struct FakeProvider {
+    answers: Mutex<VecDeque<Vec<ModelEvent>>>,
+    requests: Mutex<Vec<Request>>,
+}
+
+impl FakeProvider {
+    pub fn answering(answers: Vec<Vec<ModelEvent>>) -> Arc<Self> {
+        Arc::new(Self {
+            answers: Mutex::new(answers.into()),
+            requests: Mutex::default(),
+        })
+    }
+
+    pub fn requests(&self) -> std::sync::MutexGuard<'_, Vec<Request>> {
+        self.requests.lock().expect("requests lock poisoned")
+    }
+}
+
+#[async_trait]
+impl Provider for FakeProvider {
+    async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
+        self.requests().push(Request {
+            items: conversation.items.clone(),
+            unstored_items: conversation.unstored_items().cloned().collect(),
+            stored_response_id: conversation.stored_response_id().map(str::to_owned),
+        });
+        let answer = self
+            .answers
+            .lock()
+            .expect("answers lock poisoned")
+            .pop_front()
+            .ok_or_else(|| ProviderError::Other("no prepared answer".to_owned()))?;
+
+        let (sender, receiver) = mpsc::channel(answer.len().max(1));
+        for event in answer {
+            sender
+                .try_send(Ok(event))
+                .expect("channel sized for the answer");
+        }
+        Ok(receiver)
+    }
+}
+
+pub fn start_agent(provider: &Arc<FakeProvider>) -> Agent {
+    spawn(provider.clone(), "You are a helpful assistant.".to_owned())
+}
+
+pub fn send(agent: &Agent, text: &str) {
+    agent
+        .commands
+        .send(Command::UserMessage(text.to_owned()))
+        .expect("agent is running");
+}
+
+/// Reads events up to and including `TurnDone`.
+pub async fn events_of_turn(agent: &mut Agent) -> Vec<Event> {
+    let mut events = Vec::new();
+    while let Some(event) = agent.events.recv().await {
+        let done = matches!(event, Event::TurnDone { .. });
+        events.push(event);
+        if done {
+            break;
+        }
+    }
+    events
+}
+
+pub fn user(text: &str) -> ResponseItem {
+    ResponseItem::User {
+        text: text.to_owned(),
+    }
+}
+
+pub fn assistant(text: &str) -> ResponseItem {
+    ResponseItem::Assistant {
+        id: None,
+        text: text.to_owned(),
+    }
+}
+
+pub fn reasoning(encrypted: &str) -> ResponseItem {
+    ResponseItem::Reasoning {
+        id: None,
+        encrypted: encrypted.to_owned(),
+    }
+}
+
+pub fn usage() -> Usage {
+    Usage {
+        input_tokens: 10,
+        output_tokens: 5,
+        reasoning_tokens: 0,
+    }
+}
+
+/// An answer streamed in `chunks`, with its completed item and a final `Done`.
+pub fn answer(chunks: &[&str], response_id: &str) -> Vec<ModelEvent> {
+    let mut events: Vec<ModelEvent> = chunks
+        .iter()
+        .map(|chunk| ModelEvent::TextChunk((*chunk).to_owned()))
+        .collect();
+    events.push(ModelEvent::ItemCompleted(assistant(&chunks.concat())));
+    events.push(done(response_id));
+    events
+}
+
+pub fn done(response_id: &str) -> ModelEvent {
+    ModelEvent::Done {
+        response_id: response_id.to_owned(),
+        usage: usage(),
+    }
+}
