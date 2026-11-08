@@ -35,7 +35,9 @@ async fn event_loop(terminal: &mut DefaultTerminal, agent: Agent) -> io::Result<
     let mut app = App::default();
 
     while !app.should_quit() {
-        terminal.draw(|frame| draw(frame, &app))?;
+        let mut max_scroll_back = 0;
+        terminal.draw(|frame| max_scroll_back = draw(frame, &app))?;
+        app.limit_scroll(max_scroll_back);
 
         tokio::select! {
             Some(terminal_event) = terminal_events.recv() => {

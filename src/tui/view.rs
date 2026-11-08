@@ -10,7 +10,8 @@ use ratatui::{
 
 use super::{App, Status, ViewMessage};
 
-pub(super) fn draw(frame: &mut Frame, app: &App) {
+/// Returns how many lines the chat can be scrolled back, so the caller can limit the scroll.
+pub(super) fn draw(frame: &mut Frame, app: &App) -> u16 {
     let [chat, input, status] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(3),
@@ -18,12 +19,16 @@ pub(super) fn draw(frame: &mut Frame, app: &App) {
     ])
     .areas(frame.area());
 
-    frame.render_widget(
-        Paragraph::new(chat_text(app)).wrap(Wrap { trim: false }),
-        chat,
-    );
+    let history = Paragraph::new(chat_text(app)).wrap(Wrap { trim: false });
+    let wrapped_lines = u16::try_from(history.line_count(chat.width)).unwrap_or(u16::MAX);
+    let max_scroll_back = wrapped_lines.saturating_sub(chat.height);
+    let top = max_scroll_back - app.scroll_back().min(max_scroll_back);
+
+    frame.render_widget(history.scroll((top, 0)), chat);
     frame.render_widget(Paragraph::new(app.input()).block(Block::bordered()), input);
     frame.render_widget(Paragraph::new(status_text(app.status())), status);
+
+    max_scroll_back
 }
 
 fn chat_text(app: &App) -> Text<'_> {
@@ -45,7 +50,7 @@ fn chat_text(app: &App) -> Text<'_> {
 
 fn status_text(status: Status) -> &'static str {
     match status {
-        Status::Idle => "idle - Enter sends, Esc quits",
-        Status::Streaming => "streaming - Esc quits",
+        Status::Idle => "idle - Enter sends, Up/Down scroll, Esc quits",
+        Status::Streaming => "streaming - Up/Down scroll, Esc quits",
     }
 }
