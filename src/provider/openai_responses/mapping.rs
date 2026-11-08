@@ -51,6 +51,11 @@ fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
             role: "assistant",
             content: vec![wire::InputContent::OutputText { text }],
         },
+        ResponseItem::Reasoning { id, encrypted } => wire::InputItem::Reasoning {
+            id: id.as_deref(),
+            summary: [],
+            encrypted_content: encrypted,
+        },
     }
 }
 
@@ -76,6 +81,13 @@ fn completed_item(item: wire::OutputItem) -> Option<ResponseItem> {
         wire::OutputItem::Message { id, role, content } if role == "assistant" => {
             assistant_text(content).map(|text| ResponseItem::Assistant { id, text })
         }
+        wire::OutputItem::Reasoning {
+            id,
+            encrypted_content,
+        } => Some(ResponseItem::Reasoning {
+            id,
+            encrypted: encrypted_content,
+        }),
         wire::OutputItem::Message { .. } | wire::OutputItem::Ignored => None,
     }
 }

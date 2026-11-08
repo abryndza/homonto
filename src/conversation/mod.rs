@@ -17,4 +17,9 @@ pub enum ResponseItem {
         id: Option<String>,
         text: String,
     },
+    /// The model's hidden reasoning, encrypted by the API. `id` as for `Assistant`.
+    Reasoning {
+        id: Option<String>,
+        encrypted: String,
+    },
 }
