@@ -13,9 +13,11 @@ pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
     wire::Request {
         model: MODEL,
         stream: true,
-        // The API stores responses by default. The provider is stateless, so the
-        // reasoning comes back encrypted and is sent with the history instead.
-        store: false,
+        // The API keeps the history, so later requests send only the new items and
+        // `previous_response_id`. The API cannot continue from a response made with `store: false`.
+        store: true,
+        previous_response_id: conversation.stored_response_id(),
+        // Without this, reasoning items arrive without `encrypted_content`, which `wire` requires.
         include: ["reasoning.encrypted_content"],
         reasoning: wire::ReasoningConfig {
             effort: REASONING_EFFORT,
@@ -24,19 +26,29 @@ pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
     }
 }
 
-/// The system prompt goes first as a `developer` message, like Codex sends it.
+/// The first request sends the whole conversation. Later ones send only the new items: the API
+/// holds the rest, including the system prompt, as the history of `previous_response_id`.
 fn input(conversation: &Conversation) -> Vec<wire::InputItem<'_>> {
-    let developer = wire::InputItem::Message {
+    let items = conversation.unstored_items().map(input_item);
+
+    if conversation.stored_response_id().is_some() {
+        items.collect()
+    } else {
+        std::iter::once(developer_message(&conversation.system_prompt))
+            .chain(items)
+            .collect()
+    }
+}
+
+/// The system prompt goes first as a `developer` message, like Codex sends it.
+fn developer_message(system_prompt: &str) -> wire::InputItem<'_> {
+    wire::InputItem::Message {
         id: None,
         role: "developer",
         content: vec![wire::InputContent::InputText {
-            text: &conversation.system_prompt,
+            text: system_prompt,
         }],
-    };
-
-    std::iter::once(developer)
-        .chain(conversation.items.iter().map(input_item))
-        .collect()
+    }
 }
 
 fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
@@ -72,6 +84,7 @@ pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderErro
             Ok(completed_item(item).map(ModelEvent::ItemCompleted))
         }
         wire::StreamEvent::Completed { response } => Ok(Some(ModelEvent::Done {
+            response_id: response.id,
             usage: usage(response.usage),
         })),
         wire::StreamEvent::Failed { response } => Err(api_error(response.error)),

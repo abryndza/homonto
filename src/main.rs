@@ -64,7 +64,7 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
                 stdout.flush()?;
             }
             ModelEvent::ItemCompleted(_) => {}
-            ModelEvent::Done { usage } => eprintln!("\n{}", usage_line(&usage)),
+            ModelEvent::Done { usage, .. } => eprintln!("\n{}", usage_line(&usage)),
         }
     }
 
@@ -72,12 +72,12 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
 }
 
 fn question(prompt: &str) -> Conversation {
-    Conversation {
-        system_prompt: PRINT_SYSTEM_PROMPT.to_owned(),
-        items: vec![ResponseItem::User {
+    Conversation::new(
+        PRINT_SYSTEM_PROMPT.to_owned(),
+        vec![ResponseItem::User {
             text: prompt.to_owned(),
         }],
-    }
+    )
 }
 
 fn usage_line(usage: &Usage) -> String {
