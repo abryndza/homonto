@@ -65,7 +65,8 @@ impl Provider for OpenAiResponsesProvider {
     }
 }
 
-/// A request that couldn't be built is our bug; any other failure means the API wasn't reachable.
+/// A request that couldn't be built comes from a bad config (e.g. an API key that isn't a valid
+/// header value); any other failure means the API wasn't reachable.
 fn send_error(error: reqwest::Error) -> ProviderError {
     let message = error_chain(&error);
     if error.is_builder() {
