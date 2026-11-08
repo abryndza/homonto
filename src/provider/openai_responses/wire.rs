@@ -26,6 +26,13 @@ pub(super) enum InputItem<'a> {
         role: &'static str,
         content: Vec<InputContent<'a>>,
     },
+    Reasoning {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<&'a str>,
+        /// The API rejects a reasoning item without `summary`, even an empty one.
+        summary: [(); 0],
+        encrypted_content: &'a str,
+    },
 }
 
 #[derive(Serialize)]
@@ -62,6 +69,11 @@ pub(super) enum OutputItem {
         id: Option<String>,
         role: String,
         content: Vec<OutputContent>,
+    },
+    #[serde(rename = "reasoning")]
+    Reasoning {
+        id: Option<String>,
+        encrypted_content: String,
     },
     #[serde(other)]
     Ignored,
