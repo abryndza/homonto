@@ -14,8 +14,7 @@ use harness::{
     tui,
 };
 
-const PRINT_SYSTEM_PROMPT: &str = "You are a helpful assistant.";
-const CHAT_SYSTEM_PROMPT: &str = PRINT_SYSTEM_PROMPT;
+const SYSTEM_PROMPT: &str = "You are a helpful assistant.";
 
 fn main() -> ExitCode {
     match start() {
@@ -45,7 +44,7 @@ async fn chat() -> Result<(), Box<dyn Error>> {
         OpenAiResponsesConfig::from_env()?,
     ));
 
-    tui::run(provider, CHAT_SYSTEM_PROMPT.to_owned()).await?;
+    tui::run(provider, SYSTEM_PROMPT.to_owned()).await?;
     Ok(())
 }
 
@@ -82,7 +81,7 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
 
 fn question(prompt: &str) -> Conversation {
     Conversation::new(
-        PRINT_SYSTEM_PROMPT.to_owned(),
+        SYSTEM_PROMPT.to_owned(),
         vec![ResponseItem::User {
             text: prompt.to_owned(),
         }],
