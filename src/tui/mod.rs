@@ -36,6 +36,12 @@ pub struct App {
     should_quit: bool,
 }
 
+/// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
+fn has_chord_modifier(key: KeyEvent) -> bool {
+    key.modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+}
+
 impl App {
     pub fn messages(&self) -> &[ViewMessage] {
         &self.messages
@@ -78,7 +84,7 @@ impl App {
         }
 
         match key.code {
-            KeyCode::Char(character) => self.input.push(character),
+            KeyCode::Char(character) if !has_chord_modifier(key) => self.input.push(character),
             KeyCode::Backspace => {
                 self.input.pop();
             }

@@ -352,3 +352,15 @@ fn scroll_is_limited_to_the_history_length() -> TestResult {
     assert_eq!(app.scroll_back(), 3);
     Ok(())
 }
+
+#[test]
+fn control_and_alt_chords_do_not_type_letters() -> TestResult {
+    let mut app = App::default();
+
+    app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    app.handle_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT));
+    app.handle_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT));
+
+    assert_eq!(app.input(), "C");
+    Ok(())
+}
