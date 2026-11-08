@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use harness::{agent::Event, provider::ModelEvent};
 use support::{
-    FakeProvider, TestResult, answer, assistant, done, events_of_turn, reasoning, send,
-    start_agent, usage, user,
+    FakeProvider, TestResult, answer, assistant, cancel, done, events_of_turn, next_event,
+    reasoning, send, start_agent, usage, user,
 };
 
 #[tokio::test]
@@ -61,14 +61,14 @@ async fn second_message_sends_the_earlier_items_and_continues_from_the_stored_re
 
 #[tokio::test]
 async fn the_stored_response_moves_only_when_the_response_completes() -> TestResult {
-    let unfinished = vec![
-        ModelEvent::TextChunk("Hel".to_owned()),
-        ModelEvent::ItemCompleted(assistant("Hel")),
-    ];
-    let provider = FakeProvider::answering(vec![unfinished, answer(&["Fine"], "resp_2")]);
+    let provider =
+        FakeProvider::stalling_first(vec![partial_answer(), answer(&["Fine"], "resp_2")]);
     let mut agent = start_agent(&provider);
 
     send(&agent, "Hi");
+    next_event(&mut agent).await;
+    cancel(&agent);
+    events_of_turn(&mut agent).await;
     send(&agent, "Again");
     events_of_turn(&mut agent).await;
 
@@ -85,5 +85,72 @@ async fn dropping_the_command_sender_ends_the_agent_task() -> TestResult {
     drop(agent.commands);
 
     tokio::time::timeout(Duration::from_secs(1), agent.task).await??;
+    Ok(())
+}
+
+fn partial_answer() -> Vec<ModelEvent> {
+    vec![ModelEvent::TextChunk("Hel".to_owned())]
+}
+
+#[tokio::test]
+async fn cancel_mid_stream_ends_the_turn_with_turn_cancelled() -> TestResult {
+    let provider = FakeProvider::stalling_first(vec![partial_answer()]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    next_event(&mut agent).await;
+    cancel(&agent);
+
+    assert_eq!(next_event(&mut agent).await, Some(Event::TurnCancelled));
+    provider.stalled_stream_dropped().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn after_cancel_the_agent_accepts_a_message_and_does_not_send_the_partial_answer()
+-> TestResult {
+    let provider =
+        FakeProvider::stalling_first(vec![partial_answer(), answer(&["Fine"], "resp_2")]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    next_event(&mut agent).await;
+    cancel(&agent);
+    events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    events_of_turn(&mut agent).await;
+
+    let requests = provider.requests();
+    assert_eq!(requests[1].items, vec![user("Hi"), user("Again")]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn user_message_during_a_turn_is_ignored() -> TestResult {
+    let provider = FakeProvider::stalling_first(vec![partial_answer()]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    next_event(&mut agent).await;
+    send(&agent, "Ignored");
+    cancel(&agent);
+    events_of_turn(&mut agent).await;
+
+    assert_eq!(provider.requests().len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropping_the_command_sender_during_streaming_drops_the_stream_and_ends_the_task()
+-> TestResult {
+    let provider = FakeProvider::stalling_first(vec![partial_answer()]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    next_event(&mut agent).await;
+    drop(agent.commands);
+
+    tokio::time::timeout(Duration::from_secs(1), agent.task).await??;
+    provider.stalled_stream_dropped().await;
     Ok(())
 }
