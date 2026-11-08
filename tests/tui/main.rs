@@ -1,0 +1,157 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use harness::{
+    agent::{Command, Event},
+    provider::Usage,
+    tui::{App, Status, ViewMessage},
+};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+fn type_text(app: &mut App, text: &str) {
+    for character in text.chars() {
+        app.handle_key(key(KeyCode::Char(character)));
+    }
+}
+
+fn user(text: &str) -> ViewMessage {
+    ViewMessage::User(text.to_owned())
+}
+
+fn assistant(text: &str, streaming: bool) -> ViewMessage {
+    ViewMessage::Assistant {
+        text: text.to_owned(),
+        streaming,
+    }
+}
+
+#[test]
+fn enter_when_idle_sends_the_typed_message_and_shows_it() -> TestResult {
+    let mut app = App::new();
+    type_text(&mut app, "Hi");
+
+    let command = app.handle_key(key(KeyCode::Enter));
+
+    assert_eq!(command, Some(Command::UserMessage("Hi".to_owned())));
+    assert_eq!(app.messages(), [user("Hi")]);
+    assert_eq!(app.input(), "");
+    assert_eq!(app.status(), Status::Streaming);
+    Ok(())
+}
+
+fn chunk(text: &str) -> Event {
+    Event::TextChunk(text.to_owned())
+}
+
+fn turn_done() -> Event {
+    Event::TurnDone {
+        usage: Usage {
+            input_tokens: 10,
+            output_tokens: 5,
+            reasoning_tokens: 0,
+        },
+    }
+}
+
+fn app_waiting_for_answer() -> App {
+    let mut app = App::new();
+    type_text(&mut app, "Hi");
+    app.handle_key(key(KeyCode::Enter));
+    app
+}
+
+#[test]
+fn chunks_grow_one_assistant_message() -> TestResult {
+    let mut app = app_waiting_for_answer();
+
+    app.apply_event(chunk("Hel"));
+    app.apply_event(chunk("lo"));
+
+    assert_eq!(app.messages(), [user("Hi"), assistant("Hello", true)]);
+    Ok(())
+}
+
+#[test]
+fn turn_done_finishes_the_assistant_message_and_goes_idle() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Hello"));
+
+    app.apply_event(turn_done());
+
+    assert_eq!(app.messages(), [user("Hi"), assistant("Hello", false)]);
+    assert_eq!(app.status(), Status::Idle);
+    Ok(())
+}
+
+#[test]
+fn follow_up_after_an_answer_starts_a_new_assistant_message() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Hello"));
+    app.apply_event(turn_done());
+    type_text(&mut app, "More");
+
+    let command = app.handle_key(key(KeyCode::Enter));
+    app.apply_event(chunk("Sure"));
+
+    assert_eq!(command, Some(Command::UserMessage("More".to_owned())));
+    assert_eq!(
+        app.messages(),
+        [
+            user("Hi"),
+            assistant("Hello", false),
+            user("More"),
+            assistant("Sure", true),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn enter_while_streaming_sends_nothing_and_keeps_the_input() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    type_text(&mut app, "Wait");
+
+    let command = app.handle_key(key(KeyCode::Enter));
+
+    assert_eq!(command, None);
+    assert_eq!(app.input(), "Wait");
+    assert_eq!(app.messages(), [user("Hi")]);
+    Ok(())
+}
+
+#[test]
+fn enter_with_empty_input_sends_nothing() -> TestResult {
+    let mut app = App::new();
+
+    let command = app.handle_key(key(KeyCode::Enter));
+
+    assert_eq!(command, None);
+    assert_eq!(app.messages(), []);
+    assert_eq!(app.status(), Status::Idle);
+    Ok(())
+}
+
+#[test]
+fn backspace_removes_the_last_typed_character() -> TestResult {
+    let mut app = App::new();
+    type_text(&mut app, "Hix");
+
+    app.handle_key(key(KeyCode::Backspace));
+
+    assert_eq!(app.input(), "Hi");
+    Ok(())
+}
+
+#[test]
+fn escape_quits() -> TestResult {
+    let mut app = App::new();
+    assert!(!app.should_quit());
+
+    app.handle_key(key(KeyCode::Esc));
+
+    assert!(app.should_quit());
+    Ok(())
+}
