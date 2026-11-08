@@ -68,11 +68,11 @@ async fn run(
 #[derive(PartialEq, Eq)]
 enum TurnEnd {
     Finished,
+    Cancelled,
     CommandsClosed,
 }
 
-/// One request to the provider and its answer. Reads commands while the answer streams.
-/// A failed or cancelled turn keeps only the user message.
+/// One request to the provider and its answer. A failed or cancelled turn keeps only the user message.
 async fn run_turn(
     provider: &dyn Provider,
     conversation: &mut Conversation,
@@ -84,6 +84,11 @@ async fn run_turn(
     // A closed receiver means the front end is gone; the agent ends with its command sender.
     match stream_answer(provider, conversation, commands, events).await {
         Ok(TurnEnd::Finished) => TurnEnd::Finished,
+        Ok(TurnEnd::Cancelled) => {
+            conversation.items.truncate(item_count);
+            let _ = events.send(Event::TurnCancelled);
+            TurnEnd::Finished
+        }
         Ok(TurnEnd::CommandsClosed) => TurnEnd::CommandsClosed,
         Err(error) => {
             conversation.items.truncate(item_count);
@@ -93,27 +98,21 @@ async fn run_turn(
     }
 }
 
+/// Connects and reads the answer. Returning drops the stream, which cancels the response.
 async fn stream_answer(
     provider: &dyn Provider,
     conversation: &mut Conversation,
     commands: &mut mpsc::UnboundedReceiver<Command>,
     events: &mpsc::UnboundedSender<Event>,
 ) -> Result<TurnEnd, ProviderError> {
-    let item_count = conversation.items.len();
-    let mut stream = provider.stream(conversation).await?;
+    let mut stream = tokio::select! {
+        end = interrupted(commands) => return Ok(end),
+        stream = provider.stream(conversation) => stream?,
+    };
 
     loop {
-        // Returning drops the stream, which cancels the response.
         tokio::select! {
-            command = commands.recv() => match command {
-                Some(Command::Cancel) => {
-                    conversation.items.truncate(item_count);
-                    let _ = events.send(Event::TurnCancelled);
-                    return Ok(TurnEnd::Finished);
-                }
-                Some(Command::UserMessage(_)) => {}
-                None => return Ok(TurnEnd::CommandsClosed),
-            },
+            end = interrupted(commands) => return Ok(end),
             model_event = stream.recv() => match model_event {
                 Some(Ok(ModelEvent::TextChunk(text))) => {
                     let _ = events.send(Event::TextChunk(text));
@@ -125,8 +124,19 @@ async fn stream_answer(
                     return Ok(TurnEnd::Finished);
                 }
                 Some(Err(error)) => return Err(error),
-                None => return Ok(TurnEnd::Finished),
+                None => return Err(ProviderError::StreamClosed),
             },
+        }
+    }
+}
+
+/// Waits until the turn must stop. A `UserMessage` during a turn is ignored.
+async fn interrupted(commands: &mut mpsc::UnboundedReceiver<Command>) -> TurnEnd {
+    loop {
+        match commands.recv().await {
+            Some(Command::Cancel) => return TurnEnd::Cancelled,
+            Some(Command::UserMessage(_)) => {}
+            None => return TurnEnd::CommandsClosed,
         }
     }
 }

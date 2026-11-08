@@ -36,6 +36,7 @@ pub struct FakeProvider {
     requests: Mutex<Vec<Request>>,
     stalled: Mutex<Option<mpsc::Sender<Result<ModelEvent, ProviderError>>>>,
     stalls_first_answer: bool,
+    never_connects: bool,
 }
 
 impl FakeProvider {
@@ -67,6 +68,14 @@ impl FakeProvider {
         })
     }
 
+    /// The call never returns, like a request that waits for the server.
+    pub fn never_connecting() -> Arc<Self> {
+        Arc::new(Self {
+            never_connects: true,
+            ..Self::default()
+        })
+    }
+
     /// Resolves when the agent has dropped the stalled stream.
     pub async fn stalled_stream_dropped(&self) {
         let sender = self
@@ -91,6 +100,9 @@ impl Provider for FakeProvider {
             unstored_items: conversation.unstored_items().cloned().collect(),
             stored_response_id: conversation.stored_response_id().map(str::to_owned),
         });
+        if self.never_connects {
+            std::future::pending::<()>().await;
+        }
         let answer = self
             .replies
             .lock()

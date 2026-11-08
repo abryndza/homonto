@@ -249,17 +249,76 @@ async fn dropping_the_command_sender_during_streaming_drops_the_stream_and_ends_
 #[tokio::test]
 async fn cancel_after_a_completed_item_leaves_no_partial_items_in_the_conversation() -> TestResult {
     let provider = FakeProvider::stalling_first(vec![
-        vec![ModelEvent::ItemCompleted(reasoning("half"))],
+        vec![
+            ModelEvent::ItemCompleted(reasoning("half")),
+            ModelEvent::TextChunk("Hel".to_owned()),
+        ],
         answer(&["Fine"], "resp_2"),
     ]);
     let mut agent = start_agent(&provider);
 
     send(&agent, "Hi");
+    next_event(&mut agent).await;
     cancel(&agent);
     events_of_turn(&mut agent).await;
     send(&agent, "Again");
     events_of_turn(&mut agent).await;
 
+    assert_eq!(
+        provider.requests()[1].items,
+        vec![user("Hi"), user("Again")]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancel_while_connecting_ends_the_turn_with_turn_cancelled() -> TestResult {
+    let provider = FakeProvider::never_connecting();
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    cancel(&agent);
+
+    assert_eq!(next_event(&mut agent).await, Some(Event::TurnCancelled));
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropping_the_command_sender_while_connecting_ends_the_task() -> TestResult {
+    let provider = FakeProvider::never_connecting();
+    let agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    drop(agent.commands);
+
+    tokio::time::timeout(Duration::from_secs(1), agent.task).await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn stream_closing_without_done_fails_the_turn_and_leaves_no_partial_items() -> TestResult {
+    let closed_early = vec![
+        Ok(ModelEvent::TextChunk("Hel".to_owned())),
+        Ok(ModelEvent::ItemCompleted(assistant("Hel"))),
+    ];
+    let provider = FakeProvider::replying(vec![
+        Ok(closed_early),
+        Ok(answer(&["Fine"], "resp_1").into_iter().map(Ok).collect()),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    let failed = events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        failed,
+        vec![
+            Event::TextChunk("Hel".to_owned()),
+            Event::TurnFailed(ProviderError::StreamClosed),
+        ]
+    );
     assert_eq!(
         provider.requests()[1].items,
         vec![user("Hi"), user("Again")]
