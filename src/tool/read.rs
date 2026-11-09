@@ -7,9 +7,10 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::{
     fs::{self, File},
-    io::AsyncReadExt,
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, BufReader},
 };
 
+use super::lines::{BYTE_LIMIT, number_lines};
 use super::{ToolCall, ToolError, ToolOutput, ToolSpec, parse_arguments};
 
 pub(super) fn spec() -> ToolSpec {
@@ -50,12 +51,28 @@ pub(super) fn build(arguments: &str) -> Result<Box<dyn ToolCall>, ToolError> {
 #[serde(deny_unknown_fields)]
 struct ReadArguments {
     path: String,
-    /// Required by the schema, but without effect yet.
-    #[allow(dead_code)]
     offset: Option<u64>,
-    /// As `offset`.
-    #[allow(dead_code)]
     limit: Option<u64>,
+}
+
+impl ReadArguments {
+    fn offset(&self) -> usize {
+        saturating_usize(self.offset.unwrap_or(0))
+    }
+
+    /// The model may send 0 for an unset limit.
+    fn limit(&self) -> usize {
+        match self.limit {
+            None | Some(0) => DEFAULT_LIMIT,
+            Some(limit) => saturating_usize(limit),
+        }
+    }
+}
+
+const DEFAULT_LIMIT: usize = 2000;
+
+fn saturating_usize(number: u64) -> usize {
+    usize::try_from(number).unwrap_or(usize::MAX)
 }
 
 struct Read {
@@ -75,16 +92,33 @@ impl ToolCall for Read {
     async fn run(self: Box<Self>) -> Result<ToolOutput, ToolError> {
         let path = &self.arguments.path;
 
-        let bytes = read_regular_file(path).await?;
-        let text = String::from_utf8(bytes)
+        let offset = self.arguments.offset();
+
+        let window = read_window(path, offset).await?;
+        if window.bytes.is_empty() && offset > 0 {
+            return Err(ToolError::Failed(format!(
+                "offset {offset} is at or after the end of the file, which has {} lines: {path}",
+                window.skipped
+            )));
+        }
+        let text = number_lines(&window.bytes, offset, self.arguments.limit())
             .map_err(|_| ToolError::Failed(format!("not valid UTF-8: {path}")))?;
 
-        Ok(ToolOutput::new(number_lines(&text)))
+        Ok(ToolOutput::new(text))
     }
 }
 
+/// The part of a file that can be shown.
+struct Window {
+    /// How many lines were skipped, fewer than asked for when the file is shorter.
+    skipped: usize,
+    /// The bytes after the skipped lines, one byte more than the byte limit at most.
+    bytes: Vec<u8>,
+}
+
 /// Checks the metadata before opening, so that a FIFO or a device can't block the read.
-async fn read_regular_file(path: &str) -> Result<Vec<u8>, ToolError> {
+/// Skipping lines does not keep them, so any line of a big file can be reached with an offset.
+async fn read_window(path: &str, offset: usize) -> Result<Window, ToolError> {
     let metadata = fs::metadata(path)
         .await
         .map_err(|error| io_failure(&error, path))?;
@@ -92,15 +126,47 @@ async fn read_regular_file(path: &str) -> Result<Vec<u8>, ToolError> {
         return Err(ToolError::Failed(format!("not a regular file: {path}")));
     }
 
-    let mut file = File::open(path)
+    let file = File::open(path)
+        .await
+        .map_err(|error| io_failure(&error, path))?;
+    let mut reader = BufReader::new(file);
+    let skipped = skip_lines(&mut reader, offset)
         .await
         .map_err(|error| io_failure(&error, path))?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)
+    reader
+        .take(BYTE_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
         .await
         .map_err(|error| io_failure(&error, path))?;
 
-    Ok(bytes)
+    Ok(Window { skipped, bytes })
+}
+
+/// Returns how many lines were skipped: fewer than `count` at the end of the file.
+async fn skip_lines(reader: &mut (impl AsyncBufRead + Unpin), count: usize) -> io::Result<usize> {
+    let mut skipped = 0;
+    while skipped < count {
+        let buffer = reader.fill_buf().await?;
+        if buffer.is_empty() {
+            break;
+        }
+        match buffer.iter().position(|&byte| byte == b'\n') {
+            Some(end) => {
+                reader.consume(end + 1);
+                skipped += 1;
+            }
+            None => {
+                let length = buffer.len();
+                reader.consume(length);
+                // A last line without a newline is a line too.
+                if reader.fill_buf().await?.is_empty() {
+                    skipped += 1;
+                }
+            }
+        }
+    }
+    Ok(skipped)
 }
 
 fn io_failure(error: &io::Error, path: &str) -> ToolError {
@@ -110,12 +176,4 @@ fn io_failure(error: &io::Error, path: &str) -> ToolError {
         kind => format!("could not read {path}: {kind}"),
     };
     ToolError::Failed(message)
-}
-
-fn number_lines(text: &str) -> String {
-    text.lines()
-        .enumerate()
-        .map(|(index, line)| format!("{}\t{line}", index + 1))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
