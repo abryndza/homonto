@@ -57,6 +57,8 @@ async fn read_of_an_unreadable_file_fails_with_permission_denied() {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).expect("chmod");
 
     let result = read(&path).await;
+    // Restore the mode so the next run can overwrite the fixture.
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("chmod back");
 
     // Root ignores file modes, so the read succeeds there.
     if result.is_ok() {
