@@ -1,21 +1,25 @@
 //! A `FakeProvider` and helpers for testing the agent without a terminal or HTTP.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     error::Error,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
 use async_trait::async_trait;
 use serde_json::json;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use harness::{
-    agent::{Agent, Command, Event, spawn},
+    agent::{Agent, Command, Config, Event, spawn},
     conversation::{Conversation, ResponseItem},
     provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
+    tool::{self, ToolCall, ToolError, ToolOutput},
 };
 
 pub type TestResult = Result<(), Box<dyn Error>>;
@@ -126,7 +130,128 @@ impl Provider for FakeProvider {
 }
 
 pub fn start_agent(provider: &Arc<FakeProvider>) -> Agent {
-    spawn(provider.clone(), "You are a helpful assistant.".to_owned())
+    spawn(
+        provider.clone(),
+        "You are a helpful assistant.".to_owned(),
+        Config::from_env().expect("the test environment sets no tool limits"),
+    )
+}
+
+pub fn start_agent_with_waiting_tools(
+    provider: &Arc<FakeProvider>,
+    tools: &WaitingTools,
+    max_tool_concurrency: usize,
+) -> Agent {
+    spawn(
+        provider.clone(),
+        "You are a helpful assistant.".to_owned(),
+        tools.config(max_tool_concurrency),
+    )
+}
+
+/// The tool `wait`, which the fake provider can call: it runs until the test releases its
+/// label (the arguments of the call), and answers with that label.
+pub struct WaitingTools {
+    shared: Arc<Shared>,
+    started: mpsc::UnboundedReceiver<String>,
+}
+
+#[derive(Default)]
+struct Shared {
+    gates: Mutex<HashMap<String, Arc<Notify>>>,
+    running: AtomicUsize,
+    most_running: AtomicUsize,
+    started: Option<mpsc::UnboundedSender<String>>,
+}
+
+impl Shared {
+    fn gate(&self, label: &str) -> Arc<Notify> {
+        let mut gates = self.gates.lock().expect("gates lock poisoned");
+        gates.entry(label.to_owned()).or_default().clone()
+    }
+}
+
+impl WaitingTools {
+    pub fn new() -> Self {
+        let (sender, started) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared {
+            started: Some(sender),
+            ..Shared::default()
+        });
+        Self { shared, started }
+    }
+
+    fn config(&self, max_tool_concurrency: usize) -> Config {
+        let shared = self.shared.clone();
+        Config {
+            max_tool_concurrency,
+            build_tool: Arc::new(move |name, arguments| match name {
+                "wait" => Ok(Box::new(Waiting {
+                    label: arguments.to_owned(),
+                    shared: shared.clone(),
+                })),
+                _ => tool::build(name, arguments),
+            }),
+        }
+    }
+
+    /// The label of the next call that started running.
+    pub async fn next_started(&mut self) -> String {
+        tokio::time::timeout(Duration::from_secs(1), self.started.recv())
+            .await
+            .expect("a tool call started within a second")
+            .expect("the tools are alive")
+    }
+
+    /// Whether a call starts running within a short time.
+    pub async fn starts_another(&mut self) -> bool {
+        tokio::time::timeout(Duration::from_millis(100), self.started.recv())
+            .await
+            .is_ok()
+    }
+
+    pub fn release(&self, label: &str) {
+        self.shared.gate(label).notify_one();
+    }
+
+    pub fn most_running_at_once(&self) -> usize {
+        self.shared.most_running.load(Ordering::SeqCst)
+    }
+}
+
+struct Waiting {
+    label: String,
+    shared: Arc<Shared>,
+}
+
+#[async_trait]
+impl ToolCall for Waiting {
+    fn is_concurrency_safe(&self) -> bool {
+        true
+    }
+
+    fn describe(&self) -> String {
+        format!("wait {}", self.label)
+    }
+
+    async fn run(self: Box<Self>) -> Result<ToolOutput, ToolError> {
+        let running = self.shared.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.shared
+            .most_running
+            .fetch_max(running, Ordering::SeqCst);
+        if let Some(started) = &self.shared.started {
+            let _ = started.send(self.label.clone());
+        }
+
+        self.shared.gate(&self.label).notified().await;
+
+        self.shared.running.fetch_sub(1, Ordering::SeqCst);
+        Ok(ToolOutput::new(self.label.clone()))
+    }
+}
+
+pub fn wait_call(call_id: &str, label: &str) -> ResponseItem {
+    tool_call(call_id, "wait", label)
 }
 
 pub fn send(agent: &Agent, text: &str) {

@@ -4,6 +4,8 @@
 mod lines;
 mod read;
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -32,6 +34,10 @@ pub struct ToolSpec {
 pub fn specs() -> Vec<ToolSpec> {
     vec![read::spec()]
 }
+
+/// Turns the name and the arguments of a call from the model into a tool call: `build`,
+/// or another function in a test.
+pub type BuildTool = Arc<dyn Fn(&str, &str) -> Result<Box<dyn ToolCall>, ToolError> + Send + Sync>;
 
 /// Parses `arguments`, the JSON string the model wrote, once.
 pub fn build(name: &str, arguments: &str) -> Result<Box<dyn ToolCall>, ToolError> {
