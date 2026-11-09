@@ -8,16 +8,9 @@ pub struct Conversation {
 }
 
 /// The latest response the provider holds the history up to, so it needs only the later items.
-#[derive(Clone)]
 struct StoredResponse {
     id: String,
     item_count: usize,
-}
-
-/// A state of the conversation that `Conversation::rollback` can return to.
-pub struct Checkpoint {
-    item_count: usize,
-    stored: Option<StoredResponse>,
 }
 
 impl Conversation {
@@ -27,20 +20,6 @@ impl Conversation {
             items,
             stored: None,
         }
-    }
-
-    pub fn checkpoint(&self) -> Checkpoint {
-        Checkpoint {
-            item_count: self.items.len(),
-            stored: self.stored.clone(),
-        }
-    }
-
-    /// Drops the items added since `checkpoint`, and the responses recorded since, which
-    /// would otherwise point at the dropped items.
-    pub fn rollback(&mut self, checkpoint: Checkpoint) {
-        self.items.truncate(checkpoint.item_count);
-        self.stored = checkpoint.stored;
     }
 
     /// Records that the provider now holds all current `items` and the system prompt,
