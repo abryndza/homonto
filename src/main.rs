@@ -6,6 +6,7 @@ use std::{
 };
 
 use harness::{
+    agent::Config,
     conversation::{Conversation, ResponseItem},
     provider::{
         ModelEvent, Provider, Usage,
@@ -40,11 +41,12 @@ fn start() -> Result<(), Box<dyn Error>> {
 }
 
 async fn chat() -> Result<(), Box<dyn Error>> {
+    let config = Config::from_env()?;
     let provider = Arc::new(OpenAiResponsesProvider::new(
         OpenAiResponsesConfig::from_env()?,
     ));
 
-    tui::run(provider, SYSTEM_PROMPT.to_owned()).await?;
+    tui::run(provider, SYSTEM_PROMPT.to_owned(), config).await?;
     Ok(())
 }
 

@@ -1,14 +1,41 @@
 //! The agent: a task that lives for the whole session, owns the `Conversation` and runs turns.
 
-use std::sync::Arc;
+mod tool_calls;
+
+use std::{ops::ControlFlow, sync::Arc};
 
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
     conversation::{Conversation, ResponseItem},
+    env::{self, PositiveNumberError},
     provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
-    tool::{self, ToolCall, ToolError, ToolOutput},
+    tool::{self, BuildTool},
 };
+use tool_calls::{Finished, ToolCalls};
+
+const MAX_TOOL_CONCURRENCY_VARIABLE: &str = "HARNESS_MAX_TOOL_CONCURRENCY";
+const DEFAULT_MAX_TOOL_CONCURRENCY: usize = 10;
+
+/// How the agent runs tool calls.
+pub struct Config {
+    /// The most tool calls that run at the same time.
+    pub max_tool_concurrency: usize,
+    pub build_tool: BuildTool,
+}
+
+impl Config {
+    /// The limits from the environment, with the built-in tools. A wrong value is an error.
+    pub fn from_env() -> Result<Self, PositiveNumberError> {
+        Ok(Self {
+            max_tool_concurrency: env::read_positive_number(
+                MAX_TOOL_CONCURRENCY_VARIABLE,
+                DEFAULT_MAX_TOOL_CONCURRENCY,
+            )?,
+            build_tool: Arc::new(tool::build),
+        })
+    }
+}
 
 /// What the front end tells the agent.
 #[derive(Debug, PartialEq, Eq)]
@@ -33,11 +60,17 @@ pub struct Agent {
     pub task: JoinHandle<()>,
 }
 
-pub fn spawn(provider: Arc<dyn Provider>, system_prompt: String) -> Agent {
+pub fn spawn(provider: Arc<dyn Provider>, system_prompt: String, config: Config) -> Agent {
     let (commands, command_receiver) = mpsc::unbounded_channel();
     let (event_sender, events) = mpsc::unbounded_channel();
     let conversation = Conversation::new(system_prompt, Vec::new());
-    let task = tokio::spawn(run(provider, conversation, command_receiver, event_sender));
+    let task = tokio::spawn(run(
+        provider,
+        config,
+        conversation,
+        command_receiver,
+        event_sender,
+    ));
 
     Agent {
         commands,
@@ -48,6 +81,7 @@ pub fn spawn(provider: Arc<dyn Provider>, system_prompt: String) -> Agent {
 
 async fn run(
     provider: Arc<dyn Provider>,
+    config: Config,
     mut conversation: Conversation,
     mut commands: mpsc::UnboundedReceiver<Command>,
     events: mpsc::UnboundedSender<Event>,
@@ -56,7 +90,13 @@ async fn run(
         match command {
             Command::UserMessage(text) => {
                 conversation.items.push(ResponseItem::User { text });
-                let turn = run_turn(provider.as_ref(), &mut conversation, &mut commands, &events);
+                let turn = run_turn(
+                    provider.as_ref(),
+                    &config,
+                    &mut conversation,
+                    &mut commands,
+                    &events,
+                );
                 if turn.await == TurnEnd::CommandsClosed {
                     return;
                 }
@@ -89,6 +129,7 @@ impl From<ProviderError> for Stop {
 /// only the user message.
 async fn run_turn(
     provider: &dyn Provider,
+    config: &Config,
     conversation: &mut Conversation,
     commands: &mut mpsc::UnboundedReceiver<Command>,
     events: &mpsc::UnboundedSender<Event>,
@@ -96,7 +137,7 @@ async fn run_turn(
     let checkpoint = conversation.checkpoint();
 
     // A closed receiver means the front end is gone; the agent ends with its command sender.
-    match run_responses(provider, conversation, commands, events).await {
+    match run_responses(provider, config, conversation, commands, events).await {
         Ok(usage) => {
             let _ = events.send(Event::TurnDone { usage });
             TurnEnd::Finished
@@ -118,6 +159,7 @@ async fn run_turn(
 /// Asks the model again after each response with tool calls. Returns the usage of all responses.
 async fn run_responses(
     provider: &dyn Provider,
+    config: &Config,
     conversation: &mut Conversation,
     commands: &mut mpsc::UnboundedReceiver<Command>,
     events: &mpsc::UnboundedSender<Event>,
@@ -125,31 +167,31 @@ async fn run_responses(
     let mut usage = Usage::default();
 
     loop {
-        let response = stream_response(provider, conversation, commands, events).await?;
+        let response = stream_response(provider, config, conversation, commands, events).await?;
         usage += response.usage;
 
-        if response.tool_calls.is_empty() {
+        if response.answers.is_empty() {
             return Ok(usage);
         }
-        answer_tool_calls(response.tool_calls, conversation, commands).await?;
+        conversation.items.extend(response.answers);
     }
 }
 
-/// What one response of the model left to do.
-#[derive(Default)]
+/// What one response of the model left to do: the answers to its tool calls, which are
+/// empty when the response had none.
 struct Response {
     usage: Usage,
-    tool_calls: Vec<PendingToolCall>,
+    answers: Vec<ResponseItem>,
 }
 
-struct PendingToolCall {
-    call_id: String,
-    name: String,
-    arguments: String,
+/// The state of a response while it streams.
+struct StreamingResponse {
+    usage: Usage,
+    tool_calls: ToolCalls,
 }
 
-impl Response {
-    /// Adds the completed `item` to the conversation, and remembers it if it is a tool call.
+impl StreamingResponse {
+    /// Adds the completed `item` to the conversation, and starts it if it is a tool call.
     fn take_item(&mut self, item: ResponseItem, conversation: &mut Conversation) {
         if let ResponseItem::ToolCall {
             call_id,
@@ -158,19 +200,24 @@ impl Response {
             ..
         } = &item
         {
-            self.tool_calls.push(PendingToolCall {
-                call_id: call_id.clone(),
-                name: name.clone(),
-                arguments: arguments.clone(),
-            });
+            self.tool_calls.start(call_id.clone(), name, arguments);
         }
         conversation.items.push(item);
     }
 }
 
-/// Connects and reads one response. Returning drops the stream, which cancels the response.
+/// What ends a wait during a response.
+enum Wake {
+    Interrupted(Stop),
+    Model(Option<Result<ModelEvent, ProviderError>>),
+    ToolFinished(Finished),
+}
+
+/// Connects, reads one response and waits for its tool calls. Returning drops the stream,
+/// which cancels the response, and the tool calls, which aborts them.
 async fn stream_response(
     provider: &dyn Provider,
+    config: &Config,
     conversation: &mut Conversation,
     commands: &mut mpsc::UnboundedReceiver<Command>,
     events: &mpsc::UnboundedSender<Event>,
@@ -179,93 +226,81 @@ async fn stream_response(
         stop = interrupted(commands) => return Err(stop),
         stream = provider.stream(conversation) => stream?,
     };
-    let mut response = Response::default();
+    let mut response = StreamingResponse {
+        usage: Usage::default(),
+        tool_calls: ToolCalls::new(config),
+    };
 
     loop {
-        match next_model_event(&mut stream, commands).await? {
-            ModelEvent::TextChunk(text) => {
-                let _ = events.send(Event::TextChunk(text));
+        let wake = wait_for_model_or_tool(&mut stream, &mut response.tool_calls, commands).await;
+        match wake {
+            Wake::Interrupted(stop) => return Err(stop),
+            Wake::ToolFinished(finished) => response.tool_calls.finish(finished),
+            Wake::Model(event) => {
+                let event = event.ok_or(ProviderError::StreamClosed)??;
+                if handle_model_event(event, &mut response, conversation, events).is_break() {
+                    break;
+                }
             }
-            ModelEvent::ItemCompleted(item) => response.take_item(item, conversation),
-            ModelEvent::Done { response_id, usage } => {
-                conversation.record_stored_response(response_id);
-                response.usage = usage;
-                return Ok(response);
-            }
+        }
+    }
+
+    wait_for_tool_calls(&mut response.tool_calls, commands).await?;
+
+    Ok(Response {
+        usage: response.usage,
+        answers: response.tool_calls.into_answers(),
+    })
+}
+
+/// Breaks when the response is complete.
+fn handle_model_event(
+    event: ModelEvent,
+    response: &mut StreamingResponse,
+    conversation: &mut Conversation,
+    events: &mpsc::UnboundedSender<Event>,
+) -> ControlFlow<()> {
+    match event {
+        ModelEvent::TextChunk(text) => {
+            let _ = events.send(Event::TextChunk(text));
+            ControlFlow::Continue(())
+        }
+        ModelEvent::ItemCompleted(item) => {
+            response.take_item(item, conversation);
+            ControlFlow::Continue(())
+        }
+        ModelEvent::Done { response_id, usage } => {
+            conversation.record_stored_response(response_id);
+            response.usage = usage;
+            ControlFlow::Break(())
         }
     }
 }
 
-async fn next_model_event(
+async fn wait_for_model_or_tool(
     stream: &mut ModelEventStream,
+    tool_calls: &mut ToolCalls,
     commands: &mut mpsc::UnboundedReceiver<Command>,
-) -> Result<ModelEvent, Stop> {
-    let event = tokio::select! {
-        stop = interrupted(commands) => return Err(stop),
-        event = stream.recv() => event,
-    };
-
-    Ok(event.ok_or(ProviderError::StreamClosed)??)
+) -> Wake {
+    tokio::select! {
+        stop = interrupted(commands) => Wake::Interrupted(stop),
+        event = stream.recv() => Wake::Model(event),
+        Some(finished) = tool_calls.next_finished() => Wake::ToolFinished(finished),
+    }
 }
 
-/// Runs the calls one after another and adds their answers to the conversation in call order.
-async fn answer_tool_calls(
-    calls: Vec<PendingToolCall>,
-    conversation: &mut Conversation,
+async fn wait_for_tool_calls(
+    tool_calls: &mut ToolCalls,
     commands: &mut mpsc::UnboundedReceiver<Command>,
 ) -> Result<(), Stop> {
-    for call in calls {
-        let answer = run_tool_call(call, commands).await?;
-        conversation.items.push(answer);
+    while tool_calls.is_running() {
+        tokio::select! {
+            stop = interrupted(commands) => return Err(stop),
+            Some(finished) = tool_calls.next_finished() => tool_calls.finish(finished),
+        }
     }
 
     Ok(())
-}
-
-/// A call the program can't run (unknown tool, invalid arguments) gets its error as the answer.
-async fn run_tool_call(
-    call: PendingToolCall,
-    commands: &mut mpsc::UnboundedReceiver<Command>,
-) -> Result<ResponseItem, Stop> {
-    let result = match tool::build(&call.name, &call.arguments) {
-        Ok(tool_call) => run_until_interrupted(tool_call, commands).await?,
-        Err(error) => Err(error),
-    };
-
-    Ok(answer(call.call_id, result))
-}
-
-async fn run_until_interrupted(
-    tool_call: Box<dyn ToolCall>,
-    commands: &mut mpsc::UnboundedReceiver<Command>,
-) -> Result<Result<ToolOutput, ToolError>, Stop> {
-    // TEMPORARY: no tool is unsafe yet, so this cannot fire. It must be replaced by batch
-    // scheduling (consecutive concurrency-safe calls run together, any other call alone)
-    // together with the first tool that changes anything.
-    assert!(
-        tool_call.is_concurrency_safe(),
-        "scheduling of calls that are not concurrency-safe is not implemented"
-    );
-
-    tokio::select! {
-        stop = interrupted(commands) => Err(stop),
-        result = tool_call.run() => Ok(result),
-    }
-}
-
-fn answer(call_id: String, result: Result<ToolOutput, ToolError>) -> ResponseItem {
-    match result {
-        Ok(output) => ResponseItem::ToolAnswer {
-            call_id,
-            text: output.text().to_owned(),
-            is_error: false,
-        },
-        Err(error) => ResponseItem::ToolAnswer {
-            call_id,
-            text: error.to_string(),
-            is_error: true,
-        },
-    }
 }
 
 /// Waits until the turn must stop. A `UserMessage` during a turn is ignored.
