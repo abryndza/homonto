@@ -157,6 +157,10 @@ test blocked_issue_shows_blocked_tag:
 - In a `match` on our own enums, list every variant, so adding a variant
   breaks the build at each place that must handle it. A `_` arm is fine for
   other crates' enums and for strings.
+- Give each branch of a `select!` and each kind of event its own named
+  function. A `match` arm calls that function and does not hold another
+  `match`. Clippy's `excessive_nesting` skips code inside `select!`, so the
+  reviewer checks this by reading.
 - Once a file is past ~800 lines, put new functionality in a new module next
   to it: long files are hard to review.
 - Give new items the narrowest visibility that works: private, `pub(crate)`

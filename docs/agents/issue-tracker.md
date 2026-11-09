@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues. Use the GitHub MCP tools (`mcp__github__*`) for all operations. Always pass `owner: abryndza` and `repo: harness`.
+Issues and specs for this repo live as GitHub issues. Use the GitHub MCP tools (`mcp__github__*`) for all operations. Always pass `owner: abryndza` and `repo: homonto`.
 
 ## Conventions
 
@@ -11,7 +11,7 @@ Issues and specs for this repo live as GitHub issues. Use the GitHub MCP tools (
 - **Blocking**: the GitHub MCP has no tool for native issue dependencies, so a ticket lists its blockers in a `## Blocked by` section of its body, one `#<n>` per line, or "None (can start immediately)". A ticket is unblocked when every listed issue is closed (check with `issue_read` `get`). The user may add native edges later in the GitHub UI.
 - **Comment on an issue**: `add_issue_comment`.
 - **Apply / remove labels**: `issue_write` with `method: update` and `labels`. It replaces the whole label set, so read the current labels first and send them all.
-- **Close**: post the explanation with `add_issue_comment`, then `issue_write` with `method: update`, `state: closed` and `state_reason`.
+- **Close**: post the explanation with `add_issue_comment`, then `issue_write` with `method: update`, `state: closed` and `state_reason`. Close sub-issues one by one first and the parent last, only after every sub-issue closed.
 
 ## Pull requests as a triage surface
 
