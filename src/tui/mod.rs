@@ -10,13 +10,32 @@ use crate::agent::{Command, Event};
 const PAGE_LINES: u16 = 10;
 
 pub use run::run;
+pub use view::draw;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
     User(String),
-    Assistant { text: String, streaming: bool },
+    Assistant {
+        text: String,
+        streaming: bool,
+    },
+    ToolCall {
+        call_id: String,
+        description: String,
+        state: ToolState,
+    },
     Error(String),
     Interrupted,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ToolState {
+    Running,
+    /// Holds the output of the tool.
+    Done(String),
+    /// Holds the error text.
+    Failed(String),
+    Aborted,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -31,6 +50,7 @@ pub struct App {
     messages: Vec<ViewMessage>,
     input: String,
     status: Status,
+    outputs_expanded: bool,
     /// Lines the chat is scrolled back from the bottom. 0 follows the newest text.
     scroll_back: u16,
     should_quit: bool,
@@ -55,6 +75,10 @@ impl App {
         self.status
     }
 
+    pub fn outputs_expanded(&self) -> bool {
+        self.outputs_expanded
+    }
+
     pub fn scroll_back(&self) -> u16 {
         self.scroll_back
     }
@@ -71,6 +95,11 @@ impl App {
     pub fn apply_event(&mut self, event: Event) {
         match event {
             Event::TextChunk(chunk) => self.append_to_answer(&chunk),
+            Event::ToolStarted {
+                call_id,
+                description,
+            } => self.start_tool_call(call_id, description),
+            Event::ToolFinished { call_id, result } => self.finish_tool_call(&call_id, result),
             Event::TurnDone { .. } => self.finish_answer(),
             Event::TurnFailed(error) => self.fail_turn(&error.to_string()),
             Event::TurnCancelled => self.cancel_answer(),
@@ -81,6 +110,10 @@ impl App {
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<Command> {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return self.cancel_turn();
+        }
+        if key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            self.outputs_expanded = !self.outputs_expanded;
+            return None;
         }
 
         match key.code {
@@ -138,10 +171,46 @@ impl App {
         }
     }
 
-    fn finish_answer(&mut self) {
+    fn start_tool_call(&mut self, call_id: String, description: String) {
+        self.close_answer();
+        self.messages.push(ViewMessage::ToolCall {
+            call_id,
+            description,
+            state: ToolState::Running,
+        });
+    }
+
+    fn finish_tool_call(&mut self, finished_id: &str, result: Result<String, String>) {
+        let found = self.messages.iter_mut().find_map(|message| match message {
+            ViewMessage::ToolCall { call_id, state, .. } if call_id == finished_id => Some(state),
+            _ => None,
+        });
+        if let Some(state) = found {
+            *state = match result {
+                Ok(output) => ToolState::Done(output),
+                Err(error) => ToolState::Failed(error),
+            };
+        }
+    }
+
+    fn close_answer(&mut self) {
         if let Some(ViewMessage::Assistant { streaming, .. }) = self.messages.last_mut() {
             *streaming = false;
         }
+    }
+
+    fn abort_running_tool_calls(&mut self) {
+        for message in &mut self.messages {
+            if let ViewMessage::ToolCall { state, .. } = message
+                && *state == ToolState::Running
+            {
+                *state = ToolState::Aborted;
+            }
+        }
+    }
+
+    fn finish_answer(&mut self) {
+        self.close_answer();
         self.status = Status::Idle;
     }
 
@@ -154,6 +223,7 @@ impl App {
     }
 
     fn end_turn(&mut self, notice: ViewMessage) {
+        self.abort_running_tool_calls();
         if let Some(ViewMessage::Assistant {
             streaming: true, ..
         }) = self.messages.last()

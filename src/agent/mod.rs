@@ -21,7 +21,19 @@ pub enum Command {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     TextChunk(String),
-    TurnDone { usage: Usage },
+    /// A tool call starts. `description` says what it does, for the user.
+    ToolStarted {
+        call_id: String,
+        description: String,
+    },
+    /// A tool call ends: its output text or its error text.
+    ToolFinished {
+        call_id: String,
+        result: Result<String, String>,
+    },
+    TurnDone {
+        usage: Usage,
+    },
     TurnFailed(ProviderError),
     TurnCancelled,
 }
@@ -131,7 +143,7 @@ async fn run_responses(
         if response.tool_calls.is_empty() {
             return Ok(usage);
         }
-        answer_tool_calls(response.tool_calls, conversation, commands).await?;
+        answer_tool_calls(response.tool_calls, conversation, commands, events).await?;
     }
 }
 
@@ -213,9 +225,10 @@ async fn answer_tool_calls(
     calls: Vec<PendingToolCall>,
     conversation: &mut Conversation,
     commands: &mut mpsc::UnboundedReceiver<Command>,
+    events: &mpsc::UnboundedSender<Event>,
 ) -> Result<(), Stop> {
     for call in calls {
-        let answer = run_tool_call(call, commands).await?;
+        let answer = run_tool_call(call, commands, events).await?;
         conversation.items.push(answer);
     }
 
@@ -226,13 +239,44 @@ async fn answer_tool_calls(
 async fn run_tool_call(
     call: PendingToolCall,
     commands: &mut mpsc::UnboundedReceiver<Command>,
+    events: &mpsc::UnboundedSender<Event>,
 ) -> Result<ResponseItem, Stop> {
-    let result = match tool::build(&call.name, &call.arguments) {
+    let built = tool::build(&call.name, &call.arguments);
+    let description = match &built {
+        Ok(tool_call) => tool_call.describe(),
+        Err(_) => describe_unbuilt(&call),
+    };
+    let _ = events.send(Event::ToolStarted {
+        call_id: call.call_id.clone(),
+        description,
+    });
+
+    let result = match built {
         Ok(tool_call) => run_until_interrupted(tool_call, commands).await?,
         Err(error) => Err(error),
     };
+    let _ = events.send(Event::ToolFinished {
+        call_id: call.call_id.clone(),
+        result: match &result {
+            Ok(output) => Ok(output.text().to_owned()),
+            Err(error) => Err(error.to_string()),
+        },
+    });
 
     Ok(answer(call.call_id, result))
+}
+
+/// The most characters of the arguments shown for a call that cannot be built.
+const SHOWN_ARGUMENT_CHARS: usize = 80;
+
+fn describe_unbuilt(call: &PendingToolCall) -> String {
+    let arguments: String = call.arguments.chars().take(SHOWN_ARGUMENT_CHARS).collect();
+    let cut = if call.arguments.chars().count() > SHOWN_ARGUMENT_CHARS {
+        "..."
+    } else {
+        ""
+    };
+    format!("{} {arguments}{cut}", call.name)
 }
 
 async fn run_until_interrupted(
