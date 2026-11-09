@@ -1,6 +1,7 @@
 //! Tools the model can call. The set of built-in tools is closed: `specs` lists them for the
 //! model and `build` turns a call from the model into something the agent can run.
 
+mod lines;
 mod read;
 
 use async_trait::async_trait;
