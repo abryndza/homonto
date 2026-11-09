@@ -190,6 +190,7 @@ impl WaitingTools {
                     label: arguments.to_owned(),
                     shared: shared.clone(),
                 })),
+                "panic" => Ok(Box::new(Panicking)),
                 _ => tool::build(name, arguments),
             }),
         }
@@ -248,6 +249,28 @@ impl ToolCall for Waiting {
         self.shared.running.fetch_sub(1, Ordering::SeqCst);
         Ok(ToolOutput::new(self.label.clone()))
     }
+}
+
+/// The tool `panic`, which crashes when it runs.
+struct Panicking;
+
+#[async_trait]
+impl ToolCall for Panicking {
+    fn is_concurrency_safe(&self) -> bool {
+        true
+    }
+
+    fn describe(&self) -> String {
+        "panic".to_owned()
+    }
+
+    async fn run(self: Box<Self>) -> Result<ToolOutput, ToolError> {
+        panic!("the panicking tool ran");
+    }
+}
+
+pub fn panic_call(call_id: &str) -> ResponseItem {
+    tool_call(call_id, "panic", "")
 }
 
 pub fn wait_call(call_id: &str, label: &str) -> ResponseItem {

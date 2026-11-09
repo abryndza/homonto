@@ -3,13 +3,13 @@ mod support;
 use std::time::Duration;
 
 use harness::{
-    agent::Event,
+    agent::{Event, TurnError},
     conversation::ResponseItem,
     provider::{ModelEvent, ProviderError, Usage},
 };
 use support::{
     FakeProvider, TestResult, WaitingTools, answer, assistant, calling, cancel, done,
-    events_of_turn, file_with, next_event, read_call, reasoning, send, start_agent,
+    events_of_turn, file_with, next_event, panic_call, read_call, reasoning, send, start_agent,
     start_agent_with_waiting_tools, tool_answer, tool_call, usage, user, wait_call,
 };
 
@@ -108,8 +108,8 @@ async fn error_before_streaming_fails_the_turn_and_the_next_message_is_accepted(
 
     assert_eq!(
         failed,
-        vec![Event::TurnFailed(ProviderError::RateLimited(
-            "slow down".to_owned()
+        vec![Event::TurnFailed(TurnError::Provider(
+            ProviderError::RateLimited("slow down".to_owned())
         ))]
     );
     assert_eq!(next.last(), Some(&Event::TurnDone { usage: usage() }));
@@ -312,8 +312,18 @@ async fn failed_second_response_leaves_a_valid_conversation_for_the_next_message
 
     assert!(matches!(failed.last(), Some(Event::TurnFailed(_))));
     let requests = provider.requests();
-    assert_eq!(requests[2].items, vec![user("Hi"), user("Again")]);
-    assert_eq!(requests[2].stored_response_id, None);
+    let answer = tool_answer("call_1", "1\ttext", false);
+    assert_eq!(
+        requests[2].items,
+        vec![
+            user("Hi"),
+            read_call("call_1", &path),
+            answer.clone(),
+            user("Again")
+        ]
+    );
+    assert_eq!(requests[2].stored_response_id.as_deref(), Some("resp_1"));
+    assert_eq!(requests[2].unstored_items, vec![answer, user("Again")]);
     Ok(())
 }
 
@@ -356,7 +366,7 @@ async fn error_in_the_stream_fails_the_turn_and_the_next_message_is_accepted() -
         failed,
         vec![
             Event::TextChunk("Hel".to_owned()),
-            Event::TurnFailed(ProviderError::StreamClosed),
+            Event::TurnFailed(TurnError::Provider(ProviderError::StreamClosed)),
         ]
     );
     assert_eq!(next.last(), Some(&Event::TurnDone { usage: usage() }));
@@ -519,7 +529,7 @@ async fn stream_closing_without_done_fails_the_turn_and_leaves_no_partial_items(
         failed,
         vec![
             Event::TextChunk("Hel".to_owned()),
-            Event::TurnFailed(ProviderError::StreamClosed),
+            Event::TurnFailed(TurnError::Provider(ProviderError::StreamClosed)),
         ]
     );
     assert_eq!(
@@ -690,5 +700,150 @@ async fn arguments_in_the_description_of_a_call_that_cannot_be_built_are_shorten
     };
     assert!(description.starts_with("grep xxx"));
     assert!(description.chars().count() < 120);
+    Ok(())
+}
+
+fn aborted(call_id: &str) -> ResponseItem {
+    tool_answer(call_id, "aborted: the call did not finish", true)
+}
+
+#[tokio::test]
+async fn cancel_keeps_the_answer_of_a_call_that_finished_and_aborts_the_other() -> TestResult {
+    let mut tools = WaitingTools::new();
+    let provider = FakeProvider::answering(vec![
+        calling(
+            vec![wait_call("call_1", "a"), wait_call("call_2", "b")],
+            "resp_1",
+        ),
+        answer(&["Fine"], "resp_2"),
+    ]);
+    let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
+
+    send(&agent, "Wait twice");
+    tools.next_started().await;
+    tools.next_started().await;
+    tools.release("a");
+    while next_event(&mut agent).await != Some(finished_ok("call_1", "a")) {}
+    cancel(&agent);
+    events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        provider.requests()[1].items,
+        vec![
+            user("Wait twice"),
+            wait_call("call_1", "a"),
+            wait_call("call_2", "b"),
+            tool_answer("call_1", "a", false),
+            aborted("call_2"),
+            user("Again"),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancel_while_the_model_streams_aborts_the_calls_started_so_far() -> TestResult {
+    let mut tools = WaitingTools::new();
+    let provider = FakeProvider::stalling_first(vec![
+        vec![
+            ModelEvent::ItemCompleted(reasoning("half")),
+            ModelEvent::ItemCompleted(wait_call("call_1", "a")),
+        ],
+        answer(&["Fine"], "resp_2"),
+    ]);
+    let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
+
+    send(&agent, "Wait");
+    tools.next_started().await;
+    cancel(&agent);
+    events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    events_of_turn(&mut agent).await;
+
+    let second = &provider.requests()[1];
+    assert_eq!(
+        second.items,
+        vec![
+            user("Wait"),
+            wait_call("call_1", "a"),
+            aborted("call_1"),
+            user("Again")
+        ]
+    );
+    assert_eq!(second.stored_response_id, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancel_during_tool_work_gives_the_running_call_an_aborted_answer() -> TestResult {
+    let mut tools = WaitingTools::new();
+    let provider = FakeProvider::answering(vec![
+        calling(vec![wait_call("call_1", "a")], "resp_1"),
+        answer(&["Fine"], "resp_2"),
+    ]);
+    let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
+
+    send(&agent, "Wait");
+    tools.next_started().await;
+    cancel(&agent);
+    let cancelled = events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    let next = events_of_turn(&mut agent).await;
+
+    assert_eq!(cancelled.last(), Some(&Event::TurnCancelled));
+    assert!(matches!(next.last(), Some(Event::TurnDone { .. })));
+    let second = &provider.requests()[1];
+    assert_eq!(
+        second.items,
+        vec![
+            user("Wait"),
+            wait_call("call_1", "a"),
+            aborted("call_1"),
+            user("Again")
+        ]
+    );
+    assert!(
+        second
+            .unstored_items
+            .ends_with(&[aborted("call_1"), user("Again")])
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_panic_in_a_tool_fails_the_turn_and_leaves_aborted_answers() -> TestResult {
+    let tools = WaitingTools::new();
+    let provider = FakeProvider::answering(vec![
+        calling(
+            vec![wait_call("call_1", "a"), panic_call("call_2")],
+            "resp_1",
+        ),
+        answer(&["Fine"], "resp_2"),
+    ]);
+    let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
+
+    send(&agent, "Crash");
+    let failed = events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    let next = events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        failed.last(),
+        Some(&Event::TurnFailed(TurnError::ToolPanicked))
+    );
+    assert!(matches!(next.last(), Some(Event::TurnDone { .. })));
+    assert_eq!(
+        provider.requests()[1].items,
+        vec![
+            user("Crash"),
+            wait_call("call_1", "a"),
+            panic_call("call_2"),
+            aborted("call_1"),
+            aborted("call_2"),
+            user("Again"),
+        ]
+    );
     Ok(())
 }

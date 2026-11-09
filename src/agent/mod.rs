@@ -61,8 +61,19 @@ pub enum Event {
     TurnDone {
         usage: Usage,
     },
-    TurnFailed(ProviderError),
+    TurnFailed(TurnError),
     TurnCancelled,
+}
+
+/// Why a turn failed.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TurnError {
+    #[error("{0}")]
+    Provider(#[from] ProviderError),
+
+    /// A panic in a tool task is a bug in the program, not an answer for the model.
+    #[error("a tool crashed (internal error)")]
+    ToolPanicked,
 }
 
 /// The ends of a running agent. Dropping `commands` ends the `task`.
@@ -128,17 +139,23 @@ enum TurnEnd {
 enum Stop {
     Cancelled,
     CommandsClosed,
-    Failed(ProviderError),
+    Failed(TurnError),
 }
 
-impl From<ProviderError> for Stop {
-    fn from(error: ProviderError) -> Self {
+impl From<TurnError> for Stop {
+    fn from(error: TurnError) -> Self {
         Self::Failed(error)
     }
 }
 
+impl From<ProviderError> for Stop {
+    fn from(error: ProviderError) -> Self {
+        Self::Failed(error.into())
+    }
+}
+
 /// Everything between a user message and the final answer. A failed or cancelled turn keeps
-/// only the user message.
+/// what happened, and every tool call it left without an answer gets an aborted answer.
 async fn run_turn(
     provider: &dyn Provider,
     config: &Config,
@@ -146,8 +163,6 @@ async fn run_turn(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     events: &mpsc::UnboundedSender<Event>,
 ) -> TurnEnd {
-    let checkpoint = conversation.checkpoint();
-
     // A closed receiver means the front end is gone; the agent ends with its command sender.
     match run_responses(provider, config, conversation, commands, events).await {
         Ok(usage) => {
@@ -155,13 +170,11 @@ async fn run_turn(
             TurnEnd::Finished
         }
         Err(Stop::Cancelled) => {
-            conversation.rollback(checkpoint);
             let _ = events.send(Event::TurnCancelled);
             TurnEnd::Finished
         }
         Err(Stop::CommandsClosed) => TurnEnd::CommandsClosed,
         Err(Stop::Failed(error)) => {
-            conversation.rollback(checkpoint);
             let _ = events.send(Event::TurnFailed(error));
             TurnEnd::Finished
         }
@@ -182,18 +195,16 @@ async fn run_responses(
         let response = stream_response(provider, config, conversation, commands, events).await?;
         usage += response.usage;
 
-        if response.answers.is_empty() {
+        if !response.had_tool_calls {
             return Ok(usage);
         }
-        conversation.items.extend(response.answers);
     }
 }
 
-/// What one response of the model left to do: the answers to its tool calls, which are
-/// empty when the response had none.
+/// What one response of the model left behind.
 struct Response {
     usage: Usage,
-    answers: Vec<ResponseItem>,
+    had_tool_calls: bool,
 }
 
 /// The state of a response while it streams.
@@ -225,8 +236,9 @@ enum Wake {
     ToolFinished(Finished),
 }
 
-/// Connects, reads one response and waits for its tool calls. Returning drops the stream,
-/// which cancels the response, and the tool calls, which aborts them.
+/// Connects, reads one response and waits for its tool calls. However it ends, the answers of
+/// its tool calls go into the conversation: the real ones, and aborted ones for the calls that
+/// did not finish. Returning drops the stream, which cancels the response.
 async fn stream_response(
     provider: &dyn Provider,
     config: &Config,
@@ -243,26 +255,57 @@ async fn stream_response(
         tool_calls: ToolCalls::new(config, events.clone()),
     };
 
+    let first_item = conversation.items.len();
+
+    let outcome = read_response(&mut stream, &mut response, conversation, commands, events).await;
+
+    if outcome.is_err() {
+        keep_only_tool_calls(&mut conversation.items, first_item);
+    }
+    let answers = response.tool_calls.into_answers();
+    let had_tool_calls = !answers.is_empty();
+    conversation.items.extend(answers);
+    outcome?;
+
+    Ok(Response {
+        usage: response.usage,
+        had_tool_calls,
+    })
+}
+
+/// A response that did not complete keeps only its tool calls, which get answers. The rest of
+/// it is partial and is dropped, so the next request does not carry half an answer.
+fn keep_only_tool_calls(items: &mut Vec<ResponseItem>, first_item: usize) {
+    let response_items = items.split_off(first_item);
+    items.extend(
+        response_items
+            .into_iter()
+            .filter(|item| matches!(item, ResponseItem::ToolCall { .. })),
+    );
+}
+
+async fn read_response(
+    stream: &mut ModelEventStream,
+    response: &mut StreamingResponse,
+    conversation: &mut Conversation,
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+    events: &mpsc::UnboundedSender<Event>,
+) -> Result<(), Stop> {
     loop {
-        let wake = wait_for_model_or_tool(&mut stream, &mut response.tool_calls, commands).await;
+        let wake = wait_for_model_or_tool(stream, &mut response.tool_calls, commands).await;
         match wake {
             Wake::Interrupted(stop) => return Err(stop),
-            Wake::ToolFinished(finished) => response.tool_calls.finish(finished),
+            Wake::ToolFinished(finished) => response.tool_calls.finish(finished)?,
             Wake::Model(event) => {
                 let event = event.ok_or(ProviderError::StreamClosed)??;
-                if handle_model_event(event, &mut response, conversation, events).is_break() {
+                if handle_model_event(event, response, conversation, events).is_break() {
                     break;
                 }
             }
         }
     }
 
-    wait_for_tool_calls(&mut response.tool_calls, commands).await?;
-
-    Ok(Response {
-        usage: response.usage,
-        answers: response.tool_calls.into_answers(),
-    })
+    wait_for_tool_calls(&mut response.tool_calls, commands).await
 }
 
 /// Breaks when the response is complete.
@@ -308,7 +351,7 @@ async fn wait_for_tool_calls(
     while tool_calls.is_running() {
         tokio::select! {
             stop = interrupted(commands) => return Err(stop),
-            Some(finished) = tool_calls.next_finished() => tool_calls.finish(finished),
+            Some(finished) = tool_calls.next_finished() => tool_calls.finish(finished)?,
         }
     }
 

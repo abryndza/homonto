@@ -1,6 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use harness::{
-    agent::{Command, Event},
+    agent::{Command, Event, TurnError},
     provider::{ProviderError, Usage},
     tui::{App, Status, ToolState, ViewMessage, draw},
 };
@@ -166,8 +166,8 @@ fn turn_failed_removes_the_unfinished_answer_shows_the_error_and_goes_idle() -> 
     let mut app = app_waiting_for_answer();
     app.apply_event(chunk("Hel"));
 
-    app.apply_event(Event::TurnFailed(ProviderError::RateLimited(
-        "slow down".to_owned(),
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::RateLimited("slow down".to_owned()),
     )));
 
     assert_eq!(
@@ -217,7 +217,9 @@ fn turn_failed_before_any_chunk_keeps_earlier_answers() -> TestResult {
     type_text(&mut app, "More");
     app.handle_key(key(KeyCode::Enter));
 
-    app.apply_event(Event::TurnFailed(ProviderError::Timeout));
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::Timeout,
+    )));
 
     assert_eq!(
         app.messages(),
@@ -246,7 +248,9 @@ fn chunks_between_ctrl_c_and_turn_cancelled_leave_no_text() -> TestResult {
 #[test]
 fn after_a_failed_turn_the_next_message_is_sent() -> TestResult {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::TurnFailed(ProviderError::Timeout));
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::Timeout,
+    )));
     type_text(&mut app, "Retry");
 
     let command = app.handle_key(key(KeyCode::Enter));
@@ -487,12 +491,24 @@ fn a_failed_turn_turns_running_calls_into_aborted() -> TestResult {
     let mut app = app_waiting_for_answer();
     app.apply_event(started("c1", "read a.txt"));
 
-    app.apply_event(Event::TurnFailed(ProviderError::StreamClosed));
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::StreamClosed,
+    )));
 
     assert_eq!(
         app.messages()[1],
         tool_call("c1", "read a.txt", ToolState::Aborted)
     );
+    Ok(())
+}
+
+#[test]
+fn a_tool_panic_shows_the_error_of_the_failed_turn() -> TestResult {
+    let mut app = app_waiting_for_answer();
+
+    app.apply_event(Event::TurnFailed(TurnError::ToolPanicked));
+
+    assert_eq!(app.messages()[1], error("a tool crashed (internal error)"));
     Ok(())
 }
 

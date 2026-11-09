@@ -8,7 +8,7 @@ use tokio::{
     task::{JoinError, JoinSet},
 };
 
-use super::{Config, Event};
+use super::{Config, Event, TurnError};
 use crate::{
     conversation::ResponseItem,
     tool::{BuildTool, ToolCall, ToolError, ToolOutput},
@@ -25,8 +25,8 @@ pub(super) struct ToolCalls {
     permits: Arc<Semaphore>,
     /// Dropping the set aborts the calls that still run.
     running: JoinSet<(usize, String, ToolResult)>,
-    answers: Vec<(usize, ResponseItem)>,
-    started: usize,
+    /// One per started call, in the order of the calls.
+    calls: Vec<Call>,
     events: mpsc::UnboundedSender<Event>,
 }
 
@@ -36,8 +36,7 @@ impl ToolCalls {
             build_tool: config.build_tool.clone(),
             permits: Arc::new(Semaphore::new(config.max_tool_concurrency)),
             running: JoinSet::new(),
-            answers: Vec::new(),
-            started: 0,
+            calls: Vec::new(),
             events,
         }
     }
@@ -45,8 +44,11 @@ impl ToolCalls {
     /// Starts the call. A call the program can't run (unknown tool, invalid arguments) is
     /// answered at once with its error.
     pub(super) fn start(&mut self, call_id: String, name: &str, arguments: &str) {
-        let position = self.started;
-        self.started += 1;
+        let position = self.calls.len();
+        self.calls.push(Call {
+            call_id: call_id.clone(),
+            answer: None,
+        });
 
         match (self.build_tool)(name, arguments) {
             Ok(tool_call) => {
@@ -86,13 +88,14 @@ impl ToolCalls {
         self.running.join_next().await
     }
 
-    pub(super) fn finish(&mut self, finished: Finished) {
-        match finished {
-            Ok((position, call_id, result)) => self.record(position, call_id, result),
-            // A panic in a tool is a bug in the program, not an answer for the model.
-            // Nothing aborts a call but dropping the set, so the error is a panic.
-            Err(error) => std::panic::resume_unwind(error.into_panic()),
-        }
+    /// Records the ended call. A panic in a tool is a bug in the program, not an answer for the
+    /// model: it fails the turn, and the call stays without an answer.
+    pub(super) fn finish(&mut self, finished: Finished) -> Result<(), TurnError> {
+        // Nothing aborts a call but dropping the set, so a join error is a panic.
+        let (position, call_id, result) = finished.map_err(|_| TurnError::ToolPanicked)?;
+        self.record(position, call_id, result);
+
+        Ok(())
     }
 
     fn send_started(&self, call_id: &str, description: String) {
@@ -111,13 +114,30 @@ impl ToolCalls {
                 Err(error) => Err(error.to_string()),
             },
         });
-        self.answers.push((position, answer(call_id, result)));
+        self.calls[position].answer = Some(answer(call_id, result));
     }
 
-    /// The answers in the order of the calls. Call this after no call is running.
-    pub(super) fn into_answers(mut self) -> Vec<ResponseItem> {
-        self.answers.sort_by_key(|(position, _)| *position);
-        self.answers.into_iter().map(|(_, answer)| answer).collect()
+    /// The answers in the order of the calls. Drops the calls that still run, and gives each
+    /// of them an aborted answer.
+    pub(super) fn into_answers(self) -> Vec<ResponseItem> {
+        self.calls
+            .into_iter()
+            .map(|call| call.answer.unwrap_or_else(|| aborted_answer(call.call_id)))
+            .collect()
+    }
+}
+
+struct Call {
+    call_id: String,
+    /// `None` until the call ends.
+    answer: Option<ResponseItem>,
+}
+
+fn aborted_answer(call_id: String) -> ResponseItem {
+    ResponseItem::ToolAnswer {
+        call_id,
+        text: "aborted: the call did not finish".to_owned(),
+        is_error: true,
     }
 }
 
