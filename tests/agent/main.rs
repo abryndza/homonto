@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use harness::{
     agent::Event,
-    provider::{ModelEvent, ProviderError},
+    provider::{ModelEvent, ProviderError, Usage},
 };
 use support::{
-    FakeProvider, TestResult, answer, assistant, cancel, done, events_of_turn, next_event,
-    reasoning, send, start_agent, usage, user,
+    FakeProvider, TestResult, answer, assistant, calling, cancel, done, events_of_turn, file_with,
+    next_event, read_call, reasoning, send, start_agent, tool_answer, tool_call, usage, user,
 };
 
 #[tokio::test]
@@ -111,6 +111,181 @@ async fn error_before_streaming_fails_the_turn_and_the_next_message_is_accepted(
         ))]
     );
     assert_eq!(next.last(), Some(&Event::TurnDone { usage: usage() }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_call_runs_and_the_next_request_carries_the_call_and_its_answer() -> TestResult {
+    let path = file_with("agent_numbered.txt", "hello\nworld\n");
+    let provider = FakeProvider::answering(vec![
+        calling(vec![read_call("call_1", &path)], "resp_1"),
+        answer(&["It says hello"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "What is in the file?");
+    let events = events_of_turn(&mut agent).await;
+
+    assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
+    let requests = provider.requests();
+    let second = &requests[1];
+    let answer = tool_answer("call_1", "1\thello\n2\tworld", false);
+    assert_eq!(
+        second.items,
+        vec![
+            user("What is in the file?"),
+            read_call("call_1", &path),
+            answer.clone()
+        ]
+    );
+    assert_eq!(second.stored_response_id.as_deref(), Some("resp_1"));
+    assert_eq!(second.unstored_items, vec![answer]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn turn_done_carries_the_usage_summed_over_the_responses() -> TestResult {
+    let path = file_with("agent_usage.txt", "text\n");
+    let provider = FakeProvider::answering(vec![
+        calling(vec![read_call("call_1", &path)], "resp_1"),
+        answer(&["Done"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Read it");
+    let events = events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        events.last(),
+        Some(&Event::TurnDone {
+            usage: Usage {
+                input_tokens: 20,
+                output_tokens: 10,
+                reasoning_tokens: 0
+            }
+        })
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_turn_ends_only_with_a_response_without_tool_calls() -> TestResult {
+    let path = file_with("agent_two_reads.txt", "text\n");
+    let provider = FakeProvider::answering(vec![
+        calling(vec![read_call("call_1", &path)], "resp_1"),
+        calling(vec![read_call("call_2", &path)], "resp_2"),
+        answer(&["Done"], "resp_3"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Read twice");
+    let events = events_of_turn(&mut agent).await;
+
+    assert_eq!(provider.requests().len(), 3);
+    assert_eq!(
+        events,
+        vec![
+            Event::TextChunk("Done".to_owned()),
+            Event::TurnDone {
+                usage: Usage {
+                    input_tokens: 30,
+                    output_tokens: 15,
+                    reasoning_tokens: 0
+                }
+            }
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn answers_are_appended_in_the_order_of_the_calls() -> TestResult {
+    let first = file_with("agent_order_1.txt", "one\n");
+    let second = file_with("agent_order_2.txt", "two\n");
+    let provider = FakeProvider::answering(vec![
+        calling(
+            vec![read_call("call_1", &first), read_call("call_2", &second)],
+            "resp_1",
+        ),
+        answer(&["Fine"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Read both");
+    events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        provider.requests()[1].unstored_items,
+        vec![
+            tool_answer("call_1", "1\tone", false),
+            tool_answer("call_2", "1\ttwo", false),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn unknown_tool_gets_an_error_answer_and_the_turn_continues() -> TestResult {
+    let provider = FakeProvider::answering(vec![
+        calling(vec![tool_call("call_1", "grep", "{}")], "resp_1"),
+        answer(&["Sorry"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Search");
+    let events = events_of_turn(&mut agent).await;
+
+    assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
+    assert_eq!(
+        provider.requests()[1].unstored_items,
+        vec![tool_answer("call_1", "unknown tool: grep", true)]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_read_gets_an_error_answer_and_the_turn_continues() -> TestResult {
+    let missing = file_with("agent_exists.txt", "").with_file_name("agent_missing.txt");
+    let provider = FakeProvider::answering(vec![
+        calling(vec![read_call("call_1", &missing)], "resp_1"),
+        answer(&["No such file"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Read it");
+    let events = events_of_turn(&mut agent).await;
+
+    assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
+    let error = format!("file not found: {}", missing.display());
+    assert_eq!(
+        provider.requests()[1].unstored_items,
+        vec![tool_answer("call_1", &error, true)]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_second_response_leaves_a_valid_conversation_for_the_next_message() -> TestResult {
+    let path = file_with("agent_failed_second.txt", "text\n");
+    let provider = FakeProvider::replying(vec![
+        Ok(calling(vec![read_call("call_1", &path)], "resp_1")
+            .into_iter()
+            .map(Ok)
+            .collect()),
+        Err(ProviderError::RateLimited("slow down".to_owned())),
+        Ok(answer(&["Fine"], "resp_2").into_iter().map(Ok).collect()),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Hi");
+    let failed = events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    events_of_turn(&mut agent).await;
+
+    assert!(matches!(failed.last(), Some(Event::TurnFailed(_))));
+    let requests = provider.requests();
+    assert_eq!(requests[2].items, vec![user("Hi"), user("Again")]);
+    assert_eq!(requests[2].stored_response_id, None);
     Ok(())
 }
 

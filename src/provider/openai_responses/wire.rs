@@ -11,7 +11,20 @@ pub(super) struct Request<'a> {
     pub previous_response_id: Option<&'a str>,
     pub include: [&'static str; 1],
     pub reasoning: ReasoningConfig,
+    pub tools: Vec<Tool>,
     pub input: Vec<InputItem<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum Tool {
+    Function {
+        name: &'static str,
+        description: &'static str,
+        parameters: serde_json::Value,
+        /// The API then rejects arguments that don't follow `parameters`.
+        strict: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -34,6 +47,17 @@ pub(super) enum InputItem<'a> {
         /// The API rejects a reasoning item without `summary`, even an empty one.
         summary: [(); 0],
         encrypted_content: &'a str,
+    },
+    FunctionCall {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<&'a str>,
+        call_id: &'a str,
+        name: &'a str,
+        arguments: &'a str,
+    },
+    FunctionCallOutput {
+        call_id: &'a str,
+        output: &'a str,
     },
 }
 
@@ -82,6 +106,14 @@ pub(super) enum OutputItem {
     Reasoning {
         id: Option<String>,
         encrypted_content: String,
+    },
+    /// The streamed argument deltas are ignored: this event has the whole call.
+    #[serde(rename = "function_call")]
+    FunctionCall {
+        id: Option<String>,
+        call_id: String,
+        name: String,
+        arguments: String,
     },
     #[serde(other)]
     Ignored,

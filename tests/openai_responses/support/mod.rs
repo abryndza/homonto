@@ -21,6 +21,9 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_millis(200);
 
 pub const STREAMED_ANSWER: &[u8] = include_bytes!("../../fixtures/streamed_answer.sse");
 
+pub const STREAMED_FUNCTION_CALL: &[u8] =
+    include_bytes!("../../fixtures/streamed_function_call.sse");
+
 pub fn provider(base_url: &str) -> Arc<dyn Provider> {
     provider_with_idle_timeout(base_url, IDLE_TIMEOUT)
 }
