@@ -87,6 +87,110 @@ async fn read_of_a_file_that_is_not_utf8_fails() {
     );
 }
 
+#[tokio::test]
+async fn read_skips_offset_lines_and_keeps_the_numbers_of_the_file() {
+    let path = file_with("offset.txt", "a\nb\nc\nd\n");
+
+    let output = read_part(&path, json!(2), json!(null)).await;
+
+    assert_eq!(output, Ok(ToolOutput::new("3\tc\n4\td")));
+}
+
+#[tokio::test]
+async fn read_treats_zero_offset_and_zero_limit_as_unset() {
+    let path = file_with("zeros.txt", "a\nb\n");
+
+    let output = read_part(&path, json!(0), json!(0)).await;
+
+    assert_eq!(output, Ok(ToolOutput::new("1\ta\n2\tb")));
+}
+
+#[tokio::test]
+async fn read_of_a_file_over_the_default_limit_continues_with_the_offset_from_the_notice() {
+    let text: String = (1..=2001).map(|n| format!("line {n}\n")).collect();
+    let path = file_with("long.txt", &text);
+
+    let first = read_part(&path, json!(null), json!(null)).await;
+    let second = read_part(&path, json!(2000), json!(null)).await;
+
+    let Ok(first) = first else {
+        panic!("first read failed");
+    };
+    assert!(first.text().starts_with("1\tline 1\n"));
+    assert!(first.text().ends_with(
+        "2000\tline 2000\n[Cut at the limit of 2000 lines. Continue with offset 2000.]"
+    ));
+    assert_eq!(second, Ok(ToolOutput::new("2001\tline 2001")));
+}
+
+#[tokio::test]
+async fn read_of_a_big_file_returns_the_start_with_a_notice() {
+    let text = "0123456789\n".repeat(100_000);
+    let path = file_with("big.txt", &text);
+
+    let Ok(output) = read_part(&path, json!(null), json!(100_000)).await else {
+        panic!("read failed");
+    };
+
+    assert!(output.text().len() < 500_000);
+    assert!(output.text().contains("bytes. Continue with offset "));
+}
+
+#[tokio::test]
+async fn read_with_an_offset_deep_in_a_big_file_reaches_the_end_of_it() {
+    let text: String = (1..=100_000).map(|n| format!("line {n}\n")).collect();
+    let path = file_with("deep.txt", &text);
+
+    let output = read_part(&path, json!(99_999), json!(null)).await;
+
+    assert_eq!(output, Ok(ToolOutput::new("100000\tline 100000")));
+}
+
+#[tokio::test]
+async fn read_with_an_offset_at_the_end_of_the_file_fails_with_the_number_of_lines() {
+    let path = file_with("end.txt", "a\nb\n");
+
+    let output = read_part(&path, json!(2), json!(null)).await;
+
+    assert_eq!(
+        output,
+        Err(ToolError::Failed(format!(
+            "offset 2 is at or after the end of the file, which has 2 lines: {}",
+            path.display()
+        )))
+    );
+}
+
+#[tokio::test]
+async fn read_with_an_offset_after_the_end_reports_the_real_number_of_lines() {
+    let path = file_with("after.txt", "a\nb\nc");
+
+    let output = read_part(&path, json!(10), json!(null)).await;
+
+    assert_eq!(
+        output,
+        Err(ToolError::Failed(format!(
+            "offset 10 is at or after the end of the file, which has 3 lines: {}",
+            path.display()
+        )))
+    );
+}
+
+#[tokio::test]
+async fn read_of_an_empty_file_with_a_positive_offset_fails() {
+    let path = file_with("empty_offset.txt", "");
+
+    let output = read_part(&path, json!(1), json!(null)).await;
+
+    assert_eq!(
+        output,
+        Err(ToolError::Failed(format!(
+            "offset 1 is at or after the end of the file, which has 0 lines: {}",
+            path.display()
+        )))
+    );
+}
+
 #[test]
 fn unknown_tool_is_rejected_with_its_name() {
     assert_eq!(
@@ -188,7 +292,15 @@ fn arguments_for(parameters: &Value) -> Value {
 }
 
 async fn read(path: &std::path::Path) -> Result<ToolOutput, ToolError> {
-    let arguments = json!({ "path": path, "offset": null, "limit": null });
+    read_part(path, json!(null), json!(null)).await
+}
+
+async fn read_part(
+    path: &std::path::Path,
+    offset: Value,
+    limit: Value,
+) -> Result<ToolOutput, ToolError> {
+    let arguments = json!({ "path": path, "offset": offset, "limit": limit });
     match tool::build("read", &arguments.to_string()) {
         Ok(call) => call.run().await,
         Err(error) => Err(error),
