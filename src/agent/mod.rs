@@ -48,7 +48,19 @@ pub enum Command {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     TextChunk(String),
-    TurnDone { usage: Usage },
+    /// A tool call starts. `description` says what it does, for the user.
+    ToolStarted {
+        call_id: String,
+        description: String,
+    },
+    /// A tool call ends: its output text or its error text.
+    ToolFinished {
+        call_id: String,
+        result: Result<String, String>,
+    },
+    TurnDone {
+        usage: Usage,
+    },
     TurnFailed(ProviderError),
     TurnCancelled,
 }
@@ -228,7 +240,7 @@ async fn stream_response(
     };
     let mut response = StreamingResponse {
         usage: Usage::default(),
-        tool_calls: ToolCalls::new(config),
+        tool_calls: ToolCalls::new(config, events.clone()),
     };
 
     loop {

@@ -187,6 +187,10 @@ async fn the_turn_ends_only_with_a_response_without_tool_calls() -> TestResult {
     assert_eq!(
         events,
         vec![
+            started("call_1", &format!("read {}", path.display())),
+            finished_ok("call_1", "1\ttext"),
+            started("call_2", &format!("read {}", path.display())),
+            finished_ok("call_2", "1\ttext"),
             Event::TextChunk("Done".to_owned()),
             Event::TurnDone {
                 usage: Usage {
@@ -537,7 +541,8 @@ async fn a_tool_call_starts_when_its_item_is_completed_while_the_stream_is_open(
 
     assert_eq!(tools.next_started().await, "a");
     cancel(&agent);
-    assert_eq!(next_event(&mut agent).await, Some(Event::TurnCancelled));
+    let events = events_of_turn(&mut agent).await;
+    assert_eq!(events.last(), Some(&Event::TurnCancelled));
     Ok(())
 }
 
@@ -571,6 +576,7 @@ async fn answers_are_in_the_order_of_the_calls_when_the_second_call_finishes_fir
 }
 
 #[tokio::test]
+
 async fn no_more_tool_calls_run_at_once_than_the_limit() -> TestResult {
     let mut tools = WaitingTools::new();
     let provider = FakeProvider::answering(vec![
@@ -597,5 +603,92 @@ async fn no_more_tool_calls_run_at_once_than_the_limit() -> TestResult {
 
     assert!(!third_started_early);
     assert_eq!(tools.most_running_at_once(), 2);
+    Ok(())
+}
+
+fn started(call_id: &str, description: &str) -> Event {
+    Event::ToolStarted {
+        call_id: call_id.to_owned(),
+        description: description.to_owned(),
+    }
+}
+
+fn finished_ok(call_id: &str, output: &str) -> Event {
+    Event::ToolFinished {
+        call_id: call_id.to_owned(),
+        result: Ok(output.to_owned()),
+    }
+}
+
+fn finished_err(call_id: &str, error: &str) -> Event {
+    Event::ToolFinished {
+        call_id: call_id.to_owned(),
+        result: Err(error.to_owned()),
+    }
+}
+
+#[tokio::test]
+async fn a_failed_read_is_reported_as_started_and_finished_with_the_error() -> TestResult {
+    let missing = file_with("agent_exists_2.txt", "").with_file_name("agent_missing_2.txt");
+    let provider = FakeProvider::answering(vec![
+        calling(vec![read_call("call_1", &missing)], "resp_1"),
+        answer(&["No"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Read it");
+    let events = events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        events[..2],
+        [
+            started("call_1", &format!("read {}", missing.display())),
+            finished_err("call_1", &format!("file not found: {}", missing.display())),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_call_that_cannot_be_built_is_reported_with_the_tool_name_and_arguments() -> TestResult {
+    let provider = FakeProvider::answering(vec![
+        calling(
+            vec![tool_call("call_1", "grep", "{\"pattern\":\"x\"}")],
+            "resp_1",
+        ),
+        answer(&["Sorry"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Search");
+    let events = events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        events[..2],
+        [
+            started("call_1", "grep {\"pattern\":\"x\"}"),
+            finished_err("call_1", "unknown tool: grep"),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn arguments_in_the_description_of_a_call_that_cannot_be_built_are_shortened() -> TestResult {
+    let long = "x".repeat(500);
+    let provider = FakeProvider::answering(vec![
+        calling(vec![tool_call("call_1", "grep", &long)], "resp_1"),
+        answer(&["Sorry"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Search");
+    let events = events_of_turn(&mut agent).await;
+
+    let Some(Event::ToolStarted { description, .. }) = events.first() else {
+        panic!("the first event is not a started event: {events:?}");
+    };
+    assert!(description.starts_with("grep xxx"));
+    assert!(description.chars().count() < 120);
     Ok(())
 }

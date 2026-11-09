@@ -4,14 +4,14 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Position, Rect},
     style::{Color, Style},
-    text::{Line, Text},
+    text::{Line, Span, Text},
     widgets::{Block, Paragraph, Wrap},
 };
 
-use super::{App, Status, ViewMessage};
+use super::{App, Status, ToolState, ViewMessage};
 
 /// Returns how many lines the chat can be scrolled back, so the caller can limit the scroll.
-pub(super) fn draw(frame: &mut Frame, app: &App) -> u16 {
+pub fn draw(frame: &mut Frame, app: &App) -> u16 {
     let [chat, input, status] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(3),
@@ -74,6 +74,9 @@ fn chat_text(app: &App) -> Text<'_> {
                         .map(|line| Line::from(line.to_owned())),
                 );
             }
+            ViewMessage::ToolCall {
+                description, state, ..
+            } => lines.extend(tool_call_lines(description, state, app.outputs_expanded())),
             ViewMessage::Error(text) => lines.push(Line::styled(
                 format!("error: {}", printable(text)),
                 Style::new().fg(Color::Red),
@@ -89,9 +92,50 @@ fn chat_text(app: &App) -> Text<'_> {
     Text::from(lines)
 }
 
+fn tool_call_lines<'a>(description: &str, state: &ToolState, expanded: bool) -> Vec<Line<'a>> {
+    let (dot_color, detail) = match state {
+        ToolState::Running => (Color::Yellow, Vec::new()),
+        ToolState::Done(output) if expanded => (Color::Green, output_lines(output)),
+        ToolState::Done(output) => (
+            Color::Green,
+            vec![Line::styled(
+                format!("  {} lines", output.lines().count()),
+                Style::new().fg(Color::DarkGray),
+            )],
+        ),
+        ToolState::Failed(error) => (
+            Color::Red,
+            vec![Line::styled(
+                format!("  {}", printable(error)),
+                Style::new().fg(Color::Red),
+            )],
+        ),
+        ToolState::Aborted => (
+            Color::DarkGray,
+            vec![Line::styled("  aborted", Style::new().fg(Color::DarkGray))],
+        ),
+    };
+
+    let mut lines = vec![Line::from(vec![
+        Span::styled("●", Style::new().fg(dot_color)),
+        Span::raw(format!(" {}", printable(description))),
+    ])];
+    lines.extend(detail);
+    lines
+}
+
+fn output_lines<'a>(output: &str) -> Vec<Line<'a>> {
+    printable(output)
+        .lines()
+        .map(|line| Line::from(format!("  {line}")))
+        .collect()
+}
+
 fn status_text(status: Status) -> &'static str {
     match status {
-        Status::Idle => "idle - Enter sends, Up/Down scroll, Esc quits",
-        Status::Streaming => "streaming - Ctrl+C interrupts, Up/Down scroll, Esc quits",
+        Status::Idle => "idle - Enter sends, Ctrl+O toggles tool output, Up/Down scroll, Esc quits",
+        Status::Streaming => {
+            "streaming - Ctrl+C interrupts, Ctrl+O toggles tool output, Up/Down scroll, Esc quits"
+        }
     }
 }
