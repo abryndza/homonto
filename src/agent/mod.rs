@@ -16,11 +16,15 @@ use tool_calls::{Finished, ToolCalls};
 
 const MAX_TOOL_CONCURRENCY_VARIABLE: &str = "HARNESS_MAX_TOOL_CONCURRENCY";
 const DEFAULT_MAX_TOOL_CONCURRENCY: usize = 10;
+const MAX_TURN_REQUESTS_VARIABLE: &str = "HARNESS_MAX_TURN_REQUESTS";
+const DEFAULT_MAX_TURN_REQUESTS: usize = 25;
 
 /// How the agent runs tool calls.
 pub struct Config {
     /// The most tool calls that run at the same time.
     pub max_tool_concurrency: usize,
+    /// The most requests to the model in one turn.
+    pub max_turn_requests: usize,
     pub build_tool: BuildTool,
 }
 
@@ -31,6 +35,10 @@ impl Config {
             max_tool_concurrency: env::read_positive_number(
                 MAX_TOOL_CONCURRENCY_VARIABLE,
                 DEFAULT_MAX_TOOL_CONCURRENCY,
+            )?,
+            max_turn_requests: env::read_positive_number(
+                MAX_TURN_REQUESTS_VARIABLE,
+                DEFAULT_MAX_TURN_REQUESTS,
             )?,
             build_tool: Arc::new(tool::build),
         })
@@ -74,6 +82,11 @@ pub enum TurnError {
     /// A panic in a tool task is a bug in the program, not an answer for the model.
     #[error("a tool crashed (internal error)")]
     ToolPanicked,
+
+    #[error(
+        "the turn reached the limit of {limit} requests; set {MAX_TURN_REQUESTS_VARIABLE} to change it"
+    )]
+    TooManyRequests { limit: usize },
 }
 
 /// The ends of a running agent. Dropping `commands` ends the `task`.
@@ -191,14 +204,22 @@ async fn run_responses(
 ) -> Result<Usage, Stop> {
     let mut usage = Usage::default();
 
-    loop {
+    for request_number in 1.. {
         let response = stream_response(provider, config, conversation, commands, events).await?;
         usage += response.usage;
 
         if !response.had_tool_calls {
             return Ok(usage);
         }
+        // The answers of the last response are in the conversation, so it stays valid.
+        if request_number == config.max_turn_requests {
+            return Err(TurnError::TooManyRequests {
+                limit: config.max_turn_requests,
+            }
+            .into());
+        }
     }
+    unreachable!("the range of request numbers has no end")
 }
 
 /// What one response of the model left behind.
