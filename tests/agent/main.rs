@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use harness::{
     agent::Event,
+    conversation::ResponseItem,
     provider::{ModelEvent, ProviderError, Usage},
 };
 use support::{
@@ -244,6 +245,28 @@ async fn unknown_tool_gets_an_error_answer_and_the_turn_continues() -> TestResul
         provider.requests()[1].unstored_items,
         vec![tool_answer("call_1", "unknown tool: grep", true)]
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_arguments_get_an_error_answer_and_the_turn_continues() -> TestResult {
+    let provider = FakeProvider::answering(vec![
+        calling(vec![tool_call("call_1", "read", "{}")], "resp_1"),
+        answer(&["Sorry"], "resp_2"),
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&agent, "Read");
+    let events = events_of_turn(&mut agent).await;
+
+    assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
+    let [ResponseItem::ToolAnswer { text, is_error, .. }] =
+        &provider.requests()[1].unstored_items[..]
+    else {
+        panic!("expected one tool answer");
+    };
+    assert!(*is_error);
+    assert!(text.starts_with("invalid arguments: "), "{text}");
     Ok(())
 }
 

@@ -49,6 +49,28 @@ async fn read_of_a_directory_fails_because_it_is_not_a_regular_file() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn read_of_an_unreadable_file_fails_with_permission_denied() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = file_with("unreadable.txt", "secret");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).expect("chmod");
+
+    let result = read(&path).await;
+
+    // Root ignores file modes, so the read succeeds there.
+    if result.is_ok() {
+        return;
+    }
+    assert_eq!(
+        result,
+        Err(ToolError::Failed(format!(
+            "permission denied: {}",
+            path.display()
+        )))
+    );
+}
+
 #[tokio::test]
 async fn read_of_a_file_that_is_not_utf8_fails() {
     let path = scratch_dir().join("binary.bin");
