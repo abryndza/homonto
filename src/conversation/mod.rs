@@ -8,9 +8,16 @@ pub struct Conversation {
 }
 
 /// The latest response the provider holds the history up to, so it needs only the later items.
+#[derive(Clone)]
 struct StoredResponse {
     id: String,
     item_count: usize,
+}
+
+/// A state of the conversation that `Conversation::rollback` can return to.
+pub struct Checkpoint {
+    item_count: usize,
+    stored: Option<StoredResponse>,
 }
 
 impl Conversation {
@@ -20,6 +27,20 @@ impl Conversation {
             items,
             stored: None,
         }
+    }
+
+    pub fn checkpoint(&self) -> Checkpoint {
+        Checkpoint {
+            item_count: self.items.len(),
+            stored: self.stored.clone(),
+        }
+    }
+
+    /// Drops the items added since `checkpoint`, and the responses recorded since, which
+    /// would otherwise point at the dropped items.
+    pub fn rollback(&mut self, checkpoint: Checkpoint) {
+        self.items.truncate(checkpoint.item_count);
+        self.stored = checkpoint.stored;
     }
 
     /// Records that the provider now holds all current `items` and the system prompt,
@@ -58,5 +79,20 @@ pub enum ResponseItem {
     Reasoning {
         id: Option<String>,
         encrypted: String,
+    },
+    /// The model's request to run a tool. `id` as for `Assistant`.
+    ToolCall {
+        id: Option<String>,
+        call_id: String,
+        name: String,
+        /// The arguments as the model wrote them: a JSON string, not yet parsed.
+        arguments: String,
+    },
+    /// The answer to the tool call with the same `call_id`. The API has no error flag:
+    /// `is_error` is for the program and the user interface only.
+    ToolAnswer {
+        call_id: String,
+        text: String,
+        is_error: bool,
     },
 }

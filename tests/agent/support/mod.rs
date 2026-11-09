@@ -3,11 +3,13 @@
 use std::{
     collections::VecDeque,
     error::Error,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 use async_trait::async_trait;
+use serde_json::json;
 use tokio::sync::mpsc;
 
 use harness::{
@@ -181,6 +183,46 @@ pub fn reasoning(encrypted: &str) -> ResponseItem {
         id: None,
         encrypted: encrypted.to_owned(),
     }
+}
+
+/// A `read` call for the whole file at `path`.
+pub fn read_call(call_id: &str, path: &Path) -> ResponseItem {
+    tool_call(call_id, "read", &read_arguments(path))
+}
+
+pub fn read_arguments(path: &Path) -> String {
+    json!({ "path": path, "offset": null, "limit": null }).to_string()
+}
+
+pub fn tool_call(call_id: &str, name: &str, arguments: &str) -> ResponseItem {
+    ResponseItem::ToolCall {
+        id: None,
+        call_id: call_id.to_owned(),
+        name: name.to_owned(),
+        arguments: arguments.to_owned(),
+    }
+}
+
+pub fn tool_answer(call_id: &str, text: &str, is_error: bool) -> ResponseItem {
+    ResponseItem::ToolAnswer {
+        call_id: call_id.to_owned(),
+        text: text.to_owned(),
+        is_error,
+    }
+}
+
+/// A response that ends with the tool `calls`.
+pub fn calling(calls: Vec<ResponseItem>, response_id: &str) -> Vec<ModelEvent> {
+    let mut events: Vec<ModelEvent> = calls.into_iter().map(ModelEvent::ItemCompleted).collect();
+    events.push(done(response_id));
+    events
+}
+
+/// Writes a file with a name only the calling test uses, so tests can run in parallel.
+pub fn file_with(name: &str, content: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, content).expect("writable scratch dir");
+    path
 }
 
 pub fn usage() -> Usage {
