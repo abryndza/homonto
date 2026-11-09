@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues live in GitHub Issues of the repo `abryndza/harness` (GitHub MCP tools). Work state is in the Status field in GitHub Projects. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues of the repo `abryndza/homonto` (GitHub MCP tools). Work state is in the Status field in GitHub Projects. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
