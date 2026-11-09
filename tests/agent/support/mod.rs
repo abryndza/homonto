@@ -145,7 +145,19 @@ pub fn start_agent_with_waiting_tools(
     spawn(
         provider.clone(),
         "You are a helpful assistant.".to_owned(),
-        tools.config(max_tool_concurrency),
+        tools.config(max_tool_concurrency, 25),
+    )
+}
+
+pub fn start_agent_with_request_limit(
+    provider: &Arc<FakeProvider>,
+    tools: &WaitingTools,
+    max_turn_requests: usize,
+) -> Agent {
+    spawn(
+        provider.clone(),
+        "You are a helpful assistant.".to_owned(),
+        tools.config(10, max_turn_requests),
     )
 }
 
@@ -181,10 +193,11 @@ impl WaitingTools {
         Self { shared, started }
     }
 
-    fn config(&self, max_tool_concurrency: usize) -> Config {
+    fn config(&self, max_tool_concurrency: usize, max_turn_requests: usize) -> Config {
         let shared = self.shared.clone();
         Config {
             max_tool_concurrency,
+            max_turn_requests,
             build_tool: Arc::new(move |name, arguments| match name {
                 "wait" => Ok(Box::new(Waiting {
                     label: arguments.to_owned(),

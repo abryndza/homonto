@@ -10,7 +10,8 @@ use harness::{
 use support::{
     FakeProvider, TestResult, WaitingTools, answer, assistant, calling, cancel, done,
     events_of_turn, file_with, next_event, panic_call, read_call, reasoning, send, start_agent,
-    start_agent_with_waiting_tools, tool_answer, tool_call, usage, user, wait_call,
+    start_agent_with_request_limit, start_agent_with_waiting_tools, tool_answer, tool_call, usage,
+    user, wait_call,
 };
 
 #[tokio::test]
@@ -842,6 +843,47 @@ async fn a_panic_in_a_tool_fails_the_turn_and_leaves_aborted_answers() -> TestRe
             panic_call("call_2"),
             aborted("call_1"),
             aborted("call_2"),
+            user("Again"),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_turn_stops_after_the_request_limit_and_the_next_turn_works() -> TestResult {
+    let tools = WaitingTools::new();
+    let provider = FakeProvider::answering(vec![
+        calling(vec![wait_call("call_1", "a")], "resp_1"),
+        calling(vec![wait_call("call_2", "b")], "resp_2"),
+        answer(&["Fine"], "resp_3"),
+    ]);
+    tools.release("a");
+    tools.release("b");
+    let mut agent = start_agent_with_request_limit(&provider, &tools, 2);
+
+    send(&agent, "Loop");
+    let failed = events_of_turn(&mut agent).await;
+    send(&agent, "Again");
+    let next = events_of_turn(&mut agent).await;
+
+    let Some(Event::TurnFailed(error)) = failed.last() else {
+        panic!("the turn did not fail: {failed:?}");
+    };
+    assert_eq!(*error, TurnError::TooManyRequests { limit: 2 });
+    let message = error.to_string();
+    assert!(message.contains('2'), "{message}");
+    assert!(message.contains("HARNESS_MAX_TURN_REQUESTS"), "{message}");
+    assert!(matches!(next.last(), Some(Event::TurnDone { .. })));
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[2].items,
+        vec![
+            user("Loop"),
+            wait_call("call_1", "a"),
+            tool_answer("call_1", "a", false),
+            wait_call("call_2", "b"),
+            tool_answer("call_2", "b", false),
             user("Again"),
         ]
     );
