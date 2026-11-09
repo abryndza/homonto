@@ -1,0 +1,71 @@
+# Harness
+
+A terminal chat in which a language model works on the user's files by calling tools, under the user's control.
+
+## Language
+
+### Conversation
+
+**Conversation**:
+The whole history of one run of the program: the system prompt and every response item exchanged so far.
+_Avoid_: Chat, thread, session
+
+**Response item**:
+One piece of the conversation: a user message, an assistant message, the model's reasoning, a tool call, or the answer to a tool call.
+_Avoid_: Item, message (reasoning and tool calls are not messages)
+
+**Turn**:
+Everything that happens between one user message and the final assistant answer. It is made of one or more responses, with tool calls between them.
+_Avoid_: Round, exchange, iteration
+
+**Response**:
+One reply of the model to one request: text, reasoning and tool calls. A turn ends with a response that has no tool calls.
+_Avoid_: Completion, answer
+
+**Cancel**:
+The user stops the current turn before it ends. Work in progress is dropped and every tool call without an answer gets an aborted answer.
+_Avoid_: Interrupt, abort
+
+### Tools
+
+**Tool**:
+A capability the model can use, for example `read`. A tool has a name, a description and a schema of its arguments.
+_Avoid_: Function, action, command
+
+**Tool call**:
+The model's request to run a tool with given arguments. Each tool call has a call id, and its answer carries the same id.
+_Avoid_: Tool use, function call, invocation
+
+**Tool output**:
+The text a tool returns when the call succeeds. It goes back to the model and is shown to the user.
+_Avoid_: Tool result
+
+**Tool error**:
+A failure that is the answer to a tool call and goes back to the model: either a bad call (unknown tool, invalid arguments) or a failed execution (for example a missing file). The model can react to it, so it does not end the turn.
+_Avoid_: Exception, tool failure
+
+**Aborted answer**:
+The placeholder answer to a tool call that did not finish because of a cancel or a failed response. Every tool call in the conversation has an answer.
+_Avoid_: Cancelled result
+
+**Concurrency-safe**:
+Said of a tool call that can run at the same time as other concurrency-safe calls without them affecting each other. Reading is concurrency-safe; writing and running commands are not.
+_Avoid_: Parallel-safe, read-only (read-only is one reason a call is concurrency-safe, not the definition)
+
+**Batch**:
+A group of consecutive tool calls from one response that run together. Concurrency-safe calls share a batch; any other call is a batch of its own. Batches run one after another in the order of the calls.
+_Avoid_: Block, group, wave
+
+### Program parts
+
+**Agent**:
+The part of the program that runs turns: it talks to the model, runs tools and reports to the front end.
+_Avoid_: Controller, orchestrator
+
+**Provider**:
+The adapter that sends a conversation to a language model service and streams back what the model produces.
+_Avoid_: Backend, client
+
+**Front end**:
+The part that shows the conversation and sends the user's messages and cancels to the agent. Today it is the terminal UI.
+_Avoid_: UI layer, view
