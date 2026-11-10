@@ -131,6 +131,11 @@ fn check_directory(root: &Path, given: &str) -> Result<(), ToolError> {
 fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Vec<Found> {
     let walker = WalkBuilder::new(root)
         .standard_filters(false)
+        .git_ignore(true)
+        .git_global(true)
+        .git_exclude(true)
+        .ignore(true)
+        .parents(true)
         .follow_links(false)
         .filter_entry(|entry| entry.file_name() != ".git")
         .build();
