@@ -20,6 +20,10 @@ use turn::{Stop, Turn};
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     TextChunk(String),
+    /// A part of the reasoning summary starts.
+    ReasoningStarted,
+    /// The part that started last is complete. Carries its full text.
+    ReasoningFinished(String),
     /// A tool call starts. `description` says what it does, for the user.
     ToolStarted {
         call_id: String,

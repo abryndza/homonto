@@ -16,8 +16,10 @@ use support::{
     message_done, provider, question,
 };
 
+const STREAMED_ANSWER_SUMMARY: &str = "**Calculating multiplication in Polish**\n\nThe user asked, \"Ile to 17*23?\" which means \"How much is 17*23?\" This is a straightforward multiplication problem. The answer is 391, and I could break it down briefly: calculating 17 * 20 gives 340, and then 17 * 3 equals 51. Adding these two together results in 391. I’ll ensure to keep the answer concise and provide it in Polish. Let’s finalize this!";
+
 #[tokio::test]
-async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_message_then_done()
+async fn streamed_answer_yields_reasoning_summary_then_reasoning_then_text_chunks_then_assistant_message_then_done()
 -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(in_pieces(
         STREAMED_ANSWER,
@@ -29,14 +31,20 @@ async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_messag
     let events = stream_events(&server).await?;
 
     let text = "17 × 23 = 391.\n\n(17×20 = 340; 17×3 = 51; 340 + 51 = 391)";
-    let [reasoning, chunks @ .., item, done] = events.as_slice() else {
-        panic!("expected reasoning, chunks, an item and done, got {events:?}");
+    let [started, finished, reasoning, chunks @ .., item, done] = events.as_slice() else {
+        panic!("expected a reasoning summary, reasoning, chunks, an item and done, got {events:?}");
     };
+    assert_eq!(started, &ModelEvent::ReasoningStarted);
+    assert_eq!(
+        finished,
+        &ModelEvent::ReasoningFinished(STREAMED_ANSWER_SUMMARY.to_owned())
+    );
     assert_eq!(
         reasoning,
         &ModelEvent::ItemCompleted(ResponseItem::Reasoning {
             id: Some("rs_a01".to_owned()),
             encrypted: "ENCRYPTED_REASONING_PLACEHOLDER_a02".to_owned(),
+            summary: vec![STREAMED_ANSWER_SUMMARY.to_owned()],
         })
     );
     assert_eq!(chunks.len(), 24);
@@ -73,14 +81,17 @@ async fn request_sends_the_api_key_header() -> TestResult {
 }
 
 #[tokio::test]
-async fn request_asks_gpt_5_mini_for_low_reasoning_effort() -> TestResult {
+async fn request_asks_gpt_5_mini_for_low_reasoning_effort_with_an_auto_summary() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
     provider(server.base_url()).stream(&question()).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["model"], json!("gpt-5-mini"));
-    assert_eq!(body["reasoning"], json!({ "effort": "low" }));
+    assert_eq!(
+        body["reasoning"],
+        json!({ "effort": "low", "summary": "auto" })
+    );
     Ok(())
 }
 
@@ -124,8 +135,8 @@ async fn request_sends_system_prompt_as_first_developer_message() -> TestResult 
 }
 
 #[tokio::test]
-async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasoning_summary()
--> TestResult {
+async fn request_sends_history_in_order_with_ids_when_present_and_reasoning_summaries() -> TestResult
+{
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
     let conversation = Conversation::new(
         "You are a helpful assistant.".to_owned(),
@@ -136,6 +147,10 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
             ResponseItem::Reasoning {
                 id: Some("rs_a01".to_owned()),
                 encrypted: "ENCRYPTED_a".to_owned(),
+                summary: vec![
+                    "**Multiplying**\n\n17 * 23".to_owned(),
+                    "**Checking**".to_owned(),
+                ],
             },
             ResponseItem::Assistant {
                 id: Some("msg_a01".to_owned()),
@@ -144,6 +159,7 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
             ResponseItem::Reasoning {
                 id: None,
                 encrypted: "ENCRYPTED_b".to_owned(),
+                summary: Vec::new(),
             },
             ResponseItem::Assistant {
                 id: None,
@@ -173,7 +189,10 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
             {
                 "type": "reasoning",
                 "id": "rs_a01",
-                "summary": [],
+                "summary": [
+                    { "type": "summary_text", "text": "**Multiplying**\n\n17 * 23" },
+                    { "type": "summary_text", "text": "**Checking**" },
+                ],
                 "encrypted_content": "ENCRYPTED_a",
             },
             {
@@ -324,6 +343,33 @@ async fn assistant_message_text_is_its_output_text_parts_concatenated() -> TestR
 }
 
 #[tokio::test]
+async fn reasoning_item_without_a_summary_field_has_an_empty_summary() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[
+        json!({
+            "type": "response.output_item.done",
+            "item": { "id": "rs_a01", "type": "reasoning", "encrypted_content": "ENCRYPTED" },
+        }),
+        completed_response(),
+    ]))
+    .await?;
+
+    let events = stream_events(&server).await?;
+
+    assert_eq!(
+        events,
+        [
+            ModelEvent::ItemCompleted(ResponseItem::Reasoning {
+                id: Some("rs_a01".to_owned()),
+                encrypted: "ENCRYPTED".to_owned(),
+                summary: Vec::new(),
+            }),
+            completed_usage(),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn message_with_only_a_refusal_yields_no_item() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(
@@ -374,6 +420,7 @@ async fn streamed_function_call_yields_one_tool_call_item_with_the_full_argument
             ModelEvent::ItemCompleted(ResponseItem::Reasoning {
                 id: Some("rs_d01".to_owned()),
                 encrypted: "ENCRYPTED_REASONING_PLACEHOLDER_d02".to_owned(),
+                summary: Vec::new(),
             }),
             ModelEvent::ItemCompleted(ResponseItem::ToolCall {
                 id: Some("fc_d01".to_owned()),
@@ -481,7 +528,9 @@ async fn run_turn(
     let mut stream = provider.stream(conversation).await?;
     while let Some(event) = stream.recv().await {
         match event? {
-            ModelEvent::TextChunk(_) => {}
+            ModelEvent::TextChunk(_)
+            | ModelEvent::ReasoningStarted
+            | ModelEvent::ReasoningFinished(_) => {}
             ModelEvent::ItemCompleted(item) => conversation.items.push(item),
             ModelEvent::Done { response_id, .. } => {
                 conversation.record_stored_response(response_id)
@@ -507,7 +556,10 @@ fn joined_text(events: &[ModelEvent]) -> Option<String> {
         .iter()
         .map(|event| match event {
             ModelEvent::TextChunk(text) => Some(text.as_str()),
-            ModelEvent::ItemCompleted(_) | ModelEvent::Done { .. } => None,
+            ModelEvent::ItemCompleted(_)
+            | ModelEvent::Done { .. }
+            | ModelEvent::ReasoningStarted
+            | ModelEvent::ReasoningFinished(_) => None,
         })
         .collect()
 }

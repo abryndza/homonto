@@ -66,7 +66,9 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
                 stdout.write_all(text.as_bytes())?;
                 stdout.flush()?;
             }
-            ModelEvent::ItemCompleted(_) => {}
+            ModelEvent::ItemCompleted(_)
+            | ModelEvent::ReasoningStarted
+            | ModelEvent::ReasoningFinished(_) => {}
             ModelEvent::Done { usage, .. } => eprintln!("\n{}", usage_line(&usage)),
         }
     }

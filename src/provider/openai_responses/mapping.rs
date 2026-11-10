@@ -9,6 +9,7 @@ use crate::{
 
 const MODEL: &str = "gpt-5-mini";
 const REASONING_EFFORT: &str = "low";
+const REASONING_SUMMARY: &str = "auto";
 
 pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
     wire::Request {
@@ -22,6 +23,7 @@ pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
         include: ["reasoning.encrypted_content"],
         reasoning: wire::ReasoningConfig {
             effort: REASONING_EFFORT,
+            summary: REASONING_SUMMARY,
         },
         // Sent with every request, also with `previous_response_id`: it is not verified that the
         // API keeps the tools of the earlier response.
@@ -79,9 +81,16 @@ fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
             role: "assistant",
             content: vec![wire::InputContent::OutputText { text }],
         },
-        ResponseItem::Reasoning { id, encrypted } => wire::InputItem::Reasoning {
+        ResponseItem::Reasoning {
+            id,
+            encrypted,
+            summary,
+        } => wire::InputItem::Reasoning {
             id: id.as_deref(),
-            summary: [],
+            summary: summary
+                .iter()
+                .map(|text| wire::SummaryPart::SummaryText { text })
+                .collect(),
             encrypted_content: encrypted,
         },
         ResponseItem::ToolCall {
@@ -111,6 +120,10 @@ pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderErro
 
     match event {
         wire::StreamEvent::OutputTextDelta { delta } => Ok(Some(ModelEvent::TextChunk(delta))),
+        wire::StreamEvent::ReasoningSummaryPartAdded => Ok(Some(ModelEvent::ReasoningStarted)),
+        wire::StreamEvent::ReasoningSummaryPartDone { part } => {
+            Ok(Some(ModelEvent::ReasoningFinished(part.text)))
+        }
         wire::StreamEvent::OutputItemDone { item } => {
             Ok(completed_item(item).map(ModelEvent::ItemCompleted))
         }
@@ -135,9 +148,11 @@ fn completed_item(item: wire::OutputItem) -> Option<ResponseItem> {
         wire::OutputItem::Reasoning {
             id,
             encrypted_content,
+            summary,
         } => Some(ResponseItem::Reasoning {
             id,
             encrypted: encrypted_content,
+            summary: summary.into_iter().map(|part| part.text).collect(),
         }),
         wire::OutputItem::FunctionCall {
             id,

@@ -24,7 +24,7 @@ Request:
 ```
 
 Notes:
-- It was recorded **with** `summary: "auto"`, so it contains `reasoning_summary_*` events and a non-empty `summary` in the reasoning item. Our provider doesn't request summaries and must **ignore** these events. That makes the stream a good test for "unknown/uninteresting events are ignored".
+- It was recorded **with** `summary: "auto"`, so it contains `reasoning_summary_*` events and a non-empty `summary` in the reasoning item. Our provider asks for summaries (`reasoning.summary = "auto"`) and maps `reasoning_summary_part.added` / `.done` to model events; the `reasoning_summary_text.*` events are **ignored**.
 - 121 events, each `event:` + `data:` + a blank line. LF (`\n`) line endings only, no `[DONE]` sentinel. The stream ends after `response.completed`. As a fixture file, the bytes are exactly the content of the block below, ending with `\n\n` after the last `data:` line.
 - The response has two output items: `rs_a01` (reasoning) and `msg_a01` (assistant message). The 27 `response.output_text.delta` deltas concatenate to exactly the `text` of `msg_a01` in `response.output_item.done`: `17 × 23 = 391.\n\n(17×20 = 340; 17×3 = 51; 340 + 51 = 391)`.
 - `encrypted_content` differs between `output_item.added`, `output_item.done` and `response.completed` (placeholders `_a01`, `_a02`, `_a03`). The one to keep is the one in `output_item.done`.

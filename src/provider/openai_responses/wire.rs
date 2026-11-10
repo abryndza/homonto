@@ -30,6 +30,13 @@ pub(super) enum Tool {
 #[derive(Serialize)]
 pub(super) struct ReasoningConfig {
     pub effort: &'static str,
+    pub summary: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum SummaryPart<'a> {
+    SummaryText { text: &'a str },
 }
 
 #[derive(Serialize)]
@@ -45,7 +52,7 @@ pub(super) enum InputItem<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<&'a str>,
         /// The API rejects a reasoning item without `summary`, even an empty one.
-        summary: [(); 0],
+        summary: Vec<SummaryPart<'a>>,
         encrypted_content: &'a str,
     },
     FunctionCall {
@@ -74,6 +81,12 @@ pub(super) enum StreamEvent {
     #[serde(rename = "response.output_text.delta")]
     OutputTextDelta { delta: String },
 
+    #[serde(rename = "response.reasoning_summary_part.added")]
+    ReasoningSummaryPartAdded,
+
+    #[serde(rename = "response.reasoning_summary_part.done")]
+    ReasoningSummaryPartDone { part: SummaryText },
+
     #[serde(rename = "response.output_item.done")]
     OutputItemDone { item: OutputItem },
 
@@ -93,6 +106,12 @@ pub(super) enum StreamEvent {
     Ignored,
 }
 
+/// A part of a reasoning summary; the API has only `summary_text` parts.
+#[derive(Deserialize)]
+pub(super) struct SummaryText {
+    pub text: String,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 pub(super) enum OutputItem {
@@ -106,6 +125,8 @@ pub(super) enum OutputItem {
     Reasoning {
         id: Option<String>,
         encrypted_content: String,
+        #[serde(default)]
+        summary: Vec<SummaryText>,
     },
     /// The streamed argument deltas are ignored: this event has the whole call.
     #[serde(rename = "function_call")]

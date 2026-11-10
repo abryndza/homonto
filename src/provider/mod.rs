@@ -27,6 +27,10 @@ pub enum ModelEvent {
     /// A piece of text for live display. The full text also arrives in `ItemCompleted`.
     TextChunk(String),
     ItemCompleted(ResponseItem),
+    /// A part of the reasoning summary starts. A reasoning item can have several parts.
+    ReasoningStarted,
+    /// The part that started last is complete. Carries its full text.
+    ReasoningFinished(String),
     Done {
         /// The API's id of the completed response.
         response_id: String,

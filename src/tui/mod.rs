@@ -1,6 +1,7 @@
 //! The chat screen: a view state changed by agent events and keys, and the code that draws it.
 
 mod run;
+mod title;
 mod view;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -8,6 +9,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::Event;
+use title::reasoning_title;
 
 const PAGE_LINES: u16 = 10;
 const WHEEL_LINES: u16 = 3;
@@ -24,6 +26,8 @@ struct Anchor {
     row: isize,
 }
 
+const SPINNER_FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
     User(String),
@@ -38,6 +42,8 @@ pub enum ViewMessage {
         /// Whether a `Done` call shows its output. New calls start collapsed.
         expanded: bool,
     },
+    /// One part of the model's reasoning summary.
+    Reasoning(ReasoningState),
     Error(String),
     Interrupted,
 }
@@ -49,6 +55,7 @@ impl ViewMessage {
             ViewMessage::ToolCall { expanded, .. } => Some(expanded),
             ViewMessage::User(_)
             | ViewMessage::Assistant { .. }
+            | ViewMessage::Reasoning(_)
             | ViewMessage::Error(_)
             | ViewMessage::Interrupted => None,
         }
@@ -63,6 +70,13 @@ pub enum ToolState {
     /// Holds the error text.
     Failed(String),
     Aborted,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReasoningState {
+    InProgress,
+    /// Holds the title of the part.
+    Finished(String),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -92,6 +106,8 @@ pub struct App {
     /// The chat as last drawn, to turn a click into a tool call.
     layout: ChatLayout,
     anchor: Option<Anchor>,
+    /// Index into `SPINNER_FRAMES`, moved by `tick`.
+    spinner_frame: usize,
 }
 
 /// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
@@ -130,6 +146,20 @@ impl App {
         self.anchor
     }
 
+    /// Moves the spinner of an in-progress reasoning entry to its next frame.
+    pub fn tick(&mut self) {
+        self.spinner_frame = (self.spinner_frame + 1) % SPINNER_FRAMES.len();
+    }
+
+    fn spinner_frame(&self) -> char {
+        SPINNER_FRAMES[self.spinner_frame]
+    }
+
+    /// Whether the spinner is on screen, so the loop redraws on ticks.
+    fn has_reasoning_in_progress(&self) -> bool {
+        self.messages.iter().any(is_reasoning_in_progress)
+    }
+
     pub fn should_quit(&self) -> bool {
         self.should_quit
     }
@@ -137,6 +167,8 @@ impl App {
     pub fn apply_event(&mut self, event: Event) {
         match event {
             Event::TextChunk(chunk) => self.append_to_answer(&chunk),
+            Event::ReasoningStarted => self.start_reasoning(),
+            Event::ReasoningFinished(text) => self.finish_reasoning(&text),
             Event::ToolStarted {
                 call_id,
                 description,
@@ -275,6 +307,23 @@ impl App {
         }
     }
 
+    fn start_reasoning(&mut self) {
+        self.close_answer();
+        self.messages
+            .push(ViewMessage::Reasoning(ReasoningState::InProgress));
+    }
+
+    fn finish_reasoning(&mut self, text: &str) {
+        let in_progress = self
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|message| is_reasoning_in_progress(message));
+        if let Some(message) = in_progress {
+            *message = ViewMessage::Reasoning(ReasoningState::Finished(reasoning_title(text)));
+        }
+    }
+
     fn start_tool_call(&mut self, call_id: String, description: String) {
         self.close_answer();
         self.messages.push(ViewMessage::ToolCall {
@@ -314,6 +363,11 @@ impl App {
         }
     }
 
+    fn remove_unfinished_reasoning(&mut self) {
+        self.messages
+            .retain(|message| !is_reasoning_in_progress(message));
+    }
+
     fn finish_answer(&mut self) {
         self.close_answer();
         self.go_idle();
@@ -329,6 +383,7 @@ impl App {
 
     fn end_turn(&mut self, notice: ViewMessage) {
         self.abort_running_tool_calls();
+        self.remove_unfinished_reasoning();
         if let Some(ViewMessage::Assistant {
             streaming: true, ..
         }) = self.messages.last()
@@ -343,4 +398,8 @@ impl App {
         self.status = Status::Idle;
         self.cancel = None;
     }
+}
+
+fn is_reasoning_in_progress(message: &ViewMessage) -> bool {
+    matches!(message, ViewMessage::Reasoning(ReasoningState::InProgress))
 }

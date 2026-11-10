@@ -2,7 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use harness::{
     agent::{Event, TurnError},
     provider::{ProviderError, Usage},
-    tui::{App, NewTurn, Status, ToolState, ViewMessage, draw},
+    tui::{App, NewTurn, ReasoningState, Status, ToolState, ViewMessage, draw},
 };
 use ratatui::{Terminal, backend::TestBackend};
 
@@ -1093,5 +1093,184 @@ fn ctrl_o_while_scrolled_back_keeps_the_lines_back_from_the_bottom() -> TestResu
     assert_eq!(app.scroll_back(), 9);
     assert_eq!(row_of(&terminal, "read a.txt"), None);
     assert_eq!(row_of(&terminal, "line 0"), Some(4));
+    Ok(())
+}
+
+fn thinking() -> ViewMessage {
+    ViewMessage::Reasoning(ReasoningState::InProgress)
+}
+
+fn thought(title: &str) -> ViewMessage {
+    ViewMessage::Reasoning(ReasoningState::Finished(title.to_owned()))
+}
+
+fn reasoning_finished(text: &str) -> Event {
+    Event::ReasoningFinished(text.to_owned())
+}
+
+/// Finishes one reasoning part with `text` and checks the entry has the title `expected`.
+fn assert_title(text: &str, expected: &str) {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::ReasoningStarted);
+
+    app.apply_event(reasoning_finished(text));
+
+    assert_eq!(app.messages(), [user("Hi"), thought(expected)]);
+}
+
+#[test]
+fn reasoning_started_adds_a_thinking_entry() -> TestResult {
+    let mut app = app_waiting_for_answer();
+
+    app.apply_event(Event::ReasoningStarted);
+
+    assert_eq!(app.messages(), [user("Hi"), thinking()]);
+    Ok(())
+}
+
+#[test]
+fn tick_moves_the_thinking_spinner_to_the_next_frame() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::ReasoningStarted);
+    assert!(rendered(&app)?.contains("⠋ thinking"));
+
+    app.tick();
+
+    assert!(rendered(&app)?.contains("⠙ thinking"));
+    Ok(())
+}
+
+#[test]
+fn reasoning_finished_turns_the_thinking_entry_into_a_titled_one() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::ReasoningStarted);
+
+    app.apply_event(reasoning_finished("**Checking the result**\n\nDetails."));
+
+    assert_eq!(app.messages(), [user("Hi"), thought("Checking the result")]);
+    Ok(())
+}
+
+#[test]
+fn a_second_reasoning_part_adds_an_entry_below_the_first() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(reasoning_finished("**First**"));
+
+    app.apply_event(Event::ReasoningStarted);
+
+    assert_eq!(app.messages(), [user("Hi"), thought("First"), thinking()]);
+    Ok(())
+}
+
+#[test]
+fn reasoning_comes_in_order_with_text_and_tool_calls() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(reasoning_finished("**Plan**"));
+    app.apply_event(started("c1", "read a.txt"));
+    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(reasoning_finished("**Check**"));
+    app.apply_event(chunk("Done"));
+
+    assert_eq!(
+        app.messages(),
+        [
+            user("Hi"),
+            thought("Plan"),
+            tool_call("c1", "read a.txt", ToolState::Running),
+            thought("Check"),
+            assistant("Done", true),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn reasoning_after_streamed_text_starts_a_new_entry_and_ends_the_answer() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Hel"));
+
+    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(chunk("lo"));
+
+    assert_eq!(
+        app.messages(),
+        [
+            user("Hi"),
+            assistant("Hel", false),
+            thinking(),
+            assistant("lo", true),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn title_is_the_inner_text_of_a_leading_bold_heading() -> TestResult {
+    assert_title(
+        "  **Calculating multiplication**\n\nThe user asked **this**.",
+        "Calculating multiplication",
+    );
+    Ok(())
+}
+
+#[test]
+fn title_without_a_bold_heading_is_the_first_non_empty_line_without_hashes() -> TestResult {
+    assert_title(
+        "\n\n## Weighing the options\nMore text",
+        "Weighing the options",
+    );
+    Ok(())
+}
+
+#[test]
+fn title_of_empty_text_is_thought() -> TestResult {
+    assert_title(" \n ", "Thought");
+    Ok(())
+}
+
+#[test]
+fn title_of_a_comment_placeholder_is_thought_with_or_without_a_heading() -> TestResult {
+    assert_title("<!-- -->", "Thought");
+    assert_title("**Heading**\n\n<!-- -->", "Thought");
+    Ok(())
+}
+
+#[test]
+fn turn_cancelled_removes_a_thinking_entry_and_keeps_titled_ones() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(reasoning_finished("**First**"));
+    app.apply_event(Event::ReasoningStarted);
+
+    app.apply_event(Event::TurnCancelled);
+
+    assert_eq!(
+        app.messages(),
+        [user("Hi"), thought("First"), ViewMessage::Interrupted]
+    );
+    Ok(())
+}
+
+#[test]
+fn turn_failed_removes_a_thinking_entry_and_keeps_titled_ones() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(reasoning_finished("**First**"));
+    app.apply_event(Event::ReasoningStarted);
+
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::StreamClosed,
+    )));
+
+    assert_eq!(
+        app.messages(),
+        [
+            user("Hi"),
+            thought("First"),
+            error("the stream ended before the response was complete"),
+        ]
+    );
     Ok(())
 }
