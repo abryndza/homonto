@@ -10,6 +10,10 @@ use serde_json::json;
 
 use super::{ToolCall, ToolError, ToolOutput, ToolSpec, parse_arguments};
 
+/// The most results returned, and the most entries visited by the walk.
+const RESULT_LIMIT: usize = 100;
+const WALK_LIMIT: usize = 1000;
+
 pub(super) fn spec() -> ToolSpec {
     ToolSpec {
         name: "glob",
@@ -101,17 +105,34 @@ fn search(matcher: &GlobMatcher, path: Option<&str>) -> Result<ToolOutput, ToolE
     };
     check_directory(&root, path.unwrap_or("."))?;
 
-    let mut found = walk(matcher, &root, &working_dir);
+    let Walked { mut found, stopped } = walk(matcher, &root, &working_dir);
     found.sort_by(|a, b| {
         b.modified
             .cmp(&a.modified)
             .then_with(|| a.shown.cmp(&b.shown))
     });
 
+    let mut lines: Vec<String> = Vec::new();
     if found.is_empty() {
-        return Ok(ToolOutput::new("No files found"));
+        lines.push("No files found".to_string());
     }
-    let lines: Vec<String> = found.into_iter().map(|entry| entry.shown).collect();
+    let cut = found.len() > RESULT_LIMIT;
+    lines.extend(
+        found
+            .into_iter()
+            .take(RESULT_LIMIT)
+            .map(|entry| entry.shown),
+    );
+    if cut {
+        lines.push(format!(
+            "[Cut at the limit of {RESULT_LIMIT} files. Use a narrower pattern or path.]"
+        ));
+    }
+    if stopped {
+        lines.push(format!(
+            "[Stopped after {WALK_LIMIT} entries; the result is incomplete. Use a narrower path.]"
+        ));
+    }
     Ok(ToolOutput::new(lines.join("\n")))
 }
 
@@ -128,19 +149,37 @@ fn check_directory(root: &Path, given: &str) -> Result<(), ToolError> {
     }
 }
 
-fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Vec<Found> {
+/// What the walk collected, and whether it hit the walk limit before the end of the tree.
+struct Walked {
+    found: Vec<Found>,
+    stopped: bool,
+}
+
+fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Walked {
     let walker = WalkBuilder::new(root)
         .standard_filters(false)
         .follow_links(false)
+        .sort_by_file_name(|a, b| a.cmp(b))
         .filter_entry(|entry| entry.file_name() != ".git")
         .build();
 
     let mut found = Vec::new();
+    let mut visited = 0;
     for entry in walker.flatten() {
         let Ok(relative) = entry.path().strip_prefix(root) else {
             continue;
         };
-        if relative.as_os_str().is_empty() || !matcher.is_match(relative) {
+        if relative.as_os_str().is_empty() {
+            continue;
+        }
+        visited += 1;
+        if visited > WALK_LIMIT {
+            return Walked {
+                found,
+                stopped: true,
+            };
+        }
+        if !matcher.is_match(relative) {
             continue;
         }
         let Ok(metadata) = entry.metadata() else {
@@ -154,7 +193,10 @@ fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Vec<Found> {
             shown: display(entry.path(), working_dir, metadata.is_dir()),
         });
     }
-    found
+    Walked {
+        found,
+        stopped: false,
+    }
 }
 
 /// Relative to the working directory, absolute when outside it. A directory ends with `/`.
