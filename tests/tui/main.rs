@@ -1077,16 +1077,21 @@ fn toggling_a_call_at_the_bottom_keeps_the_view_at_the_bottom() -> TestResult {
 fn ctrl_o_while_scrolled_back_keeps_the_lines_back_from_the_bottom() -> TestResult {
     let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
     let mut app = app_with_a_call_above_a_long_answer();
+    // 9 lines back: the header is on row 1 and "line 0" on row 4.
     for _ in 0..9 {
         app.handle_key(key(KeyCode::Up));
     }
     draw_chat(&mut app, &mut terminal)?;
+    assert_eq!(row_of(&terminal, "read a.txt"), Some(1));
+    assert_eq!(row_of(&terminal, "line 0"), Some(4));
 
     app.handle_key(ctrl_o());
     draw_chat(&mut app, &mut terminal)?;
 
+    // The five output lines push the header above the chat; the bottom lines stay put.
     assert!(is_expanded(&app, "c1"));
     assert_eq!(app.scroll_back(), 9);
     assert_eq!(row_of(&terminal, "read a.txt"), None);
+    assert_eq!(row_of(&terminal, "line 0"), Some(4));
     Ok(())
 }
