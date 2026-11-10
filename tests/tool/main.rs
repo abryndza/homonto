@@ -496,17 +496,21 @@ async fn glob_with_a_null_path_searches_the_working_directory() {
 
 #[tokio::test]
 async fn glob_shows_paths_outside_the_working_directory_as_absolute() {
-    let root = std::env::temp_dir().join("harness_glob_absolute");
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).expect("temp dir");
-    fs::write(root.join("a.txt"), "").expect("file");
+    let tree = Tree::outside("glob_absolute");
+    tree.file("a.txt");
 
-    let output = glob_call("*.txt", json!(root)).await;
+    assert_eq!(tree.glob("*.txt").await, tree.lines(&["a.txt"]));
+}
 
-    assert_eq!(
-        output,
-        Ok(ToolOutput::new(root.join("a.txt").display().to_string()))
-    );
+#[tokio::test]
+async fn glob_normalizes_dot_dot_in_a_relative_path() {
+    let tree = Tree::new("glob_dot_dot");
+    tree.file("one/a.txt");
+    tree.file("two/b.txt");
+
+    let output = glob_call("*.txt", json!(tree.shown("one/../two"))).await;
+
+    assert_eq!(output, tree.lines(&["two/b.txt"]));
 }
 
 #[tokio::test]
@@ -687,6 +691,15 @@ impl Tree {
         Self { root }
     }
 
+    /// A directory outside the working directory (and outside any git repository), so its
+    /// paths are shown as absolute.
+    fn outside(test: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("harness_{test}"));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("writable temp dir");
+        Self { root }
+    }
+
     /// Creates an empty file and the directories above it.
     fn file(&self, relative: &str) {
         let path = self.root.join(relative);
@@ -708,11 +721,12 @@ impl Tree {
     }
 
     /// How a path inside the tree is shown: relative to the working directory.
+    /// A tree outside the working directory shows absolute paths.
     fn shown(&self, relative: &str) -> String {
         let base = self
             .root
             .strip_prefix(env!("CARGO_MANIFEST_DIR"))
-            .expect("scratch dir is inside the package");
+            .unwrap_or(&self.root);
         base.join(relative).display().to_string()
     }
 
@@ -809,4 +823,16 @@ async fn glob_shows_both_notices_when_both_limits_apply() {
         tree.lines(&newest).unwrap().text()
     );
     assert_eq!(tree.glob("*.txt").await, Ok(ToolOutput::new(expected)));
+}
+
+#[tokio::test]
+async fn glob_does_not_visit_or_count_ignored_entries() {
+    let tree = Tree::new("glob_ignored_not_counted");
+    tree.write(".gitignore", "*.log\n");
+    tree.file("a.md");
+    for number in 0..1100 {
+        tree.file(&format!("{number:04}.log"));
+    }
+
+    assert_eq!(tree.glob("*.md").await, tree.lines(&["a.md"]));
 }

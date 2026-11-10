@@ -448,9 +448,10 @@ async fn request_sends_the_tool_specifications_in_strict_mode() -> TestResult {
     provider(server.base_url()).stream(&question()).await?;
 
     let body = server.single_request().body;
-    let [read, _glob] = body["tools"].as_array().ok_or("tools array")?.as_slice() else {
+    let [read, glob] = body["tools"].as_array().ok_or("tools array")?.as_slice() else {
         panic!("expected read and glob, got {}", body["tools"]);
     };
+    assert_eq!(glob["name"], json!("glob"));
     assert_eq!(read["type"], json!("function"));
     assert_eq!(read["name"], json!("read"));
     assert_eq!(read["strict"], json!(true));

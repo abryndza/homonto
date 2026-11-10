@@ -1,10 +1,15 @@
 //! The `glob` tool: files and directories whose path matches a glob pattern, newest first.
 
-use std::{io, path::Path, time::SystemTime};
+use std::{
+    fs::Metadata,
+    io,
+    path::{Component, Path, PathBuf},
+    time::SystemTime,
+};
 
 use async_trait::async_trait;
 use globset::{GlobBuilder, GlobMatcher};
-use ignore::WalkBuilder;
+use ignore::{DirEntry, WalkBuilder};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -100,7 +105,7 @@ fn search(matcher: &GlobMatcher, path: Option<&str>) -> Result<ToolOutput, ToolE
     let working_dir = std::env::current_dir()
         .map_err(|error| ToolError::Failed(format!("no working directory: {error}")))?;
     let root = match path {
-        Some(path) => working_dir.join(path),
+        Some(path) => normalize(&working_dir.join(path)),
         None => working_dir.clone(),
     };
     check_directory(&root, path.unwrap_or("."))?;
@@ -112,6 +117,30 @@ fn search(matcher: &GlobMatcher, path: Option<&str>) -> Result<ToolOutput, ToolE
             .then_with(|| a.shown.cmp(&b.shown))
     });
 
+    Ok(ToolOutput::new(report(found, stopped)))
+}
+
+/// Resolves `.` and `..` by the text of the path, without touching the file system, so that
+/// the shown paths are the same whatever way the directory was given. A symlink before a `..`
+/// is not followed, which is why this is not `canonicalize`.
+fn normalize(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
+                normalized.push(component)
+            }
+        }
+    }
+    normalized
+}
+
+/// The text returned to the model: the found paths, then a notice for each limit that applied.
+fn report(found: Vec<Found>, stopped: bool) -> String {
     let mut lines: Vec<String> = Vec::new();
     if found.is_empty() {
         lines.push("No files found".to_string());
@@ -133,7 +162,7 @@ fn search(matcher: &GlobMatcher, path: Option<&str>) -> Result<ToolOutput, ToolE
             "[Stopped after {WALK_LIMIT} entries; the result is incomplete. Use a narrower path.]"
         ));
     }
-    Ok(ToolOutput::new(lines.join("\n")))
+    lines.join("\n")
 }
 
 fn check_directory(root: &Path, given: &str) -> Result<(), ToolError> {
@@ -170,7 +199,9 @@ fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Walked {
 
     let mut found = Vec::new();
     let mut visited = 0;
-    for entry in walker.flatten() {
+    // A search skips an entry it cannot read (permissions, a file deleted during the walk)
+    // instead of failing: one bad entry must not hide the other results.
+    for entry in walker.filter_map(Result::ok) {
         let Ok(relative) = entry.path().strip_prefix(root) else {
             continue;
         };
@@ -187,10 +218,7 @@ fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Walked {
         if !matcher.is_match(relative) {
             continue;
         }
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        let Ok(modified) = metadata.modified() else {
+        let Some((metadata, modified)) = readable_metadata(&entry) else {
             continue;
         };
         found.push(Found {
@@ -202,6 +230,14 @@ fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Walked {
         found,
         stopped: false,
     }
+}
+
+/// The entry's metadata and modification time, or `None` when the entry cannot be read; the
+/// caller skips it (see `walk`).
+fn readable_metadata(entry: &DirEntry) -> Option<(Metadata, SystemTime)> {
+    let metadata = entry.metadata().ok()?;
+    let modified = metadata.modified().ok()?;
+    Some((metadata, modified))
 }
 
 /// Relative to the working directory, absolute when outside it. A directory ends with `/`.
