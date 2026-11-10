@@ -1,6 +1,6 @@
 //! The TUI event loop: keys, agent events and the end of a turn in, a redraw after each.
 
-use std::{future::Future, io, panic, pin::Pin, sync::Arc, thread};
+use std::{future::Future, io, panic, pin::Pin, sync::Arc, thread, time::Duration};
 
 use crossterm::{
     event::{
@@ -10,7 +10,10 @@ use crossterm::{
     execute,
 };
 use ratatui::DefaultTerminal;
-use tokio::sync::mpsc;
+use tokio::{
+    sync::mpsc,
+    time::{Interval, MissedTickBehavior, interval},
+};
 
 use super::{
     App, NewTurn,
@@ -51,6 +54,9 @@ fn install_mouse_capture_panic_hook() {
     }));
 }
 
+/// How often the spinner of an in-progress reasoning entry moves.
+const SPINNER_INTERVAL: Duration = Duration::from_millis(100);
+
 /// The agent between turns, or its running turn, which holds it and gives it back at the end.
 /// Dropping a running turn drops its stream and its tool calls.
 enum AgentState {
@@ -64,6 +70,7 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
     let mut agent = Some(AgentState::Idle(Agent::new(config, event_sender)));
     let mut terminal_events = read_terminal_events();
     let mut app = App::default();
+    let mut spinner = spinner_interval();
 
     while !app.should_quit() {
         let mut layout = ChatLayout::default();
@@ -76,11 +83,20 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
             }
             Some(agent_event) = events.recv() => app.apply_event(agent_event),
             Some(idle) = turn_end(&mut agent) => agent = Some(AgentState::Idle(idle)),
+            _ = spinner.tick(), if app.is_thinking() => app.tick(),
             else => break,
         }
     }
 
     Ok(())
+}
+
+/// The loop skips the ticks while no reasoning entry is in progress. `Delay` keeps them 100 ms
+/// apart afterwards, instead of a burst that catches up on the skipped ones.
+fn spinner_interval() -> Interval {
+    let mut spinner = interval(SPINNER_INTERVAL);
+    spinner.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    spinner
 }
 
 fn handle_terminal_event(
