@@ -16,6 +16,8 @@ use support::{
     message_done, provider, question,
 };
 
+const STREAMED_ANSWER_SUMMARY: &str = "**Calculating multiplication in Polish**\n\nThe user asked, \"Ile to 17*23?\" which means \"How much is 17*23?\" This is a straightforward multiplication problem. The answer is 391, and I could break it down briefly: calculating 17 * 20 gives 340, and then 17 * 3 equals 51. Adding these two together results in 391. I’ll ensure to keep the answer concise and provide it in Polish. Let’s finalize this!";
+
 #[tokio::test]
 async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_message_then_done()
 -> TestResult {
@@ -37,6 +39,7 @@ async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_messag
         &ModelEvent::ItemCompleted(ResponseItem::Reasoning {
             id: Some("rs_a01".to_owned()),
             encrypted: "ENCRYPTED_REASONING_PLACEHOLDER_a02".to_owned(),
+            summary: vec![STREAMED_ANSWER_SUMMARY.to_owned()],
         })
     );
     assert_eq!(chunks.len(), 24);
@@ -124,8 +127,8 @@ async fn request_sends_system_prompt_as_first_developer_message() -> TestResult 
 }
 
 #[tokio::test]
-async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasoning_summary()
--> TestResult {
+async fn request_sends_history_in_order_with_ids_when_present_and_reasoning_summaries() -> TestResult
+{
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
     let conversation = Conversation::new(
         "You are a helpful assistant.".to_owned(),
@@ -136,6 +139,10 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
             ResponseItem::Reasoning {
                 id: Some("rs_a01".to_owned()),
                 encrypted: "ENCRYPTED_a".to_owned(),
+                summary: vec![
+                    "**Multiplying**\n\n17 * 23".to_owned(),
+                    "**Checking**".to_owned(),
+                ],
             },
             ResponseItem::Assistant {
                 id: Some("msg_a01".to_owned()),
@@ -144,6 +151,7 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
             ResponseItem::Reasoning {
                 id: None,
                 encrypted: "ENCRYPTED_b".to_owned(),
+                summary: Vec::new(),
             },
             ResponseItem::Assistant {
                 id: None,
@@ -173,7 +181,10 @@ async fn request_sends_history_in_order_with_ids_when_present_and_empty_reasonin
             {
                 "type": "reasoning",
                 "id": "rs_a01",
-                "summary": [],
+                "summary": [
+                    { "type": "summary_text", "text": "**Multiplying**\n\n17 * 23" },
+                    { "type": "summary_text", "text": "**Checking**" },
+                ],
                 "encrypted_content": "ENCRYPTED_a",
             },
             {
@@ -374,6 +385,7 @@ async fn streamed_function_call_yields_one_tool_call_item_with_the_full_argument
             ModelEvent::ItemCompleted(ResponseItem::Reasoning {
                 id: Some("rs_d01".to_owned()),
                 encrypted: "ENCRYPTED_REASONING_PLACEHOLDER_d02".to_owned(),
+                summary: Vec::new(),
             }),
             ModelEvent::ItemCompleted(ResponseItem::ToolCall {
                 id: Some("fc_d01".to_owned()),
