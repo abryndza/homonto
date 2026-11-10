@@ -1,10 +1,11 @@
-//! The tool calls of one response, as a queue in the order of the calls. A call starts as
-//! soon as its item is completed, so the calls run while the response streams. The agent loop
-//! waits only for the first call in the queue and takes it off with its answer, so answers
-//! leave in the order of the calls and every entry leaves with an answer.
+//! The tool calls of one response, in the order of the calls. A call starts as soon as its
+//! item is completed, so the calls run while the response streams. The agent loop takes the
+//! answers off in the order of the calls, and every call that is not taken off gets an
+//! aborted answer.
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{collections::VecDeque, future::Future, pin::Pin, sync::Arc};
 
+use futures_util::{StreamExt, future::ready, stream::FuturesOrdered};
 use tokio::{
     sync::{RwLock, oneshot},
     task::JoinError,
@@ -19,6 +20,9 @@ use crate::{
 
 pub(super) type ToolResult = Result<ToolOutput, ToolError>;
 
+/// What a call gives: its result, or a join error if the tool panicked.
+type CallFuture = Pin<Box<dyn Future<Output = Result<ToolResult, JoinError>> + Send>>;
+
 /// The most readers a tokio `RwLock` allows.
 const MAX_READERS: u32 = u32::MAX >> 3;
 
@@ -30,20 +34,10 @@ pub(super) struct ToolQueue {
     /// Resolves when the last started call has its lock. The next call asks for the lock only
     /// then, so the calls get the lock in the order of the calls.
     last_locked: Option<oneshot::Receiver<()>>,
-    calls: VecDeque<Call>,
-}
-
-struct Call {
-    call_id: String,
-    state: CallState,
-}
-
-enum CallState {
-    /// Dropping the handle aborts the call.
-    Running(AbortOnDropHandle<ToolResult>),
-    /// A call the program can't run (unknown tool, invalid arguments) is answered at once
-    /// with its error.
-    Answered(ToolResult),
+    /// Gives the results in the order the calls were pushed. Dropping it aborts the calls.
+    in_flight: FuturesOrdered<CallFuture>,
+    /// The call ids of the calls not taken off yet, in the same order.
+    call_ids: VecDeque<String>,
 }
 
 impl ToolQueue {
@@ -55,23 +49,24 @@ impl ToolQueue {
             build_tool: config.build_tool().clone(),
             lock: Arc::new(RwLock::with_max_readers((), max_readers)),
             last_locked: None,
-            calls: VecDeque::new(),
+            in_flight: FuturesOrdered::new(),
+            call_ids: VecDeque::new(),
         }
     }
 
     /// Puts the call at the end of the queue and starts it. Returns what it does, for the user.
-    pub(super) fn start(&mut self, call_id: String, name: &str, arguments: &str) -> String {
-        let (state, description) = match (self.build_tool)(name, arguments) {
-            Ok(tool_call) => {
-                let description = tool_call.describe();
-                (CallState::Running(self.spawn(tool_call)), description)
-            }
+    /// A call the program can't run (unknown tool, invalid arguments) is answered at once
+    /// with its error, without a task.
+    pub(super) fn push(&mut self, call_id: String, name: &str, arguments: &str) -> String {
+        let (description, future): (String, CallFuture) = match (self.build_tool)(name, arguments) {
+            Ok(tool_call) => (tool_call.describe(), Box::pin(self.spawn(tool_call))),
             Err(error) => (
-                CallState::Answered(Err(error)),
                 describe_unbuilt(name, arguments),
+                Box::pin(ready(Ok(Err(error)))),
             ),
         };
-        self.calls.push_back(Call { call_id, state });
+        self.call_ids.push_back(call_id);
+        self.in_flight.push_back(future);
 
         description
     }
@@ -91,37 +86,26 @@ impl ToolQueue {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.calls.is_empty()
+        self.in_flight.is_empty()
     }
 
     /// Waits for the first call in the queue and takes it off with its call id and result.
     /// Returns `None` if the queue is empty. A panic in the tool is a bug in the program, not
-    /// an answer for the model: the call stays in the queue, without an answer.
+    /// an answer for the model: its call id stays, so the call gets an aborted answer. After a
+    /// panic the queue is good only for `into_aborted_answers`.
     ///
-    /// Cancel-safe: the call leaves the queue only after the wait has ended.
+    /// Cancel-safe, because `FuturesOrdered::next` is.
     pub(super) async fn next_answer(&mut self) -> Option<Result<(String, ToolResult), JoinError>> {
-        let first = self.calls.front_mut()?;
-        if let CallState::Running(handle) = &mut first.state {
-            match handle.await {
-                Ok(result) => first.state = CallState::Answered(result),
-                Err(error) => return Some(Err(error)),
-            }
+        match self.in_flight.next().await? {
+            Ok(result) => Some(Ok((self.call_ids.pop_front()?, result))),
+            Err(panic) => Some(Err(panic)),
         }
-
-        let call = self.calls.pop_front()?;
-        let CallState::Answered(result) = call.state else {
-            unreachable!("the first call was answered above");
-        };
-        Some(Ok((call.call_id, result)))
     }
 
     /// Empties the queue: every call left gets an aborted answer, in the order of the calls.
     /// Drops the calls that still run.
     pub(super) fn into_aborted_answers(self) -> Vec<ResponseItem> {
-        self.calls
-            .into_iter()
-            .map(|call| aborted_answer(call.call_id))
-            .collect()
+        self.call_ids.into_iter().map(aborted_answer).collect()
     }
 }
 

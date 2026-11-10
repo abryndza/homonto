@@ -86,17 +86,6 @@ async fn the_stored_response_moves_only_when_the_response_completes() -> TestRes
 }
 
 #[tokio::test]
-async fn closing_the_agent_ends_its_task() -> TestResult {
-    let provider = FakeProvider::answering(vec![]);
-    let agent = start_agent(&provider);
-
-    let task = agent.close();
-
-    tokio::time::timeout(Duration::from_secs(1), task).await??;
-    Ok(())
-}
-
-#[tokio::test]
 async fn error_before_streaming_fails_the_turn_and_the_next_message_is_accepted() -> TestResult {
     let provider = FakeProvider::replying(vec![
         Err(ProviderError::RateLimited("slow down".to_owned())),
@@ -433,31 +422,6 @@ async fn after_cancel_the_agent_accepts_a_message_and_does_not_send_the_partial_
 }
 
 #[tokio::test]
-async fn user_message_during_a_turn_cancels_it_and_starts_a_turn_with_the_message() -> TestResult {
-    let provider =
-        FakeProvider::stalling_first(vec![partial_answer(), answer(&["Fine"], "resp_2")]);
-    let mut agent = start_agent(&provider);
-
-    send(&mut agent, "Hi");
-    next_event(&mut agent).await;
-    send(&mut agent, "Steer");
-
-    assert_eq!(
-        events_of_turn(&mut agent).await.last(),
-        Some(&Event::TurnCancelled)
-    );
-    assert_eq!(
-        events_of_turn(&mut agent).await.last(),
-        Some(&Event::TurnDone { usage: usage() })
-    );
-    assert_eq!(
-        provider.requests()[1].items,
-        vec![user("Hi"), user("Steer")]
-    );
-    Ok(())
-}
-
-#[tokio::test]
 async fn run_turn_answers_the_message_and_keeps_it_for_the_next_turn() -> TestResult {
     let provider = FakeProvider::answering(vec![
         answer(&["Hello"], "resp_1"),
@@ -495,16 +459,15 @@ async fn run_turn_with_a_cancelled_token_returns_cancelled() -> TestResult {
 }
 
 #[tokio::test]
-async fn closing_the_agent_during_streaming_drops_the_stream_and_ends_the_task() -> TestResult {
+async fn dropping_a_running_turn_drops_the_stream() -> TestResult {
     let provider = FakeProvider::stalling_first(vec![partial_answer()]);
     let mut agent = start_agent(&provider);
 
     send(&mut agent, "Hi");
     next_event(&mut agent).await;
-    let task = agent.close();
+    agent.drop_turn();
 
-    tokio::time::timeout(Duration::from_secs(1), task).await??;
-    provider.stalled_stream_dropped().await;
+    tokio::time::timeout(Duration::from_secs(1), provider.stalled_stream_dropped()).await?;
     Ok(())
 }
 
@@ -542,18 +505,6 @@ async fn cancel_while_connecting_ends_the_turn_with_turn_cancelled() -> TestResu
     cancel(&mut agent);
 
     assert_eq!(next_event(&mut agent).await, Some(Event::TurnCancelled));
-    Ok(())
-}
-
-#[tokio::test]
-async fn closing_the_agent_while_connecting_ends_the_task() -> TestResult {
-    let provider = FakeProvider::never_connecting();
-    let mut agent = start_agent(&provider);
-
-    send(&mut agent, "Hi");
-    let task = agent.close();
-
-    tokio::time::timeout(Duration::from_secs(1), task).await??;
     Ok(())
 }
 

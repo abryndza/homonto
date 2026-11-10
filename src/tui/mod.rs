@@ -5,7 +5,9 @@ mod view;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::agent::{Command, Event};
+use tokio_util::sync::CancellationToken;
+
+use crate::agent::Event;
 
 const PAGE_LINES: u16 = 10;
 
@@ -45,6 +47,13 @@ pub enum Status {
     Streaming,
 }
 
+/// A turn the user started: the loop runs it with this token, and Ctrl+C cancels the token.
+#[derive(Debug)]
+pub struct NewTurn {
+    pub user_message: String,
+    pub cancel: CancellationToken,
+}
+
 #[derive(Default)]
 pub struct App {
     messages: Vec<ViewMessage>,
@@ -54,6 +63,8 @@ pub struct App {
     /// Lines the chat is scrolled back from the bottom. 0 follows the newest text.
     scroll_back: u16,
     should_quit: bool,
+    /// The token of the running turn.
+    cancel: Option<CancellationToken>,
 }
 
 /// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
@@ -106,10 +117,11 @@ impl App {
         }
     }
 
-    /// Returns the command to send to the agent, if the key asks for one.
-    pub fn handle_key(&mut self, key: KeyEvent) -> Option<Command> {
+    /// Returns the turn to start, if the key starts one.
+    pub fn handle_key(&mut self, key: KeyEvent) -> Option<NewTurn> {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            return self.cancel_turn();
+            self.cancel_turn();
+            return None;
         }
         if key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.outputs_expanded = !self.outputs_expanded;
@@ -133,12 +145,15 @@ impl App {
         None
     }
 
-    /// The view changes only on `TurnCancelled`: chunks sent before the agent saw `Cancel` are still coming.
-    fn cancel_turn(&self) -> Option<Command> {
-        (self.status == Status::Streaming).then_some(Command::Cancel)
+    /// The view changes only on `TurnCancelled`: chunks sent before the agent saw the cancel
+    /// are still coming.
+    fn cancel_turn(&self) {
+        if let Some(cancel) = &self.cancel {
+            cancel.cancel();
+        }
     }
 
-    fn send_input(&mut self) -> Option<Command> {
+    fn send_input(&mut self) -> Option<NewTurn> {
         if self.status == Status::Streaming || self.input.is_empty() {
             return None;
         }
@@ -147,7 +162,12 @@ impl App {
         self.messages.push(ViewMessage::User(text.clone()));
         self.scroll_back = 0;
         self.status = Status::Streaming;
-        Some(Command::UserMessage(text))
+        let cancel = CancellationToken::new();
+        self.cancel = Some(cancel.clone());
+        Some(NewTurn {
+            user_message: text,
+            cancel,
+        })
     }
 
     fn scroll_up(&mut self, lines: u16) {
@@ -211,7 +231,7 @@ impl App {
 
     fn finish_answer(&mut self) {
         self.close_answer();
-        self.status = Status::Idle;
+        self.go_idle();
     }
 
     fn fail_turn(&mut self, error: &str) {
@@ -231,6 +251,11 @@ impl App {
             self.messages.pop();
         }
         self.messages.push(notice);
+        self.go_idle();
+    }
+
+    fn go_idle(&mut self) {
         self.status = Status::Idle;
+        self.cancel = None;
     }
 }

@@ -13,10 +13,14 @@ use std::{
 
 use async_trait::async_trait;
 use serde_json::json;
-use tokio::sync::{Notify, mpsc};
+use tokio::{
+    sync::{Notify, mpsc},
+    task::JoinHandle,
+};
+use tokio_util::sync::CancellationToken;
 
 use harness::{
-    agent::{Agent, AgentHandle, Event, spawn},
+    agent::{Agent, Event},
     config::Config,
     conversation::{Conversation, ResponseItem},
     provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
@@ -134,8 +138,8 @@ impl Provider for FakeProvider {
 const MAX_TOOL_CONCURRENCY: usize = 10;
 const MAX_TURN_REQUESTS: usize = 25;
 
-pub fn start_agent(provider: &Arc<FakeProvider>) -> AgentHandle {
-    spawn(config(
+pub fn start_agent(provider: &Arc<FakeProvider>) -> TestAgent {
+    TestAgent::new(config(
         provider,
         MAX_TOOL_CONCURRENCY,
         MAX_TURN_REQUESTS,
@@ -147,8 +151,8 @@ pub fn start_agent_with_waiting_tools(
     provider: &Arc<FakeProvider>,
     tools: &WaitingTools,
     max_tool_concurrency: usize,
-) -> AgentHandle {
-    spawn(config(
+) -> TestAgent {
+    TestAgent::new(config(
         provider,
         max_tool_concurrency,
         MAX_TURN_REQUESTS,
@@ -160,8 +164,8 @@ pub fn start_agent_with_request_limit(
     provider: &Arc<FakeProvider>,
     tools: &WaitingTools,
     max_turn_requests: usize,
-) -> AgentHandle {
-    spawn(config(
+) -> TestAgent {
+    TestAgent::new(config(
         provider,
         MAX_TOOL_CONCURRENCY,
         max_turn_requests,
@@ -333,16 +337,52 @@ pub fn new_agent(provider: &Arc<FakeProvider>) -> (Agent, mpsc::UnboundedReceive
     (Agent::new(config, events), receiver)
 }
 
-pub fn send(agent: &mut AgentHandle, text: &str) {
-    agent.send(text.to_owned()).expect("agent is running");
+/// Runs the turns of an `Agent` one after another on tasks, the way a front end does.
+pub struct TestAgent {
+    /// The task of the last turn. It gives the agent back when the turn ends.
+    last_turn: Option<JoinHandle<Agent>>,
+    cancel: CancellationToken,
+    events: mpsc::UnboundedReceiver<Event>,
 }
 
-pub fn cancel(agent: &mut AgentHandle) {
-    agent.cancel();
+impl TestAgent {
+    fn new(config: Arc<Config>) -> Self {
+        let (event_sender, events) = mpsc::unbounded_channel();
+        let agent = Agent::new(config, event_sender);
+        Self {
+            last_turn: Some(tokio::spawn(async move { agent })),
+            cancel: CancellationToken::new(),
+            events,
+        }
+    }
+
+    /// Drops the running turn, like a front end that quits during it.
+    pub fn drop_turn(mut self) {
+        if let Some(turn) = self.last_turn.take() {
+            turn.abort();
+        }
+    }
+}
+
+/// Starts a turn after the one before has ended.
+pub fn send(agent: &mut TestAgent, text: &str) {
+    let previous = agent.last_turn.take().expect("the last turn is kept");
+    let cancel = CancellationToken::new();
+    agent.cancel = cancel.clone();
+    let text = text.to_owned();
+    agent.last_turn = Some(tokio::spawn(async move {
+        let mut agent = previous.await.expect("the turn before did not panic");
+        agent.run_turn(text, cancel).await;
+        agent
+    }));
+}
+
+pub fn cancel(agent: &mut TestAgent) {
+    agent.cancel.cancel();
 }
 
 /// Reads events up to and including `TurnDone`, `TurnFailed` or `TurnCancelled`.
-pub async fn events_of_turn(agent: &mut AgentHandle) -> Vec<Event> {
+pub async fn events_of_turn(agent: &mut TestAgent) -> Vec<Event> {
     let mut events = Vec::new();
     while let Some(event) = next_event(agent).await {
         let finished = matches!(
@@ -357,7 +397,7 @@ pub async fn events_of_turn(agent: &mut AgentHandle) -> Vec<Event> {
     events
 }
 
-pub async fn next_event(agent: &mut AgentHandle) -> Option<Event> {
+pub async fn next_event(agent: &mut TestAgent) -> Option<Event> {
     tokio::time::timeout(Duration::from_secs(1), agent.events.recv())
         .await
         .expect("the agent sent an event within a second")
