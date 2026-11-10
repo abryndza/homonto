@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 
 use super::{App, view::draw};
 use crate::{
-    agent::{self, Agent},
+    agent::{self, AgentHandle},
     config::Config,
 };
 
@@ -24,13 +24,8 @@ pub async fn run(config: Arc<Config>) -> io::Result<()> {
     result
 }
 
-async fn event_loop(terminal: &mut DefaultTerminal, agent: Agent) -> io::Result<()> {
-    // Dropping `commands` when this function returns ends the agent.
-    let Agent {
-        commands,
-        mut events,
-        task: _,
-    } = agent;
+async fn event_loop(terminal: &mut DefaultTerminal, mut agent: AgentHandle) -> io::Result<()> {
+    // Dropping `agent` when this function returns ends it.
     let mut terminal_events = read_terminal_events();
     let mut app = App::default();
 
@@ -44,12 +39,12 @@ async fn event_loop(terminal: &mut DefaultTerminal, agent: Agent) -> io::Result<
                 if let TerminalEvent::Key(key) = terminal_event?
                     && key.kind == KeyEventKind::Press
                     && let Some(command) = app.handle_key(key)
-                    && commands.send(command).is_err()
+                    && agent.apply(command).is_err()
                 {
                     break;
                 }
             }
-            Some(agent_event) = events.recv() => app.apply_event(agent_event),
+            Some(agent_event) = agent.events.recv() => app.apply_event(agent_event),
             else => break,
         }
     }

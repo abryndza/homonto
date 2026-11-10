@@ -16,7 +16,7 @@ use serde_json::json;
 use tokio::sync::{Notify, mpsc};
 
 use harness::{
-    agent::{Agent, Command, Event, spawn},
+    agent::{Agent, AgentHandle, Event, spawn},
     config::Config,
     conversation::{Conversation, ResponseItem},
     provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
@@ -134,7 +134,7 @@ impl Provider for FakeProvider {
 const MAX_TOOL_CONCURRENCY: usize = 10;
 const MAX_TURN_REQUESTS: usize = 25;
 
-pub fn start_agent(provider: &Arc<FakeProvider>) -> Agent {
+pub fn start_agent(provider: &Arc<FakeProvider>) -> AgentHandle {
     spawn(config(
         provider,
         MAX_TOOL_CONCURRENCY,
@@ -147,7 +147,7 @@ pub fn start_agent_with_waiting_tools(
     provider: &Arc<FakeProvider>,
     tools: &WaitingTools,
     max_tool_concurrency: usize,
-) -> Agent {
+) -> AgentHandle {
     spawn(config(
         provider,
         max_tool_concurrency,
@@ -160,7 +160,7 @@ pub fn start_agent_with_request_limit(
     provider: &Arc<FakeProvider>,
     tools: &WaitingTools,
     max_turn_requests: usize,
-) -> Agent {
+) -> AgentHandle {
     spawn(config(
         provider,
         MAX_TOOL_CONCURRENCY,
@@ -309,22 +309,28 @@ pub fn wait_call(call_id: &str, label: &str) -> ResponseItem {
     tool_call(call_id, "wait", label)
 }
 
-pub fn send(agent: &Agent, text: &str) {
-    agent
-        .commands
-        .send(Command::UserMessage(text.to_owned()))
-        .expect("agent is running");
+/// An agent without a task, for calling `run_turn` directly, and the receiver of its events.
+pub fn new_agent(provider: &Arc<FakeProvider>) -> (Agent, mpsc::UnboundedReceiver<Event>) {
+    let (events, receiver) = mpsc::unbounded_channel();
+    let config = config(
+        provider,
+        MAX_TOOL_CONCURRENCY,
+        MAX_TURN_REQUESTS,
+        Arc::new(tool::build),
+    );
+    (Agent::new(config, events), receiver)
 }
 
-pub fn cancel(agent: &Agent) {
-    agent
-        .commands
-        .send(Command::Cancel)
-        .expect("agent is running");
+pub fn send(agent: &mut AgentHandle, text: &str) {
+    agent.send(text.to_owned()).expect("agent is running");
+}
+
+pub fn cancel(agent: &mut AgentHandle) {
+    agent.cancel();
 }
 
 /// Reads events up to and including `TurnDone`, `TurnFailed` or `TurnCancelled`.
-pub async fn events_of_turn(agent: &mut Agent) -> Vec<Event> {
+pub async fn events_of_turn(agent: &mut AgentHandle) -> Vec<Event> {
     let mut events = Vec::new();
     while let Some(event) = next_event(agent).await {
         let finished = matches!(
@@ -339,7 +345,7 @@ pub async fn events_of_turn(agent: &mut Agent) -> Vec<Event> {
     events
 }
 
-pub async fn next_event(agent: &mut Agent) -> Option<Event> {
+pub async fn next_event(agent: &mut AgentHandle) -> Option<Event> {
     tokio::time::timeout(Duration::from_secs(1), agent.events.recv())
         .await
         .expect("the agent sent an event within a second")

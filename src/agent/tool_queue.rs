@@ -1,7 +1,9 @@
-//! The tool calls of one response. A call starts as soon as its item is completed, so the
-//! calls run while the response streams and at the same time as each other.
+//! The tool calls of one response, as a queue in the order of the calls. A call starts as
+//! soon as its item is completed, so the calls run while the response streams and at the
+//! same time as each other. An entry leaves the queue only with an answer, so no tool call
+//! goes into the conversation without one.
 
-use std::sync::Arc;
+use std::{collections::VecDeque, sync::Arc};
 
 use tokio::{
     sync::{Semaphore, mpsc},
@@ -21,23 +23,23 @@ type ToolResult = Result<ToolOutput, ToolError>;
 /// and what it returned.
 pub(super) type Finished = Result<(usize, String, ToolResult), JoinError>;
 
-pub(super) struct ToolCalls {
+pub(super) struct ToolQueue {
     build_tool: BuildTool,
     permits: Arc<Semaphore>,
     /// Dropping the set aborts the calls that still run.
     running: JoinSet<(usize, String, ToolResult)>,
-    /// One per started call, in the order of the calls.
-    calls: Vec<Call>,
+    /// One entry per started call, in the order of the calls.
+    calls: VecDeque<Call>,
     events: mpsc::UnboundedSender<Event>,
 }
 
-impl ToolCalls {
+impl ToolQueue {
     pub(super) fn new(config: &Config, events: mpsc::UnboundedSender<Event>) -> Self {
         Self {
             build_tool: config.build_tool().clone(),
             permits: Arc::new(Semaphore::new(config.max_tool_concurrency())),
             running: JoinSet::new(),
-            calls: Vec::new(),
+            calls: VecDeque::new(),
             events,
         }
     }
@@ -46,7 +48,7 @@ impl ToolCalls {
     /// answered at once with its error.
     pub(super) fn start(&mut self, call_id: String, name: &str, arguments: &str) {
         let position = self.calls.len();
-        self.calls.push(Call {
+        self.calls.push_back(Call {
             call_id: call_id.clone(),
             answer: None,
         });
@@ -118,8 +120,8 @@ impl ToolCalls {
         self.calls[position].answer = Some(answer(call_id, result));
     }
 
-    /// The answers in the order of the calls. Drops the calls that still run, and gives each
-    /// of them an aborted answer.
+    /// Empties the queue: the answers in the order of the calls. Drops the calls that still
+    /// run, and gives each of them an aborted answer.
     pub(super) fn into_answers(self) -> Vec<ResponseItem> {
         self.calls
             .into_iter()

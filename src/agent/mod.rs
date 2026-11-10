@@ -1,21 +1,23 @@
-//! The agent: a task that lives for the whole session, owns the `Conversation` and runs turns.
+//! The agent: owns the `Conversation` and runs turns. `spawn` runs it on its own task.
 
-mod tool_calls;
+mod tool_queue;
 
 use std::sync::Arc;
 
 use tokio::{sync::mpsc, task::JoinHandle};
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::{
     config::{Config, MAX_TURN_REQUESTS_VARIABLE},
     conversation::{Conversation, ResponseItem},
     provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
 };
-use tool_calls::{Finished, ToolCalls};
+use tool_queue::{Finished, ToolQueue};
 
-/// What the front end tells the agent.
+/// What the front end asks of the agent.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
+    /// Starts a turn. During a turn it steers: the turn is cancelled first.
     UserMessage(String),
     Cancel,
 }
@@ -57,64 +59,136 @@ pub enum TurnError {
     TooManyRequests { limit: usize },
 }
 
-/// The ends of a running agent. Dropping `commands` ends the `task`.
-pub struct Agent {
-    pub commands: mpsc::UnboundedSender<Command>,
-    pub events: mpsc::UnboundedReceiver<Event>,
-    pub task: JoinHandle<()>,
+/// How a turn ended. The front end learns the same from the last `Event` of the turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnOutcome {
+    Done,
+    Failed,
+    Cancelled,
 }
 
-pub fn spawn(config: Arc<Config>) -> Agent {
-    let (commands, command_receiver) = mpsc::unbounded_channel();
-    let (event_sender, events) = mpsc::unbounded_channel();
-    let conversation = Conversation::new(config.system_prompt().to_owned(), Vec::new());
-    let task = tokio::spawn(run(config, conversation, command_receiver, event_sender));
+/// Owns the `Conversation` and runs turns on it, one at a time.
+pub struct Agent {
+    config: Arc<Config>,
+    conversation: Conversation,
+    events: mpsc::UnboundedSender<Event>,
+}
 
-    Agent {
-        commands,
+impl Agent {
+    pub fn new(config: Arc<Config>, events: mpsc::UnboundedSender<Event>) -> Self {
+        let conversation = Conversation::new(config.system_prompt().to_owned(), Vec::new());
+        Self {
+            config,
+            conversation,
+            events,
+        }
+    }
+
+    /// Everything between a user message and the final answer: send a request, read the
+    /// response, and ask the model again after a response with tool calls, up to
+    /// `max_turn_requests()` times. `cancel` is the only thing the front end can do during the
+    /// turn. A failed or cancelled turn keeps what happened, and every tool call it left
+    /// without an answer gets an aborted answer. Returning drops the stream, which cancels the
+    /// response.
+    pub async fn run_turn(
+        &mut self,
+        user_message: String,
+        cancel: CancellationToken,
+    ) -> TurnOutcome {
+        self.conversation
+            .items
+            .push(ResponseItem::User { text: user_message });
+        // Taken once per turn: the provider can change between turns, not during one.
+        let provider = self.config.provider();
+        let turn = Turn {
+            provider: provider.as_ref(),
+            config: &self.config,
+            conversation: &mut self.conversation,
+            cancel: &cancel,
+            events: &self.events,
+        };
+
+        // A closed receiver means the front end is gone, and the agent ends with it.
+        let (outcome, event) = match turn.run().await {
+            Ok(usage) => (TurnOutcome::Done, Event::TurnDone { usage }),
+            Err(Stop::Cancelled) => (TurnOutcome::Cancelled, Event::TurnCancelled),
+            Err(Stop::Failed(error)) => (TurnOutcome::Failed, Event::TurnFailed(error)),
+        };
+        let _ = self.events.send(event);
+        outcome
+    }
+}
+
+/// The ends of an agent that runs on its own task. Dropping the handle cancels the running
+/// turn and ends the task.
+pub struct AgentHandle {
+    messages: mpsc::UnboundedSender<(String, CancellationToken)>,
+    /// Cancels the turn of the last message when dropped.
+    turn: Option<DropGuard>,
+    pub events: mpsc::UnboundedReceiver<Event>,
+    task: JoinHandle<()>,
+}
+
+impl AgentHandle {
+    /// Starts a turn with the message. A turn that still runs is cancelled first (steer): the
+    /// new turn starts after it has cleaned up.
+    /// Fails if the task has ended.
+    pub fn send(&mut self, user_message: String) -> Result<(), AgentStopped> {
+        let cancel = CancellationToken::new();
+        // Replacing the guard cancels the turn before.
+        self.turn = Some(cancel.clone().drop_guard());
+        self.messages
+            .send((user_message, cancel))
+            .map_err(|_| AgentStopped)
+    }
+
+    /// Cancels the running turn. Does nothing between turns.
+    pub fn cancel(&mut self) {
+        self.turn = None;
+    }
+
+    pub fn apply(&mut self, command: Command) -> Result<(), AgentStopped> {
+        match command {
+            Command::UserMessage(text) => self.send(text),
+            Command::Cancel => {
+                self.cancel();
+                Ok(())
+            }
+        }
+    }
+
+    /// Cancels the running turn and gives the task, which ends after the turn.
+    pub fn close(self) -> JoinHandle<()> {
+        self.task
+    }
+}
+
+/// The task of the agent has ended, so it takes no more messages.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the agent has stopped")]
+pub struct AgentStopped;
+
+pub fn spawn(config: Arc<Config>) -> AgentHandle {
+    let (messages, mut message_receiver) = mpsc::unbounded_channel::<(String, CancellationToken)>();
+    let (event_sender, events) = mpsc::unbounded_channel();
+    let mut agent = Agent::new(config, event_sender);
+    let task = tokio::spawn(async move {
+        while let Some((user_message, cancel)) = message_receiver.recv().await {
+            agent.run_turn(user_message, cancel).await;
+        }
+    });
+
+    AgentHandle {
+        messages,
+        turn: None,
         events,
         task,
     }
 }
 
-async fn run(
-    config: Arc<Config>,
-    mut conversation: Conversation,
-    mut commands: mpsc::UnboundedReceiver<Command>,
-    events: mpsc::UnboundedSender<Event>,
-) {
-    while let Some(command) = commands.recv().await {
-        match command {
-            Command::UserMessage(text) => {
-                conversation.items.push(ResponseItem::User { text });
-                // Asked for each turn, so that the provider can change between turns.
-                let provider = config.provider();
-                let turn = run_turn(
-                    provider.as_ref(),
-                    &config,
-                    &mut conversation,
-                    &mut commands,
-                    &events,
-                );
-                if turn.await == TurnEnd::CommandsClosed {
-                    return;
-                }
-            }
-            Command::Cancel => {}
-        }
-    }
-}
-
-#[derive(PartialEq, Eq)]
-enum TurnEnd {
-    Finished,
-    CommandsClosed,
-}
-
 /// Why a turn stops before it is done.
 enum Stop {
     Cancelled,
-    CommandsClosed,
     Failed(TurnError),
 }
 
@@ -130,83 +204,68 @@ impl From<ProviderError> for Stop {
     }
 }
 
-/// Everything between a user message and the final answer: send a request, read the response,
-/// and ask the model again after a response with tool calls, up to `max_turn_requests()` times.
-/// A failed or cancelled turn keeps what happened, and every tool call it left without an
-/// answer gets an aborted answer. Returning drops the stream, which cancels the response.
-async fn run_turn(
-    provider: &dyn Provider,
-    config: &Config,
-    conversation: &mut Conversation,
-    commands: &mut mpsc::UnboundedReceiver<Command>,
-    events: &mpsc::UnboundedSender<Event>,
-) -> TurnEnd {
-    let mut usage = Usage::default();
+/// What one turn works with.
+struct Turn<'a> {
+    provider: &'a dyn Provider,
+    config: &'a Config,
+    conversation: &'a mut Conversation,
+    cancel: &'a CancellationToken,
+    events: &'a mpsc::UnboundedSender<Event>,
+}
 
-    let stop = 'requests: {
-        for _ in 1..=config.max_turn_requests() {
-            let mut stream = match connect(provider, conversation, commands).await {
-                Ok(stream) => stream,
-                Err(stop) => break 'requests stop,
-            };
+impl Turn<'_> {
+    /// Returns the usage of all requests of the turn.
+    async fn run(self) -> Result<Usage, Stop> {
+        let mut usage = Usage::default();
+
+        for _ in 1..=self.config.max_turn_requests() {
+            let mut stream = connect(self.provider, self.conversation, self.cancel).await?;
             let mut response = StreamingResponse {
                 usage: Usage::default(),
-                tool_calls: ToolCalls::new(config, events.clone()),
+                tool_queue: ToolQueue::new(self.config, self.events.clone()),
                 done: false,
             };
-            let first_item = conversation.items.len();
+            let first_item = self.conversation.items.len();
 
-            let outcome =
-                read_response(&mut stream, &mut response, conversation, commands, events).await;
+            let outcome = read_response(
+                &mut stream,
+                &mut response,
+                self.conversation,
+                self.cancel,
+                self.events,
+            )
+            .await;
 
             let had_tool_calls = finish_response(
-                response.tool_calls,
-                conversation,
+                response.tool_queue,
+                self.conversation,
                 first_item,
                 outcome.is_err(),
             );
-            if let Err(stop) = outcome {
-                break 'requests stop;
-            }
+            outcome?;
             usage += response.usage;
 
             if !had_tool_calls {
-                // A closed receiver means the front end is gone; the agent ends with its
-                // command sender.
-                let _ = events.send(Event::TurnDone { usage });
-                return TurnEnd::Finished;
+                return Ok(usage);
             }
         }
 
         // The answers of the last response are in the conversation, so it stays valid.
-        Stop::Failed(TurnError::TooManyRequests {
-            limit: config.max_turn_requests(),
-        })
-    };
-
-    match stop {
-        Stop::Cancelled => {
-            let _ = events.send(Event::TurnCancelled);
-            TurnEnd::Finished
-        }
-        Stop::CommandsClosed => TurnEnd::CommandsClosed,
-        Stop::Failed(error) => {
-            let _ = events.send(Event::TurnFailed(error));
-            TurnEnd::Finished
-        }
+        Err(Stop::Failed(TurnError::TooManyRequests {
+            limit: self.config.max_turn_requests(),
+        }))
     }
 }
 
 /// The state of a response while it streams.
 struct StreamingResponse {
     usage: Usage,
-    tool_calls: ToolCalls,
+    tool_queue: ToolQueue,
     /// The model sent `Done`. The tool calls may still run.
     done: bool,
 }
 
-/// What the loop of a response reacts to. Commands are not here: a cancel ends the wait with
-/// a `Stop`, and a user message during a turn is ignored.
+/// What the loop of a response reacts to. A cancel is not here: it ends the wait with a `Stop`.
 enum Input {
     Model(ModelEvent),
     ToolFinished(Finished),
@@ -216,10 +275,10 @@ enum Input {
 async fn connect(
     provider: &dyn Provider,
     conversation: &Conversation,
-    commands: &mut mpsc::UnboundedReceiver<Command>,
+    cancel: &CancellationToken,
 ) -> Result<ModelEventStream, Stop> {
     tokio::select! {
-        stop = interrupted(commands) => Err(stop),
+        () = cancel.cancelled() => Err(Stop::Cancelled),
         stream = provider.stream(conversation) => Ok(stream?),
     }
 }
@@ -228,7 +287,7 @@ async fn connect(
 /// ones, and aborted ones for the calls that did not finish. A response that failed keeps only
 /// its tool calls. Returns whether the response had tool calls.
 fn finish_response(
-    tool_calls: ToolCalls,
+    tool_queue: ToolQueue,
     conversation: &mut Conversation,
     first_item: usize,
     failed: bool,
@@ -236,7 +295,7 @@ fn finish_response(
     if failed {
         keep_only_tool_calls(&mut conversation.items, first_item);
     }
-    let answers = tool_calls.into_answers();
+    let answers = tool_queue.into_answers();
     let had_tool_calls = !answers.is_empty();
     conversation.items.extend(answers);
 
@@ -260,11 +319,11 @@ async fn read_response(
     stream: &mut ModelEventStream,
     response: &mut StreamingResponse,
     conversation: &mut Conversation,
-    commands: &mut mpsc::UnboundedReceiver<Command>,
+    cancel: &CancellationToken,
     events: &mpsc::UnboundedSender<Event>,
 ) -> Result<(), Stop> {
-    while !response.done || response.tool_calls.is_running() {
-        match next_input(stream, response, commands).await? {
+    while !response.done || response.tool_queue.is_running() {
+        match next_input(stream, response, cancel).await? {
             Input::Model(ModelEvent::TextChunk(text)) => {
                 let _ = events.send(Event::TextChunk(text));
             }
@@ -276,7 +335,7 @@ async fn read_response(
                     ..
                 } = &item
                 {
-                    response.tool_calls.start(call_id.clone(), name, arguments);
+                    response.tool_queue.start(call_id.clone(), name, arguments);
                 }
                 conversation.items.push(item);
             }
@@ -285,7 +344,7 @@ async fn read_response(
                 response.usage = usage;
                 response.done = true;
             }
-            Input::ToolFinished(finished) => response.tool_calls.finish(finished)?,
+            Input::ToolFinished(finished) => response.tool_queue.finish(finished)?,
         }
     }
 
@@ -296,25 +355,14 @@ async fn read_response(
 async fn next_input(
     stream: &mut ModelEventStream,
     response: &mut StreamingResponse,
-    commands: &mut mpsc::UnboundedReceiver<Command>,
+    cancel: &CancellationToken,
 ) -> Result<Input, Stop> {
     tokio::select! {
-        stop = interrupted(commands) => Err(stop),
+        () = cancel.cancelled() => Err(Stop::Cancelled),
         event = stream.recv(), if !response.done => {
             let event = event.ok_or(ProviderError::StreamClosed)??;
             Ok(Input::Model(event))
         }
-        Some(finished) = response.tool_calls.next_finished() => Ok(Input::ToolFinished(finished)),
-    }
-}
-
-/// Waits until the turn must stop. A `UserMessage` during a turn is ignored.
-async fn interrupted(commands: &mut mpsc::UnboundedReceiver<Command>) -> Stop {
-    loop {
-        match commands.recv().await {
-            Some(Command::Cancel) => return Stop::Cancelled,
-            Some(Command::UserMessage(_)) => {}
-            None => return Stop::CommandsClosed,
-        }
+        Some(finished) = response.tool_queue.next_finished() => Ok(Input::ToolFinished(finished)),
     }
 }

@@ -2,16 +2,18 @@ mod support;
 
 use std::time::Duration;
 
+use tokio_util::sync::CancellationToken;
+
 use harness::{
-    agent::{Event, TurnError},
+    agent::{Event, TurnError, TurnOutcome},
     conversation::ResponseItem,
     provider::{ModelEvent, ProviderError, Usage},
 };
 use support::{
     FakeProvider, TestResult, WaitingTools, answer, assistant, calling, cancel, done,
-    events_of_turn, file_with, next_event, panic_call, read_call, reasoning, send, start_agent,
-    start_agent_with_request_limit, start_agent_with_waiting_tools, tool_answer, tool_call, usage,
-    user, wait_call,
+    events_of_turn, file_with, new_agent, next_event, panic_call, read_call, reasoning, send,
+    start_agent, start_agent_with_request_limit, start_agent_with_waiting_tools, tool_answer,
+    tool_call, usage, user, wait_call,
 };
 
 #[tokio::test]
@@ -19,7 +21,7 @@ async fn user_message_streams_the_answer_and_ends_with_turn_done() -> TestResult
     let provider = FakeProvider::answering(vec![answer(&["Hel", "lo"], "resp_1")]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
 
     assert_eq!(
         events_of_turn(&mut agent).await,
@@ -44,9 +46,9 @@ async fn second_message_sends_the_earlier_items_and_continues_from_the_stored_re
     let provider = FakeProvider::answering(vec![first, answer(&["Fine"], "resp_2")]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     events_of_turn(&mut agent).await;
-    send(&agent, "How are you?");
+    send(&mut agent, "How are you?");
     events_of_turn(&mut agent).await;
 
     let requests = provider.requests();
@@ -71,11 +73,11 @@ async fn the_stored_response_moves_only_when_the_response_completes() -> TestRes
         FakeProvider::stalling_first(vec![partial_answer(), answer(&["Fine"], "resp_2")]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     next_event(&mut agent).await;
-    cancel(&agent);
+    cancel(&mut agent);
     events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     events_of_turn(&mut agent).await;
 
     let requests = provider.requests();
@@ -84,13 +86,13 @@ async fn the_stored_response_moves_only_when_the_response_completes() -> TestRes
 }
 
 #[tokio::test]
-async fn dropping_the_command_sender_ends_the_agent_task() -> TestResult {
+async fn closing_the_agent_ends_its_task() -> TestResult {
     let provider = FakeProvider::answering(vec![]);
     let agent = start_agent(&provider);
 
-    drop(agent.commands);
+    let task = agent.close();
 
-    tokio::time::timeout(Duration::from_secs(1), agent.task).await??;
+    tokio::time::timeout(Duration::from_secs(1), task).await??;
     Ok(())
 }
 
@@ -102,9 +104,9 @@ async fn error_before_streaming_fails_the_turn_and_the_next_message_is_accepted(
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     let failed = events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     let next = events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -126,7 +128,7 @@ async fn read_call_runs_and_the_next_request_carries_the_call_and_its_answer() -
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "What is in the file?");
+    send(&mut agent, "What is in the file?");
     let events = events_of_turn(&mut agent).await;
 
     assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
@@ -155,7 +157,7 @@ async fn turn_done_carries_the_usage_summed_over_the_responses() -> TestResult {
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Read it");
+    send(&mut agent, "Read it");
     let events = events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -181,7 +183,7 @@ async fn the_turn_ends_only_with_a_response_without_tool_calls() -> TestResult {
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Read twice");
+    send(&mut agent, "Read twice");
     let events = events_of_turn(&mut agent).await;
 
     assert_eq!(provider.requests().len(), 3);
@@ -218,7 +220,7 @@ async fn answers_are_appended_in_the_order_of_the_calls() -> TestResult {
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Read both");
+    send(&mut agent, "Read both");
     events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -239,7 +241,7 @@ async fn unknown_tool_gets_an_error_answer_and_the_turn_continues() -> TestResul
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Search");
+    send(&mut agent, "Search");
     let events = events_of_turn(&mut agent).await;
 
     assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
@@ -258,7 +260,7 @@ async fn invalid_arguments_get_an_error_answer_and_the_turn_continues() -> TestR
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Read");
+    send(&mut agent, "Read");
     let events = events_of_turn(&mut agent).await;
 
     assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
@@ -281,7 +283,7 @@ async fn failed_read_gets_an_error_answer_and_the_turn_continues() -> TestResult
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Read it");
+    send(&mut agent, "Read it");
     let events = events_of_turn(&mut agent).await;
 
     assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
@@ -306,9 +308,9 @@ async fn failed_second_response_leaves_a_valid_conversation_for_the_next_message
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     let failed = events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     events_of_turn(&mut agent).await;
 
     assert!(matches!(failed.last(), Some(Event::TurnFailed(_))));
@@ -337,9 +339,9 @@ async fn cancel_mid_stream_ends_the_turn_with_turn_cancelled() -> TestResult {
     let provider = FakeProvider::stalling_first(vec![partial_answer()]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     next_event(&mut agent).await;
-    cancel(&agent);
+    cancel(&mut agent);
 
     assert_eq!(next_event(&mut agent).await, Some(Event::TurnCancelled));
     provider.stalled_stream_dropped().await;
@@ -358,9 +360,9 @@ async fn error_in_the_stream_fails_the_turn_and_the_next_message_is_accepted() -
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     let failed = events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     let next = events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -389,11 +391,11 @@ async fn failed_turn_leaves_no_partial_answer_and_keeps_the_cursor_of_the_last_r
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     events_of_turn(&mut agent).await;
-    send(&agent, "Once more");
+    send(&mut agent, "Once more");
     events_of_turn(&mut agent).await;
 
     let requests = provider.requests();
@@ -418,11 +420,11 @@ async fn after_cancel_the_agent_accepts_a_message_and_does_not_send_the_partial_
         FakeProvider::stalling_first(vec![partial_answer(), answer(&["Fine"], "resp_2")]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     next_event(&mut agent).await;
-    cancel(&agent);
+    cancel(&mut agent);
     events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     events_of_turn(&mut agent).await;
 
     let requests = provider.requests();
@@ -431,31 +433,77 @@ async fn after_cancel_the_agent_accepts_a_message_and_does_not_send_the_partial_
 }
 
 #[tokio::test]
-async fn user_message_during_a_turn_is_ignored() -> TestResult {
-    let provider = FakeProvider::stalling_first(vec![partial_answer()]);
+async fn user_message_during_a_turn_cancels_it_and_starts_a_turn_with_the_message() -> TestResult {
+    let provider =
+        FakeProvider::stalling_first(vec![partial_answer(), answer(&["Fine"], "resp_2")]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     next_event(&mut agent).await;
-    send(&agent, "Ignored");
-    cancel(&agent);
-    events_of_turn(&mut agent).await;
+    send(&mut agent, "Steer");
 
-    assert_eq!(provider.requests().len(), 1);
+    assert_eq!(
+        events_of_turn(&mut agent).await.last(),
+        Some(&Event::TurnCancelled)
+    );
+    assert_eq!(
+        events_of_turn(&mut agent).await.last(),
+        Some(&Event::TurnDone { usage: usage() })
+    );
+    assert_eq!(
+        provider.requests()[1].items,
+        vec![user("Hi"), user("Steer")]
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn dropping_the_command_sender_during_streaming_drops_the_stream_and_ends_the_task()
--> TestResult {
+async fn run_turn_answers_the_message_and_keeps_it_for_the_next_turn() -> TestResult {
+    let provider = FakeProvider::answering(vec![
+        answer(&["Hello"], "resp_1"),
+        answer(&["Again"], "resp_2"),
+    ]);
+    let (mut agent, _events) = new_agent(&provider);
+
+    let first = agent
+        .run_turn("Hi".to_owned(), CancellationToken::new())
+        .await;
+    let second = agent
+        .run_turn("More".to_owned(), CancellationToken::new())
+        .await;
+
+    assert_eq!((first, second), (TurnOutcome::Done, TurnOutcome::Done));
+    assert_eq!(
+        provider.requests()[1].items,
+        vec![user("Hi"), assistant("Hello"), user("More")]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_turn_with_a_cancelled_token_returns_cancelled() -> TestResult {
+    let provider = FakeProvider::never_connecting();
+    let (mut agent, mut events) = new_agent(&provider);
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+
+    let outcome = agent.run_turn("Hi".to_owned(), cancel).await;
+
+    assert_eq!(outcome, TurnOutcome::Cancelled);
+    assert_eq!(events.recv().await, Some(Event::TurnCancelled));
+    Ok(())
+}
+
+#[tokio::test]
+async fn closing_the_agent_during_streaming_drops_the_stream_and_ends_the_task() -> TestResult {
     let provider = FakeProvider::stalling_first(vec![partial_answer()]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     next_event(&mut agent).await;
-    drop(agent.commands);
+    let task = agent.close();
 
-    tokio::time::timeout(Duration::from_secs(1), agent.task).await??;
+    tokio::time::timeout(Duration::from_secs(1), task).await??;
     provider.stalled_stream_dropped().await;
     Ok(())
 }
@@ -471,11 +519,11 @@ async fn cancel_after_a_completed_item_leaves_no_partial_items_in_the_conversati
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     next_event(&mut agent).await;
-    cancel(&agent);
+    cancel(&mut agent);
     events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -490,22 +538,22 @@ async fn cancel_while_connecting_ends_the_turn_with_turn_cancelled() -> TestResu
     let provider = FakeProvider::never_connecting();
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
-    cancel(&agent);
+    send(&mut agent, "Hi");
+    cancel(&mut agent);
 
     assert_eq!(next_event(&mut agent).await, Some(Event::TurnCancelled));
     Ok(())
 }
 
 #[tokio::test]
-async fn dropping_the_command_sender_while_connecting_ends_the_task() -> TestResult {
+async fn closing_the_agent_while_connecting_ends_the_task() -> TestResult {
     let provider = FakeProvider::never_connecting();
-    let agent = start_agent(&provider);
+    let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
-    drop(agent.commands);
+    send(&mut agent, "Hi");
+    let task = agent.close();
 
-    tokio::time::timeout(Duration::from_secs(1), agent.task).await??;
+    tokio::time::timeout(Duration::from_secs(1), task).await??;
     Ok(())
 }
 
@@ -521,9 +569,9 @@ async fn stream_closing_without_done_fails_the_turn_and_leaves_no_partial_items(
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Hi");
+    send(&mut agent, "Hi");
     let failed = events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -548,10 +596,10 @@ async fn a_tool_call_starts_when_its_item_is_completed_while_the_stream_is_open(
     ))]]);
     let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
 
-    send(&agent, "Wait");
+    send(&mut agent, "Wait");
 
     assert_eq!(tools.next_started().await, "a");
-    cancel(&agent);
+    cancel(&mut agent);
     let events = events_of_turn(&mut agent).await;
     assert_eq!(events.last(), Some(&Event::TurnCancelled));
     Ok(())
@@ -569,7 +617,7 @@ async fn answers_are_in_the_order_of_the_calls_when_the_second_call_finishes_fir
     ]);
     let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
 
-    send(&agent, "Wait twice");
+    send(&mut agent, "Wait twice");
     tools.next_started().await;
     tools.next_started().await;
     tools.release("b");
@@ -603,7 +651,7 @@ async fn no_more_tool_calls_run_at_once_than_the_limit() -> TestResult {
     ]);
     let mut agent = start_agent_with_waiting_tools(&provider, &tools, 2);
 
-    send(&agent, "Wait three times");
+    send(&mut agent, "Wait three times");
     tools.next_started().await;
     tools.next_started().await;
     let third_started_early = tools.starts_another().await;
@@ -647,7 +695,7 @@ async fn a_failed_read_is_reported_as_started_and_finished_with_the_error() -> T
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Read it");
+    send(&mut agent, "Read it");
     let events = events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -671,7 +719,7 @@ async fn a_call_that_cannot_be_built_is_reported_with_the_tool_name_and_argument
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Search");
+    send(&mut agent, "Search");
     let events = events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -693,7 +741,7 @@ async fn arguments_in_the_description_of_a_call_that_cannot_be_built_are_shorten
     ]);
     let mut agent = start_agent(&provider);
 
-    send(&agent, "Search");
+    send(&mut agent, "Search");
     let events = events_of_turn(&mut agent).await;
 
     let Some(Event::ToolStarted { description, .. }) = events.first() else {
@@ -720,14 +768,14 @@ async fn cancel_keeps_the_answer_of_a_call_that_finished_and_aborts_the_other() 
     ]);
     let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
 
-    send(&agent, "Wait twice");
+    send(&mut agent, "Wait twice");
     tools.next_started().await;
     tools.next_started().await;
     tools.release("a");
     while next_event(&mut agent).await != Some(finished_ok("call_1", "a")) {}
-    cancel(&agent);
+    cancel(&mut agent);
     events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -756,11 +804,11 @@ async fn cancel_while_the_model_streams_aborts_the_calls_started_so_far() -> Tes
     ]);
     let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
 
-    send(&agent, "Wait");
+    send(&mut agent, "Wait");
     tools.next_started().await;
-    cancel(&agent);
+    cancel(&mut agent);
     events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     events_of_turn(&mut agent).await;
 
     let second = &provider.requests()[1];
@@ -786,11 +834,11 @@ async fn cancel_during_tool_work_gives_the_running_call_an_aborted_answer() -> T
     ]);
     let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
 
-    send(&agent, "Wait");
+    send(&mut agent, "Wait");
     tools.next_started().await;
-    cancel(&agent);
+    cancel(&mut agent);
     let cancelled = events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     let next = events_of_turn(&mut agent).await;
 
     assert_eq!(cancelled.last(), Some(&Event::TurnCancelled));
@@ -825,9 +873,9 @@ async fn a_panic_in_a_tool_fails_the_turn_and_leaves_aborted_answers() -> TestRe
     ]);
     let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
 
-    send(&agent, "Crash");
+    send(&mut agent, "Crash");
     let failed = events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     let next = events_of_turn(&mut agent).await;
 
     assert_eq!(
@@ -861,9 +909,9 @@ async fn a_turn_stops_after_the_request_limit_and_the_next_turn_works() -> TestR
     tools.release("b");
     let mut agent = start_agent_with_request_limit(&provider, &tools, 2);
 
-    send(&agent, "Loop");
+    send(&mut agent, "Loop");
     let failed = events_of_turn(&mut agent).await;
-    send(&agent, "Again");
+    send(&mut agent, "Again");
     let next = events_of_turn(&mut agent).await;
 
     let Some(Event::TurnFailed(error)) = failed.last() else {
