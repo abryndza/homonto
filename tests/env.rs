@@ -1,4 +1,4 @@
-use harness::env::{read, read_positive_number};
+use harness::config::utils::{read, read_positive_number};
 
 #[test]
 fn read_returns_the_value_as_set() {

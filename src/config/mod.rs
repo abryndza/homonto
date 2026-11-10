@@ -1,17 +1,18 @@
 //! The settings of one run of the program. `Config::load` is the only place that reads the
 //! environment.
 
+pub mod utils;
+
 use std::{io, sync::Arc};
 
 use crate::{
-    env::{self, PositiveNumberError},
-    environment,
     provider::{
         Provider,
         openai_responses::{self, OpenAiResponsesConfig, OpenAiResponsesProvider},
     },
     tool::{self, BuildTool},
 };
+use utils::{PositiveNumberError, context, read, read_positive_number};
 
 pub(crate) const ENDPOINT_VARIABLE: &str = "AZURE_OPENAI_ENDPOINT";
 const KEY_VARIABLE: &str = "AZURE_OPENAI_KEY";
@@ -20,7 +21,7 @@ const DEFAULT_MAX_TOOL_CONCURRENCY: usize = 10;
 pub(crate) const MAX_TURN_REQUESTS_VARIABLE: &str = "HARNESS_MAX_TURN_REQUESTS";
 const DEFAULT_MAX_TURN_REQUESTS: usize = 25;
 
-const SYSTEM_PROMPT: &str = include_str!("../prompts/system.md");
+const SYSTEM_PROMPT: &str = include_str!("../../prompts/system.md");
 
 pub struct Config {
     provider: Arc<dyn Provider>,
@@ -35,14 +36,14 @@ impl Config {
     /// is an error.
     pub fn load() -> Result<Self, ConfigError> {
         let provider_config =
-            OpenAiResponsesConfig::new(env::read(ENDPOINT_VARIABLE)?, env::read(KEY_VARIABLE)?)?;
+            OpenAiResponsesConfig::new(read(ENDPOINT_VARIABLE)?, read(KEY_VARIABLE)?)?;
         let cwd = std::env::current_dir().map_err(ConfigError::WorkingDirectory)?;
 
         Ok(Self::new(
             Arc::new(OpenAiResponsesProvider::new(provider_config)),
             system_prompt(&cwd),
-            env::read_positive_number(MAX_TOOL_CONCURRENCY_VARIABLE, DEFAULT_MAX_TOOL_CONCURRENCY)?,
-            env::read_positive_number(MAX_TURN_REQUESTS_VARIABLE, DEFAULT_MAX_TURN_REQUESTS)?,
+            read_positive_number(MAX_TOOL_CONCURRENCY_VARIABLE, DEFAULT_MAX_TOOL_CONCURRENCY)?,
+            read_positive_number(MAX_TURN_REQUESTS_VARIABLE, DEFAULT_MAX_TURN_REQUESTS)?,
             Arc::new(tool::build),
         ))
     }
@@ -93,7 +94,7 @@ fn system_prompt(cwd: &std::path::Path) -> String {
     format!(
         "{}\n\n{}",
         SYSTEM_PROMPT.trim_end(),
-        environment::context(cwd, std::env::consts::OS)
+        context(cwd, std::env::consts::OS)
     )
 }
 
@@ -101,7 +102,7 @@ fn system_prompt(cwd: &std::path::Path) -> String {
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error(transparent)]
-    Env(#[from] env::Error),
+    Env(#[from] utils::Error),
 
     #[error(transparent)]
     Limit(#[from] PositiveNumberError),

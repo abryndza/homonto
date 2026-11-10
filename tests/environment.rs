@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use harness::environment::context;
+use harness::config::utils::context;
 
 #[test]
 fn context_lists_the_working_directory_and_the_operating_system() {

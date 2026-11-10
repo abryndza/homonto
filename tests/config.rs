@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use harness::{config::Config, environment};
+use harness::config::{Config, utils};
 
 #[test]
 fn system_prompt_is_the_prompt_file_followed_by_the_environment_context() {
@@ -17,7 +17,7 @@ fn system_prompt_is_the_prompt_file_followed_by_the_environment_context() {
     assert!(
         prompt.ends_with(&format!(
             "Match the language of the user's message.\n\n{}",
-            environment::context(&cwd, std::env::consts::OS)
+            utils::context(&cwd, std::env::consts::OS)
         )),
         "{prompt}"
     );

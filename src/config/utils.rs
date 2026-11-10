@@ -1,4 +1,6 @@
-use std::env::VarError;
+//! Helpers of `Config`: reading environment variables and describing the machine.
+
+use std::{env::VarError, path::Path};
 
 /// Reads the environment variable `name`. An empty value counts as missing.
 pub fn read(name: &'static str) -> Result<String, Error> {
@@ -60,4 +62,19 @@ pub struct Error {
 pub struct PositiveNumberError {
     name: &'static str,
     value: String,
+}
+
+/// The `<environment_context>` block: the working directory and the operating system.
+pub fn context(cwd: &Path, os: &str) -> String {
+    format!(
+        "<environment_context>\n  <cwd>{}</cwd>\n  <os>{}</os>\n</environment_context>",
+        escape(&cwd.to_string_lossy()),
+        escape(os),
+    )
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
