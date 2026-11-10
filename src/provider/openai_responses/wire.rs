@@ -34,6 +34,12 @@ pub(super) struct ReasoningConfig {
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum SummaryPart<'a> {
+    SummaryText { text: &'a str },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub(super) enum InputItem<'a> {
     Message {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,7 +51,7 @@ pub(super) enum InputItem<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<&'a str>,
         /// The API rejects a reasoning item without `summary`, even an empty one.
-        summary: [(); 0],
+        summary: Vec<SummaryPart<'a>>,
         encrypted_content: &'a str,
     },
     FunctionCall {
@@ -93,6 +99,12 @@ pub(super) enum StreamEvent {
     Ignored,
 }
 
+/// A part of a reasoning summary; the API has only `summary_text` parts.
+#[derive(Deserialize)]
+pub(super) struct SummaryText {
+    pub text: String,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 pub(super) enum OutputItem {
@@ -106,6 +118,7 @@ pub(super) enum OutputItem {
     Reasoning {
         id: Option<String>,
         encrypted_content: String,
+        summary: Vec<SummaryText>,
     },
     /// The streamed argument deltas are ignored: this event has the whole call.
     #[serde(rename = "function_call")]
