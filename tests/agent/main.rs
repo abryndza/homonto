@@ -197,6 +197,51 @@ async fn the_turn_ends_only_with_a_response_without_tool_calls() -> TestResult {
 }
 
 #[tokio::test]
+async fn reasoning_summary_events_reach_the_front_end_in_order_with_text_and_tool_events()
+-> TestResult {
+    let path = file_with("agent_reasoning_summary.txt", "text\n");
+    let provider = FakeProvider::answering(vec![
+        vec![
+            ModelEvent::ReasoningStarted,
+            ModelEvent::ReasoningFinished("**Plan**".to_owned()),
+            ModelEvent::ItemCompleted(reasoning("enc_1")),
+            ModelEvent::ItemCompleted(read_call("call_1", &path)),
+            done("resp_1"),
+        ],
+        vec![
+            ModelEvent::ReasoningStarted,
+            ModelEvent::ReasoningFinished("**Check**".to_owned()),
+            ModelEvent::TextChunk("Done".to_owned()),
+            done("resp_2"),
+        ],
+    ]);
+    let mut agent = start_agent(&provider);
+
+    send(&mut agent, "Read it");
+
+    assert_eq!(
+        events_of_turn(&mut agent).await,
+        vec![
+            Event::ReasoningStarted,
+            Event::ReasoningFinished("**Plan**".to_owned()),
+            started("call_1", &format!("read {}", path.display())),
+            finished_ok("call_1", "1\ttext"),
+            Event::ReasoningStarted,
+            Event::ReasoningFinished("**Check**".to_owned()),
+            Event::TextChunk("Done".to_owned()),
+            Event::TurnDone {
+                usage: Usage {
+                    input_tokens: 20,
+                    output_tokens: 10,
+                    reasoning_tokens: 0
+                }
+            },
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn answers_are_appended_in_the_order_of_the_calls() -> TestResult {
     let first = file_with("agent_order_1.txt", "one\n");
     let second = file_with("agent_order_2.txt", "two\n");

@@ -10,7 +10,7 @@ use ratatui::{
     widgets::{Block, Paragraph, Wrap},
 };
 
-use super::{Anchor, App, Status, ToolState, ViewMessage};
+use super::{Anchor, App, ReasoningState, Status, ToolState, ViewMessage};
 
 /// Where the chat was drawn, so the scroll can be limited and a click can find a tool call.
 #[derive(Debug, Default, Clone)]
@@ -192,6 +192,7 @@ fn message_lines(message: &ViewMessage) -> Vec<Line<'static>> {
             expanded,
             ..
         } => tool_call_lines(description, state, *expanded),
+        ViewMessage::Reasoning(state) => vec![reasoning_line(state)],
         ViewMessage::Error(text) => vec![Line::styled(
             format!("error: {}", printable(text)),
             Style::new().fg(Color::Red),
@@ -201,6 +202,14 @@ fn message_lines(message: &ViewMessage) -> Vec<Line<'static>> {
             Style::new().fg(Color::Red),
         )],
     }
+}
+
+fn reasoning_line(state: &ReasoningState) -> Line<'static> {
+    let text = match state {
+        ReasoningState::InProgress => "⠋ thinking".to_owned(),
+        ReasoningState::Finished(title) => format!("• {}", printable(title)),
+    };
+    Line::styled(text, Style::new().fg(Color::DarkGray))
 }
 
 fn tool_call_lines<'a>(description: &str, state: &ToolState, expanded: bool) -> Vec<Line<'a>> {

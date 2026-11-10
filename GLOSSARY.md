@@ -26,6 +26,10 @@ _Avoid_: Completion, answer
 The user stops the current turn before it ends. Work in progress is dropped and every tool call without an answer gets an aborted answer.
 _Avoid_: Interrupt, abort
 
+**Reasoning summary**:
+A short readable text from the model that sums up its reasoning, which is itself encrypted. It comes in parts. Today it is shown only as titles in the chat.
+_Avoid_: Thoughts, thinking text
+
 ### Tools
 
 **Tool**:

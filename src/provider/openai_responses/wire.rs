@@ -30,6 +30,7 @@ pub(super) enum Tool {
 #[derive(Serialize)]
 pub(super) struct ReasoningConfig {
     pub effort: &'static str,
+    pub summary: &'static str,
 }
 
 #[derive(Serialize)]
@@ -79,6 +80,12 @@ pub(super) enum InputContent<'a> {
 pub(super) enum StreamEvent {
     #[serde(rename = "response.output_text.delta")]
     OutputTextDelta { delta: String },
+
+    #[serde(rename = "response.reasoning_summary_part.added")]
+    ReasoningSummaryPartAdded,
+
+    #[serde(rename = "response.reasoning_summary_part.done")]
+    ReasoningSummaryPartDone { part: SummaryText },
 
     #[serde(rename = "response.output_item.done")]
     OutputItemDone { item: OutputItem },
