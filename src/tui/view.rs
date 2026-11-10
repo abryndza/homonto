@@ -10,7 +10,7 @@ use ratatui::{
     widgets::{Block, Paragraph, Wrap},
 };
 
-use super::{App, Status, ToolState, ViewMessage};
+use super::{Anchor, App, Status, ToolState, ViewMessage};
 
 /// Where the chat was drawn, so the scroll can be limited and a click can find a tool call.
 #[derive(Debug, Default, Clone)]
@@ -30,9 +30,18 @@ struct ToolCallLines {
 }
 
 impl ChatLayout {
-    /// How many lines the chat can be scrolled back.
-    pub(super) fn max_scroll_back(&self) -> u16 {
-        self.max_scroll_back
+    /// How many lines back from the bottom the chat was drawn.
+    pub(super) fn scroll_back(&self) -> u16 {
+        self.max_scroll_back - u16::try_from(self.top).unwrap_or(u16::MAX)
+    }
+
+    /// The row of a tool call's header from the top of the chat, negative when it is above.
+    pub(super) fn header_row(&self, message: usize) -> Option<isize> {
+        let tool_call = self
+            .tool_calls
+            .iter()
+            .find(|tool_call| tool_call.message == message)?;
+        Some(signed(tool_call.lines.start) - signed(self.top))
     }
 
     /// The message index of the tool call drawn on this screen cell, if there is one.
@@ -59,7 +68,10 @@ pub fn draw(frame: &mut Frame, app: &App) -> ChatLayout {
     let (text, tool_calls, wrapped_lines) = chat_text(app, chat.width);
     let wrapped_lines = u16::try_from(wrapped_lines).unwrap_or(u16::MAX);
     let max_scroll_back = wrapped_lines.saturating_sub(chat.height);
-    let top = max_scroll_back - app.scroll_back().min(max_scroll_back);
+    let top = app
+        .anchor()
+        .and_then(|anchor| anchored_top(anchor, &tool_calls, max_scroll_back))
+        .unwrap_or(max_scroll_back - app.scroll_back().min(max_scroll_back));
 
     let history = Paragraph::new(text).wrap(CHAT_WRAP);
     frame.render_widget(history.scroll((top, 0)), chat);
@@ -72,6 +84,19 @@ pub fn draw(frame: &mut Frame, app: &App) -> ChatLayout {
         max_scroll_back,
         tool_calls,
     }
+}
+
+/// The top line that puts the anchored header back on its row, kept inside the history.
+fn anchored_top(anchor: Anchor, tool_calls: &[ToolCallLines], max_scroll_back: u16) -> Option<u16> {
+    let tool_call = tool_calls
+        .iter()
+        .find(|tool_call| tool_call.message == anchor.message)?;
+    let top = (signed(tool_call.lines.start) - anchor.row).max(0);
+    Some(u16::try_from(top).unwrap_or(u16::MAX).min(max_scroll_back))
+}
+
+fn signed(line: usize) -> isize {
+    isize::try_from(line).unwrap_or(isize::MAX)
 }
 
 const CHAT_WRAP: Wrap = Wrap { trim: false };

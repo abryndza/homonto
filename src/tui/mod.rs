@@ -15,6 +15,15 @@ const WHEEL_LINES: u16 = 3;
 pub use run::run;
 pub use view::{ChatLayout, draw};
 
+/// A tool call header to draw on the same chat row on the next draw, so a toggle while
+/// scrolled back does not move it.
+#[derive(Debug, Clone, Copy)]
+struct Anchor {
+    message: usize,
+    /// The header's row from the top of the chat. Negative when it is above the chat.
+    row: isize,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
     User(String),
@@ -69,6 +78,7 @@ pub struct App {
     cancel: Option<CancellationToken>,
     /// The chat as last drawn, to turn a click into a tool call.
     layout: ChatLayout,
+    anchor: Option<Anchor>,
 }
 
 /// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
@@ -94,11 +104,17 @@ impl App {
         self.scroll_back
     }
 
-    /// Takes in what the last draw returned: keeps the scroll inside the history and
+    /// Takes in what the last draw returned: keeps the scroll the draw used (limited to the
+    /// history, or moved to keep an anchored header on its row), drops the anchor, and
     /// remembers where each tool call was drawn.
     pub fn apply_layout(&mut self, layout: ChatLayout) {
-        self.scroll_back = self.scroll_back.min(layout.max_scroll_back());
+        self.scroll_back = layout.scroll_back();
         self.layout = layout;
+        self.anchor = None;
+    }
+
+    fn anchor(&self) -> Option<Anchor> {
+        self.anchor
     }
 
     pub fn should_quit(&self) -> bool {
@@ -197,7 +213,19 @@ impl App {
         }) = self.messages.get_mut(index)
         {
             *expanded = !*expanded;
+            self.anchor_header(index);
         }
+    }
+
+    /// At the bottom the view follows the newest text, so nothing is anchored.
+    fn anchor_header(&mut self, message: usize) {
+        if self.scroll_back == 0 {
+            return;
+        }
+        self.anchor = self
+            .layout
+            .header_row(message)
+            .map(|row| Anchor { message, row });
     }
 
     /// Expands every tool call if any is collapsed, otherwise collapses every one.

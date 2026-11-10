@@ -992,3 +992,101 @@ fn clicks_work_while_an_answer_streams() -> TestResult {
     assert!(screen(&terminal).contains("second"));
     Ok(())
 }
+
+/// The screen row whose text holds `text`, if one does.
+fn row_of(terminal: &Terminal<TestBackend>, text: &str) -> Option<usize> {
+    let buffer = terminal.backend().buffer();
+    let width = usize::from(buffer.area.width);
+    buffer.content.chunks(width).position(|row| {
+        row.iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>()
+            .contains(text)
+    })
+}
+
+/// On a 40x10 screen: a 6-line chat over 16 history lines ("> Hi", blank, the c1 header,
+/// its line count, blank, ten answer lines, blank). Expanded, c1 shows five output lines.
+fn app_with_a_call_above_a_long_answer() -> App {
+    let mut app = app_with_finished_read("1\tone\n2\ttwo\n3\tthree\n4\tfour\n5\tfive");
+    for number in 0..10 {
+        app.apply_event(chunk(&format!("line {number}\n")));
+    }
+    app.apply_event(turn_done());
+    app
+}
+
+#[test]
+fn expanding_a_call_while_scrolled_back_keeps_its_header_on_the_same_row() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    let mut app = app_with_a_call_above_a_long_answer();
+    // 9 lines back shows history from line 1: the header is on row 1.
+    for _ in 0..9 {
+        app.handle_key(key(KeyCode::Up));
+    }
+    draw_chat(&mut app, &mut terminal)?;
+    assert_eq!(row_of(&terminal, "read a.txt"), Some(1));
+
+    mouse_on_chat(&mut app, &mut terminal, click(1, 1))?;
+
+    assert!(is_expanded(&app, "c1"));
+    assert_eq!(row_of(&terminal, "read a.txt"), Some(1));
+    assert!(screen(&terminal).contains("three"));
+    Ok(())
+}
+
+#[test]
+fn collapsing_a_call_while_scrolled_back_keeps_its_header_on_the_same_row() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    let mut app = app_with_a_call_above_a_long_answer();
+    app.handle_key(ctrl_o());
+    // Expanded, the history has 20 lines: 13 lines back puts the header on row 1.
+    for _ in 0..13 {
+        app.handle_key(key(KeyCode::Up));
+    }
+    draw_chat(&mut app, &mut terminal)?;
+    assert_eq!(row_of(&terminal, "read a.txt"), Some(1));
+
+    mouse_on_chat(&mut app, &mut terminal, click(1, 1))?;
+
+    assert!(!is_expanded(&app, "c1"));
+    assert_eq!(row_of(&terminal, "read a.txt"), Some(1));
+    assert!(screen(&terminal).contains("5 lines"));
+    Ok(())
+}
+
+#[test]
+fn toggling_a_call_at_the_bottom_keeps_the_view_at_the_bottom() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    let mut app = app_with_finished_read("1\tone\n2\ttwo\n3\tthree\n4\tfour\n5\tfive");
+    app.apply_event(chunk("line 0\nline 1\n"));
+    app.apply_event(turn_done());
+    // 8 history lines in a 6-line chat: at the bottom the header is on row 0.
+    draw_chat(&mut app, &mut terminal)?;
+    assert_eq!(row_of(&terminal, "read a.txt"), Some(0));
+
+    mouse_on_chat(&mut app, &mut terminal, click(1, 0))?;
+
+    assert!(is_expanded(&app, "c1"));
+    assert_eq!(app.scroll_back(), 0);
+    assert_eq!(row_of(&terminal, "line 1"), Some(4));
+    Ok(())
+}
+
+#[test]
+fn ctrl_o_while_scrolled_back_keeps_the_lines_back_from_the_bottom() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    let mut app = app_with_a_call_above_a_long_answer();
+    for _ in 0..9 {
+        app.handle_key(key(KeyCode::Up));
+    }
+    draw_chat(&mut app, &mut terminal)?;
+
+    app.handle_key(ctrl_o());
+    draw_chat(&mut app, &mut terminal)?;
+
+    assert!(is_expanded(&app, "c1"));
+    assert_eq!(app.scroll_back(), 9);
+    assert_eq!(row_of(&terminal, "read a.txt"), None);
+    Ok(())
+}
