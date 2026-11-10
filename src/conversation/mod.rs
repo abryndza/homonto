@@ -54,10 +54,13 @@ pub enum ResponseItem {
         id: Option<String>,
         text: String,
     },
-    /// The model's hidden reasoning, encrypted by the API. `id` as for `Assistant`.
+    /// The model's hidden reasoning, encrypted by the API, with its reasoning summary.
+    /// `id` as for `Assistant`.
     Reasoning {
         id: Option<String>,
         encrypted: String,
+        /// The text of each part of the reasoning summary; empty if the API returned none.
+        summary: Vec<String>,
     },
     /// The model's request to run a tool. `id` as for `Assistant`.
     ToolCall {

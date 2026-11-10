@@ -420,6 +420,7 @@ pub fn reasoning(encrypted: &str) -> ResponseItem {
     ResponseItem::Reasoning {
         id: None,
         encrypted: encrypted.to_owned(),
+        summary: Vec::new(),
     }
 }
 

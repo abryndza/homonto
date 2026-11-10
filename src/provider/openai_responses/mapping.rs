@@ -81,9 +81,16 @@ fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
             role: "assistant",
             content: vec![wire::InputContent::OutputText { text }],
         },
-        ResponseItem::Reasoning { id, encrypted } => wire::InputItem::Reasoning {
+        ResponseItem::Reasoning {
+            id,
+            encrypted,
+            summary,
+        } => wire::InputItem::Reasoning {
             id: id.as_deref(),
-            summary: [],
+            summary: summary
+                .iter()
+                .map(|text| wire::SummaryPart::SummaryText { text })
+                .collect(),
             encrypted_content: encrypted,
         },
         ResponseItem::ToolCall {
@@ -141,9 +148,11 @@ fn completed_item(item: wire::OutputItem) -> Option<ResponseItem> {
         wire::OutputItem::Reasoning {
             id,
             encrypted_content,
+            summary,
         } => Some(ResponseItem::Reasoning {
             id,
             encrypted: encrypted_content,
+            summary: summary.into_iter().map(|part| part.text).collect(),
         }),
         wire::OutputItem::FunctionCall {
             id,
