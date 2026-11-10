@@ -343,6 +343,33 @@ async fn assistant_message_text_is_its_output_text_parts_concatenated() -> TestR
 }
 
 #[tokio::test]
+async fn reasoning_item_without_a_summary_field_has_an_empty_summary() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with_events(&[
+        json!({
+            "type": "response.output_item.done",
+            "item": { "id": "rs_a01", "type": "reasoning", "encrypted_content": "ENCRYPTED" },
+        }),
+        completed_response(),
+    ]))
+    .await?;
+
+    let events = stream_events(&server).await?;
+
+    assert_eq!(
+        events,
+        [
+            ModelEvent::ItemCompleted(ResponseItem::Reasoning {
+                id: Some("rs_a01".to_owned()),
+                encrypted: "ENCRYPTED".to_owned(),
+                summary: Vec::new(),
+            }),
+            completed_usage(),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn message_with_only_a_refusal_yields_no_item() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(

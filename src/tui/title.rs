@@ -2,9 +2,7 @@
 
 const NO_TITLE: &str = "Thought";
 
-/// The inner text of a leading `**…**` heading, else the first non-empty line without its
-/// leading `#`. `Thought` if there is no text, or only an HTML comment placeholder after the
-/// heading.
+/// The leading `**…**` heading, else the first non-empty line without `#`; `Thought` if none.
 pub(super) fn reasoning_title(text: &str) -> String {
     let text = text.trim();
     let heading = bold_heading(text);

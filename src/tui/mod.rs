@@ -156,10 +156,8 @@ impl App {
     }
 
     /// Whether the spinner is on screen, so the loop redraws on ticks.
-    fn is_thinking(&self) -> bool {
-        self.messages
-            .iter()
-            .any(|message| matches!(message, ViewMessage::Reasoning(ReasoningState::InProgress)))
+    fn has_reasoning_in_progress(&self) -> bool {
+        self.messages.iter().any(is_reasoning_in_progress)
     }
 
     pub fn should_quit(&self) -> bool {
@@ -316,10 +314,11 @@ impl App {
     }
 
     fn finish_reasoning(&mut self, text: &str) {
-        let in_progress =
-            self.messages.iter_mut().rev().find(|message| {
-                matches!(message, ViewMessage::Reasoning(ReasoningState::InProgress))
-            });
+        let in_progress = self
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|message| is_reasoning_in_progress(message));
         if let Some(message) = in_progress {
             *message = ViewMessage::Reasoning(ReasoningState::Finished(reasoning_title(text)));
         }
@@ -365,9 +364,8 @@ impl App {
     }
 
     fn remove_unfinished_reasoning(&mut self) {
-        self.messages.retain(|message| {
-            !matches!(message, ViewMessage::Reasoning(ReasoningState::InProgress))
-        });
+        self.messages
+            .retain(|message| !is_reasoning_in_progress(message));
     }
 
     fn finish_answer(&mut self) {
@@ -400,4 +398,8 @@ impl App {
         self.status = Status::Idle;
         self.cancel = None;
     }
+}
+
+fn is_reasoning_in_progress(message: &ViewMessage) -> bool {
+    matches!(message, ViewMessage::Reasoning(ReasoningState::InProgress))
 }

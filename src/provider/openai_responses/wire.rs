@@ -125,6 +125,7 @@ pub(super) enum OutputItem {
     Reasoning {
         id: Option<String>,
         encrypted_content: String,
+        #[serde(default)]
         summary: Vec<SummaryText>,
     },
     /// The streamed argument deltas are ignored: this event has the whole call.

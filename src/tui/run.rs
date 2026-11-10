@@ -83,7 +83,7 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
             }
             Some(agent_event) = events.recv() => app.apply_event(agent_event),
             Some(idle) = turn_end(&mut agent) => agent = Some(AgentState::Idle(idle)),
-            _ = spinner.tick(), if app.is_thinking() => app.tick(),
+            _ = spinner.tick(), if app.has_reasoning_in_progress() => app.tick(),
             else => break,
         }
     }
