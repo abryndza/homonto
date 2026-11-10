@@ -16,8 +16,8 @@ use super::{Anchor, App, Status, ToolState, ViewMessage};
 #[derive(Debug, Default, Clone)]
 pub struct ChatLayout {
     area: Rect,
-    /// The first wrapped line drawn.
-    top: usize,
+    /// The first wrapped line drawn. Never past `max_scroll_back`.
+    top: u16,
     max_scroll_back: u16,
     tool_calls: Vec<ToolCallLines>,
 }
@@ -26,22 +26,25 @@ pub struct ChatLayout {
 #[derive(Debug, Clone)]
 struct ToolCallLines {
     message: usize,
-    lines: Range<usize>,
+    wrapped: Range<usize>,
+}
+
+/// The chat lines, the wrapped lines each tool call takes, and the number of wrapped lines.
+struct ChatText {
+    text: Text<'static>,
+    tool_calls: Vec<ToolCallLines>,
+    wrapped_lines: usize,
 }
 
 impl ChatLayout {
     /// How many lines back from the bottom the chat was drawn.
     pub(super) fn scroll_back(&self) -> u16 {
-        self.max_scroll_back - u16::try_from(self.top).unwrap_or(u16::MAX)
+        self.max_scroll_back - self.top
     }
 
     /// The row of a tool call's header from the top of the chat, negative when it is above.
     pub(super) fn header_row(&self, message: usize) -> Option<isize> {
-        let tool_call = self
-            .tool_calls
-            .iter()
-            .find(|tool_call| tool_call.message == message)?;
-        Some(signed(tool_call.lines.start) - signed(self.top))
+        Some(signed(header_line(&self.tool_calls, message)?) - signed(usize::from(self.top)))
     }
 
     /// The message index of the tool call drawn on this screen cell, if there is one.
@@ -49,10 +52,10 @@ impl ChatLayout {
         if !self.area.contains(Position::new(column, row)) {
             return None;
         }
-        let line = usize::from(row - self.area.y) + self.top;
+        let line = usize::from(row - self.area.y) + usize::from(self.top);
         self.tool_calls
             .iter()
-            .find(|tool_call| tool_call.lines.contains(&line))
+            .find(|tool_call| tool_call.wrapped.contains(&line))
             .map(|tool_call| tool_call.message)
     }
 }
@@ -65,7 +68,11 @@ pub fn draw(frame: &mut Frame, app: &App) -> ChatLayout {
     ])
     .areas(frame.area());
 
-    let (text, tool_calls, wrapped_lines) = chat_text(app, chat.width);
+    let ChatText {
+        text,
+        tool_calls,
+        wrapped_lines,
+    } = chat_text(app, chat.width);
     let wrapped_lines = u16::try_from(wrapped_lines).unwrap_or(u16::MAX);
     let max_scroll_back = wrapped_lines.saturating_sub(chat.height);
     let top = app
@@ -80,7 +87,7 @@ pub fn draw(frame: &mut Frame, app: &App) -> ChatLayout {
 
     ChatLayout {
         area: chat,
-        top: usize::from(top),
+        top,
         max_scroll_back,
         tool_calls,
     }
@@ -88,11 +95,16 @@ pub fn draw(frame: &mut Frame, app: &App) -> ChatLayout {
 
 /// The top line that puts the anchored header back on its row, kept inside the history.
 fn anchored_top(anchor: Anchor, tool_calls: &[ToolCallLines], max_scroll_back: u16) -> Option<u16> {
-    let tool_call = tool_calls
-        .iter()
-        .find(|tool_call| tool_call.message == anchor.message)?;
-    let top = (signed(tool_call.lines.start) - anchor.row).max(0);
+    let top = (signed(header_line(tool_calls, anchor.message)?) - anchor.row).max(0);
     Some(u16::try_from(top).unwrap_or(u16::MAX).min(max_scroll_back))
+}
+
+/// The wrapped line a tool call's header starts on.
+fn header_line(tool_calls: &[ToolCallLines], message: usize) -> Option<usize> {
+    tool_calls
+        .iter()
+        .find(|tool_call| tool_call.message == message)
+        .map(|tool_call| tool_call.wrapped.start)
 }
 
 fn signed(line: usize) -> isize {
@@ -135,8 +147,7 @@ fn printable(text: &str) -> String {
         .collect()
 }
 
-/// The chat lines, the wrapped lines each tool call takes, and the number of wrapped lines.
-fn chat_text(app: &App, width: u16) -> (Text<'static>, Vec<ToolCallLines>, usize) {
+fn chat_text(app: &App, width: u16) -> ChatText {
     let mut lines = Vec::new();
     let mut tool_calls = Vec::new();
     let mut wrapped = 0;
@@ -150,7 +161,7 @@ fn chat_text(app: &App, width: u16) -> (Text<'static>, Vec<ToolCallLines>, usize
         if matches!(message, ViewMessage::ToolCall { .. }) {
             tool_calls.push(ToolCallLines {
                 message: index,
-                lines: start..wrapped,
+                wrapped: start..wrapped,
             });
         }
         let separator = Line::default();
@@ -158,7 +169,11 @@ fn chat_text(app: &App, width: u16) -> (Text<'static>, Vec<ToolCallLines>, usize
         lines.push(separator);
     }
 
-    (Text::from(lines), tool_calls, wrapped)
+    ChatText {
+        text: Text::from(lines),
+        tool_calls,
+        wrapped_lines: wrapped,
+    }
 }
 
 fn message_lines(message: &ViewMessage) -> Vec<Line<'static>> {

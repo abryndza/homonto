@@ -42,6 +42,19 @@ pub enum ViewMessage {
     Interrupted,
 }
 
+impl ViewMessage {
+    /// Whether a tool call shows its output; `None` for other messages.
+    fn expanded_mut(&mut self) -> Option<&mut bool> {
+        match self {
+            ViewMessage::ToolCall { expanded, .. } => Some(expanded),
+            ViewMessage::User(_)
+            | ViewMessage::Assistant { .. }
+            | ViewMessage::Error(_)
+            | ViewMessage::Interrupted => None,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ToolState {
     Running,
@@ -230,19 +243,14 @@ impl App {
 
     /// Expands every tool call if any is collapsed, otherwise collapses every one.
     fn toggle_all_tool_calls(&mut self) {
-        let any_collapsed = self.messages.iter().any(|message| {
-            matches!(
-                message,
-                ViewMessage::ToolCall {
-                    expanded: false,
-                    ..
-                }
-            )
-        });
-        for message in &mut self.messages {
-            if let ViewMessage::ToolCall { expanded, .. } = message {
-                *expanded = any_collapsed;
-            }
+        let tool_calls: Vec<&mut bool> = self
+            .messages
+            .iter_mut()
+            .filter_map(ViewMessage::expanded_mut)
+            .collect();
+        let any_collapsed = tool_calls.iter().any(|expanded| !**expanded);
+        for expanded in tool_calls {
+            *expanded = any_collapsed;
         }
     }
 
