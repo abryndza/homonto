@@ -486,9 +486,12 @@ async fn glob_sorts_files_and_directories_together() {
 
 #[tokio::test]
 async fn glob_with_a_null_path_searches_the_working_directory() {
-    let output = glob_call("Cargo.toml", json!(null)).await;
+    let output = glob_call("Cargo.toml", json!(null))
+        .await
+        .expect("glob works");
 
-    assert_eq!(output, Ok(ToolOutput::new("Cargo.toml")));
+    // The walk may stop early in a big working directory, so only the first line is checked.
+    assert_eq!(output.text().lines().next(), Some("Cargo.toml"));
 }
 
 #[tokio::test]
@@ -729,4 +732,81 @@ async fn glob_call(pattern: &str, path: Value) -> Result<ToolOutput, ToolError> 
         Ok(call) => call.run().await,
         Err(error) => Err(error),
     }
+}
+
+const CUT_NOTICE: &str = "[Cut at the limit of 100 files. Use a narrower pattern or path.]";
+const STOPPED_NOTICE: &str =
+    "[Stopped after 1000 entries; the result is incomplete. Use a narrower path.]";
+
+/// `count` files named `f0000.txt`, `f0001.txt`, ..., the higher the number the newer.
+fn numbered_files(tree: &Tree, count: u64) -> Vec<String> {
+    (0..count)
+        .map(|number| {
+            let name = format!("f{number:04}.txt");
+            tree.file(&name);
+            tree.mtime(&name, number + 1);
+            name
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn glob_cuts_at_100_results_after_sorting_all_matches_and_says_so() {
+    let tree = Tree::new("glob_cut");
+    let names = numbered_files(&tree, 150);
+
+    let newest: Vec<&str> = names.iter().rev().take(100).map(String::as_str).collect();
+    let expected = format!("{}\n{CUT_NOTICE}", tree.lines(&newest).unwrap().text());
+    assert_eq!(tree.glob("*.txt").await, Ok(ToolOutput::new(expected)));
+}
+
+#[tokio::test]
+async fn glob_with_exactly_100_matches_has_no_notice() {
+    let tree = Tree::new("glob_exact_limit");
+    let names = numbered_files(&tree, 100);
+
+    let newest: Vec<&str> = names.iter().rev().map(String::as_str).collect();
+    assert_eq!(tree.glob("*.txt").await, tree.lines(&newest));
+}
+
+#[tokio::test]
+async fn glob_stops_the_walk_after_1000_entries_and_says_so() {
+    let tree = Tree::new("glob_walk_limit");
+    tree.file("a.md");
+    for number in 0..1005 {
+        tree.file(&format!("big/{number:04}.txt"));
+    }
+
+    let expected = format!("{}\n{STOPPED_NOTICE}", tree.shown("a.md"));
+    assert_eq!(tree.glob("*.md").await, Ok(ToolOutput::new(expected)));
+}
+
+#[tokio::test]
+async fn glob_visiting_exactly_1000_entries_has_no_notice() {
+    let tree = Tree::new("glob_walk_exact_limit");
+    numbered_files(&tree, 1000);
+
+    assert_eq!(
+        tree.glob("*.md").await,
+        Ok(ToolOutput::new("No files found"))
+    );
+}
+
+#[tokio::test]
+async fn glob_shows_both_notices_when_both_limits_apply() {
+    let tree = Tree::new("glob_both_limits");
+    let names = numbered_files(&tree, 1100);
+
+    // The walk is in name order, so it collects the 1000 oldest files.
+    let newest: Vec<&str> = names[..1000]
+        .iter()
+        .rev()
+        .take(100)
+        .map(String::as_str)
+        .collect();
+    let expected = format!(
+        "{}\n{CUT_NOTICE}\n{STOPPED_NOTICE}",
+        tree.lines(&newest).unwrap().text()
+    );
+    assert_eq!(tree.glob("*.txt").await, Ok(ToolOutput::new(expected)));
 }
