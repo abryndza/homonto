@@ -3,13 +3,14 @@
 mod run;
 mod view;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::Event;
 
 const PAGE_LINES: u16 = 10;
+const WHEEL_LINES: u16 = 3;
 
 pub use run::run;
 pub use view::draw;
@@ -168,6 +169,15 @@ impl App {
             user_message: text,
             cancel,
         })
+    }
+
+    /// A mouse event. The wheel scrolls the chat wherever the pointer is; the rest is ignored.
+    pub fn handle_mouse(&mut self, mouse: MouseEvent) {
+        match mouse.kind {
+            MouseEventKind::ScrollUp => self.scroll_up(WHEEL_LINES),
+            MouseEventKind::ScrollDown => self.scroll_down(WHEEL_LINES),
+            _ => {}
+        }
     }
 
     fn scroll_up(&mut self, lines: u16) {

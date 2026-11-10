@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use harness::{
     agent::{Event, TurnError},
     provider::{ProviderError, Usage},
@@ -629,5 +629,102 @@ fn the_status_line_mentions_ctrl_o() -> TestResult {
     let app = App::default();
 
     assert!(rendered(&app)?.contains("Ctrl+O"));
+    Ok(())
+}
+
+fn wheel(kind: MouseEventKind) -> MouseEvent {
+    MouseEvent {
+        kind,
+        column: 0,
+        row: 0,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+fn draw_chat(app: &mut App, terminal: &mut Terminal<TestBackend>) -> TestResult {
+    let mut max_scroll_back = 0;
+    terminal.draw(|frame| max_scroll_back = draw(frame, app))?;
+    app.limit_scroll(max_scroll_back);
+    Ok(())
+}
+
+fn app_with_long_history() -> App {
+    let mut app = app_waiting_for_answer();
+    for number in 0..30 {
+        app.apply_event(chunk(&format!("line {number}\n")));
+    }
+    app
+}
+
+#[test]
+fn wheel_scrolls_the_chat_by_three_lines_per_notch() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    let mut app = app_with_long_history();
+    draw_chat(&mut app, &mut terminal)?;
+
+    app.handle_mouse(wheel(MouseEventKind::ScrollUp));
+    draw_chat(&mut app, &mut terminal)?;
+    assert_eq!(app.scroll_back(), 3);
+    app.handle_mouse(wheel(MouseEventKind::ScrollUp));
+    draw_chat(&mut app, &mut terminal)?;
+    assert_eq!(app.scroll_back(), 6);
+
+    app.handle_mouse(wheel(MouseEventKind::ScrollDown));
+    draw_chat(&mut app, &mut terminal)?;
+    assert_eq!(app.scroll_back(), 3);
+    Ok(())
+}
+
+#[test]
+fn wheel_scrolls_wherever_the_pointer_is() -> TestResult {
+    let mut app = App::default();
+
+    app.handle_mouse(MouseEvent {
+        row: 9,
+        column: 5,
+        ..wheel(MouseEventKind::ScrollUp)
+    });
+
+    assert_eq!(app.scroll_back(), 3);
+    Ok(())
+}
+
+#[test]
+fn wheel_down_at_the_bottom_stays_at_the_bottom() -> TestResult {
+    let mut app = App::default();
+
+    app.handle_mouse(wheel(MouseEventKind::ScrollDown));
+
+    assert_eq!(app.scroll_back(), 0);
+    Ok(())
+}
+
+#[test]
+fn wheel_scroll_is_limited_to_the_history_length() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    let mut app = app_with_long_history();
+    draw_chat(&mut app, &mut terminal)?;
+    for _ in 0..50 {
+        app.handle_mouse(wheel(MouseEventKind::ScrollUp));
+    }
+    draw_chat(&mut app, &mut terminal)?;
+    let limit = app.scroll_back();
+
+    app.handle_mouse(wheel(MouseEventKind::ScrollUp));
+    draw_chat(&mut app, &mut terminal)?;
+
+    assert_eq!(app.scroll_back(), limit);
+    assert!(limit > 3 && limit < 150);
+    Ok(())
+}
+
+#[test]
+fn other_mouse_events_are_ignored() -> TestResult {
+    let mut app = App::default();
+
+    app.handle_mouse(wheel(MouseEventKind::Down(MouseButton::Left)));
+    app.handle_mouse(wheel(MouseEventKind::Moved));
+
+    assert_eq!(app.scroll_back(), 0);
     Ok(())
 }

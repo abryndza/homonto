@@ -1,8 +1,11 @@
 //! The TUI event loop: keys, agent events and the end of a turn in, a redraw after each.
 
-use std::{future::Future, io, pin::Pin, sync::Arc, thread};
+use std::{future::Future, io, panic, pin::Pin, sync::Arc, thread};
 
-use crossterm::event::{self, Event as TerminalEvent, KeyEventKind};
+use crossterm::{
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event as TerminalEvent, KeyEventKind},
+    execute,
+};
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc;
 
@@ -13,11 +16,23 @@ use crate::{agent::Agent, config::Config};
 /// including a panic (`ratatui::init` installs the hook).
 pub async fn run(config: Arc<Config>) -> io::Result<()> {
     let mut terminal = ratatui::init();
+    install_mouse_capture_panic_hook();
+    execute!(io::stdout(), EnableMouseCapture)?;
 
     let result = event_loop(&mut terminal, config).await;
 
+    let _ = execute!(io::stdout(), DisableMouseCapture);
     ratatui::restore();
     result
+}
+
+/// Turns mouse capture off, then calls the hook `ratatui::init` installed.
+fn install_mouse_capture_panic_hook() {
+    let previous = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        let _ = execute!(io::stdout(), DisableMouseCapture);
+        previous(info);
+    }));
 }
 
 /// The agent between turns, or its running turn, which holds it and gives it back at the end.
@@ -41,11 +56,14 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
 
         tokio::select! {
             Some(terminal_event) = terminal_events.recv() => {
-                if let TerminalEvent::Key(key) = terminal_event?
-                    && key.kind == KeyEventKind::Press
-                    && let Some(new_turn) = app.handle_key(key)
-                {
-                    agent = agent.map(|state| start_turn(state, new_turn));
+                match terminal_event? {
+                    TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => {
+                        if let Some(new_turn) = app.handle_key(key) {
+                            agent = agent.map(|state| start_turn(state, new_turn));
+                        }
+                    }
+                    TerminalEvent::Mouse(mouse) => app.handle_mouse(mouse),
+                    _ => {}
                 }
             }
             Some(agent_event) = events.recv() => app.apply_event(agent_event),
