@@ -527,6 +527,72 @@ async fn glob_does_not_follow_symlinks() {
 }
 
 #[tokio::test]
+async fn glob_respects_gitignore_inside_a_git_repository() {
+    let tree = Tree::new("glob_gitignore");
+    tree.write(".gitignore", "target/\n*.log\n");
+    tree.file("target/out.o");
+    tree.file("debug.log");
+    tree.file("src/main.rs");
+
+    tree.mtime(".gitignore", 1);
+    tree.mtime("src/main.rs", 2);
+
+    assert_eq!(
+        tree.glob("**/*.*").await,
+        tree.lines(&["src/main.rs", ".gitignore"])
+    );
+}
+
+#[tokio::test]
+async fn glob_respects_git_info_exclude() {
+    let tree = Tree::new("glob_exclude");
+    tree.write(".git/info/exclude", "secret.txt\n");
+    tree.file("secret.txt");
+    tree.file("open.txt");
+
+    assert_eq!(tree.glob("*.txt").await, tree.lines(&["open.txt"]));
+}
+
+#[tokio::test]
+async fn glob_does_not_apply_gitignore_outside_a_git_repository() {
+    // The scratch dir is inside this repository, so use a directory outside any.
+    let root = std::env::temp_dir().join("harness_glob_no_repo");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("dir");
+    fs::write(root.join(".gitignore"), "*.log\n").expect("gitignore");
+    fs::write(root.join("debug.log"), "").expect("file");
+
+    let output = glob_call("*.log", json!(root)).await;
+
+    assert_eq!(
+        output,
+        Ok(ToolOutput::new(
+            root.join("debug.log").display().to_string()
+        ))
+    );
+}
+
+#[tokio::test]
+async fn glob_respects_ignore_files() {
+    let tree = Tree::new("glob_ignore_file");
+    tree.write(".ignore", "*.tmp\n");
+    tree.file("a.tmp");
+    tree.file("a.txt");
+
+    assert_eq!(tree.glob("a.*").await, tree.lines(&["a.txt"]));
+}
+
+#[tokio::test]
+async fn glob_never_lists_the_git_directory() {
+    let tree = Tree::new("glob_git_dir");
+    tree.file(".git/HEAD");
+    tree.file(".github/ci.yml");
+
+    assert_eq!(tree.glob(".git*/**").await, tree.lines(&[".github/ci.yml"]));
+    assert_eq!(tree.glob(".git*").await, tree.lines(&[".github/"]));
+}
+
+#[tokio::test]
 async fn glob_without_matches_is_a_normal_output() {
     let tree = Tree::new("glob_none");
 
@@ -623,6 +689,13 @@ impl Tree {
         let path = self.root.join(relative);
         fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
         fs::write(path, "").expect("file");
+    }
+
+    /// Creates a file with the given content and the directories above it.
+    fn write(&self, relative: &str, content: &str) {
+        let path = self.root.join(relative);
+        fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        fs::write(path, content).expect("file");
     }
 
     fn mtime(&self, relative: &str, seconds: u64) {
