@@ -1,9 +1,7 @@
 use std::time::Duration;
 
-use crate::env;
+use crate::config::ENDPOINT_VARIABLE;
 
-const ENDPOINT_VAR: &str = "AZURE_OPENAI_ENDPOINT";
-const KEY_VAR: &str = "AZURE_OPENAI_KEY";
 /// Same default as Codex.
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -16,11 +14,6 @@ pub struct OpenAiResponsesConfig {
 }
 
 impl OpenAiResponsesConfig {
-    /// Builds the config from the process environment.
-    pub fn from_env() -> Result<Self, ConfigError> {
-        Self::new(env::read(ENDPOINT_VAR)?, env::read(KEY_VAR)?)
-    }
-
     /// Builds the config for `endpoint`, e.g. `https://example.openai.azure.com`.
     pub fn new(endpoint: String, api_key: String) -> Result<Self, ConfigError> {
         Ok(Self {
@@ -46,12 +39,9 @@ fn api_root(mut value: String) -> Result<String, ConfigError> {
     }
 }
 
-/// An environment variable the config needs is missing or empty, or the endpoint is not valid.
+/// The endpoint is not valid.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error(transparent)]
-    Env(#[from] env::Error),
-
-    #[error("{ENDPOINT_VAR}: not an http(s) URL: {0}")]
+    #[error("{ENDPOINT_VARIABLE}: not an http(s) URL: {0}")]
     NotHttpUrl(String),
 }

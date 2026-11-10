@@ -8,18 +8,14 @@ use tokio::sync::mpsc;
 
 use super::{App, view::draw};
 use crate::{
-    agent::{self, Agent, Config},
-    provider::Provider,
+    agent::{self, Agent},
+    config::Config,
 };
 
 /// Runs the chat until the user quits. The terminal is restored on every exit,
 /// including a panic (`ratatui::init` installs the hook).
-pub async fn run(
-    provider: Arc<dyn Provider>,
-    system_prompt: String,
-    config: Config,
-) -> io::Result<()> {
-    let agent = agent::spawn(provider, system_prompt, config);
+pub async fn run(config: Arc<Config>) -> io::Result<()> {
+    let agent = agent::spawn(config);
     let mut terminal = ratatui::init();
 
     let result = event_loop(&mut terminal, agent).await;

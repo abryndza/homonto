@@ -7,43 +7,11 @@ use std::sync::Arc;
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
+    config::{Config, MAX_TURN_REQUESTS_VARIABLE},
     conversation::{Conversation, ResponseItem},
-    env::{self, PositiveNumberError},
     provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
-    tool::{self, BuildTool},
 };
 use tool_calls::{Finished, ToolCalls};
-
-const MAX_TOOL_CONCURRENCY_VARIABLE: &str = "HARNESS_MAX_TOOL_CONCURRENCY";
-const DEFAULT_MAX_TOOL_CONCURRENCY: usize = 10;
-const MAX_TURN_REQUESTS_VARIABLE: &str = "HARNESS_MAX_TURN_REQUESTS";
-const DEFAULT_MAX_TURN_REQUESTS: usize = 25;
-
-/// How the agent runs tool calls.
-pub struct Config {
-    /// The most tool calls that run at the same time.
-    pub max_tool_concurrency: usize,
-    /// The most requests to the model in one turn.
-    pub max_turn_requests: usize,
-    pub build_tool: BuildTool,
-}
-
-impl Config {
-    /// The limits from the environment, with the built-in tools. A wrong value is an error.
-    pub fn from_env() -> Result<Self, PositiveNumberError> {
-        Ok(Self {
-            max_tool_concurrency: env::read_positive_number(
-                MAX_TOOL_CONCURRENCY_VARIABLE,
-                DEFAULT_MAX_TOOL_CONCURRENCY,
-            )?,
-            max_turn_requests: env::read_positive_number(
-                MAX_TURN_REQUESTS_VARIABLE,
-                DEFAULT_MAX_TURN_REQUESTS,
-            )?,
-            build_tool: Arc::new(tool::build),
-        })
-    }
-}
 
 /// What the front end tells the agent.
 #[derive(Debug, PartialEq, Eq)]
@@ -96,17 +64,11 @@ pub struct Agent {
     pub task: JoinHandle<()>,
 }
 
-pub fn spawn(provider: Arc<dyn Provider>, system_prompt: String, config: Config) -> Agent {
+pub fn spawn(config: Arc<Config>) -> Agent {
     let (commands, command_receiver) = mpsc::unbounded_channel();
     let (event_sender, events) = mpsc::unbounded_channel();
-    let conversation = Conversation::new(system_prompt, Vec::new());
-    let task = tokio::spawn(run(
-        provider,
-        config,
-        conversation,
-        command_receiver,
-        event_sender,
-    ));
+    let conversation = Conversation::new(config.system_prompt().to_owned(), Vec::new());
+    let task = tokio::spawn(run(config, conversation, command_receiver, event_sender));
 
     Agent {
         commands,
@@ -116,8 +78,7 @@ pub fn spawn(provider: Arc<dyn Provider>, system_prompt: String, config: Config)
 }
 
 async fn run(
-    provider: Arc<dyn Provider>,
-    config: Config,
+    config: Arc<Config>,
     mut conversation: Conversation,
     mut commands: mpsc::UnboundedReceiver<Command>,
     events: mpsc::UnboundedSender<Event>,
@@ -126,6 +87,8 @@ async fn run(
         match command {
             Command::UserMessage(text) => {
                 conversation.items.push(ResponseItem::User { text });
+                // Asked for each turn, so that the provider can change between turns.
+                let provider = config.provider();
                 let turn = run_turn(
                     provider.as_ref(),
                     &config,
@@ -168,7 +131,7 @@ impl From<ProviderError> for Stop {
 }
 
 /// Everything between a user message and the final answer: send a request, read the response,
-/// and ask the model again after a response with tool calls, up to `max_turn_requests` times.
+/// and ask the model again after a response with tool calls, up to `max_turn_requests()` times.
 /// A failed or cancelled turn keeps what happened, and every tool call it left without an
 /// answer gets an aborted answer. Returning drops the stream, which cancels the response.
 async fn run_turn(
@@ -181,7 +144,7 @@ async fn run_turn(
     let mut usage = Usage::default();
 
     let stop = 'requests: {
-        for _ in 1..=config.max_turn_requests {
+        for _ in 1..=config.max_turn_requests() {
             let mut stream = match connect(provider, conversation, commands).await {
                 Ok(stream) => stream,
                 Err(stop) => break 'requests stop,
@@ -217,7 +180,7 @@ async fn run_turn(
 
         // The answers of the last response are in the conversation, so it stays valid.
         Stop::Failed(TurnError::TooManyRequests {
-            limit: config.max_turn_requests,
+            limit: config.max_turn_requests(),
         })
     };
 

@@ -16,10 +16,11 @@ use serde_json::json;
 use tokio::sync::{Notify, mpsc};
 
 use harness::{
-    agent::{Agent, Command, Config, Event, spawn},
+    agent::{Agent, Command, Event, spawn},
+    config::Config,
     conversation::{Conversation, ResponseItem},
     provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
-    tool::{self, ToolCall, ToolError, ToolOutput},
+    tool::{self, BuildTool, ToolCall, ToolError, ToolOutput},
 };
 
 pub type TestResult = Result<(), Box<dyn Error>>;
@@ -129,12 +130,17 @@ impl Provider for FakeProvider {
     }
 }
 
+// The default limits of the program.
+const MAX_TOOL_CONCURRENCY: usize = 10;
+const MAX_TURN_REQUESTS: usize = 25;
+
 pub fn start_agent(provider: &Arc<FakeProvider>) -> Agent {
-    spawn(
-        provider.clone(),
-        "You are a helpful assistant.".to_owned(),
-        Config::from_env().expect("the test environment sets no tool limits"),
-    )
+    spawn(config(
+        provider,
+        MAX_TOOL_CONCURRENCY,
+        MAX_TURN_REQUESTS,
+        Arc::new(tool::build),
+    ))
 }
 
 pub fn start_agent_with_waiting_tools(
@@ -142,11 +148,12 @@ pub fn start_agent_with_waiting_tools(
     tools: &WaitingTools,
     max_tool_concurrency: usize,
 ) -> Agent {
-    spawn(
-        provider.clone(),
-        "You are a helpful assistant.".to_owned(),
-        tools.config(max_tool_concurrency, 25),
-    )
+    spawn(config(
+        provider,
+        max_tool_concurrency,
+        MAX_TURN_REQUESTS,
+        tools.build_tool(),
+    ))
 }
 
 pub fn start_agent_with_request_limit(
@@ -154,11 +161,27 @@ pub fn start_agent_with_request_limit(
     tools: &WaitingTools,
     max_turn_requests: usize,
 ) -> Agent {
-    spawn(
+    spawn(config(
+        provider,
+        MAX_TOOL_CONCURRENCY,
+        max_turn_requests,
+        tools.build_tool(),
+    ))
+}
+
+fn config(
+    provider: &Arc<FakeProvider>,
+    max_tool_concurrency: usize,
+    max_turn_requests: usize,
+    build_tool: BuildTool,
+) -> Arc<Config> {
+    Arc::new(Config::new(
         provider.clone(),
         "You are a helpful assistant.".to_owned(),
-        tools.config(10, max_turn_requests),
-    )
+        max_tool_concurrency,
+        max_turn_requests,
+        build_tool,
+    ))
 }
 
 /// The tool `wait`, which the fake provider can call: it runs until the test releases its
@@ -193,20 +216,16 @@ impl WaitingTools {
         Self { shared, started }
     }
 
-    fn config(&self, max_tool_concurrency: usize, max_turn_requests: usize) -> Config {
+    fn build_tool(&self) -> BuildTool {
         let shared = self.shared.clone();
-        Config {
-            max_tool_concurrency,
-            max_turn_requests,
-            build_tool: Arc::new(move |name, arguments| match name {
-                "wait" => Ok(Box::new(Waiting {
-                    label: arguments.to_owned(),
-                    shared: shared.clone(),
-                })),
-                "panic" => Ok(Box::new(Panicking)),
-                _ => tool::build(name, arguments),
-            }),
-        }
+        Arc::new(move |name, arguments| match name {
+            "wait" => Ok(Box::new(Waiting {
+                label: arguments.to_owned(),
+                shared: shared.clone(),
+            })),
+            "panic" => Ok(Box::new(Panicking)),
+            _ => tool::build(name, arguments),
+        })
     }
 
     /// The label of the next call that started running.

@@ -8,8 +8,9 @@ use tokio::{
     task::{JoinError, JoinSet},
 };
 
-use super::{Config, Event, TurnError};
+use super::{Event, TurnError};
 use crate::{
+    config::Config,
     conversation::ResponseItem,
     tool::{BuildTool, ToolCall, ToolError, ToolOutput},
 };
@@ -33,8 +34,8 @@ pub(super) struct ToolCalls {
 impl ToolCalls {
     pub(super) fn new(config: &Config, events: mpsc::UnboundedSender<Event>) -> Self {
         Self {
-            build_tool: config.build_tool.clone(),
-            permits: Arc::new(Semaphore::new(config.max_tool_concurrency)),
+            build_tool: config.build_tool().clone(),
+            permits: Arc::new(Semaphore::new(config.max_tool_concurrency())),
             running: JoinSet::new(),
             calls: Vec::new(),
             events,
