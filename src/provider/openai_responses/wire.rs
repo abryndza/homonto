@@ -30,6 +30,7 @@ pub(super) enum Tool {
 #[derive(Serialize)]
 pub(super) struct ReasoningConfig {
     pub effort: &'static str,
+    pub summary: &'static str,
 }
 
 #[derive(Serialize)]

@@ -9,6 +9,7 @@ use crate::{
 
 const MODEL: &str = "gpt-5-mini";
 const REASONING_EFFORT: &str = "low";
+const REASONING_SUMMARY: &str = "auto";
 
 pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
     wire::Request {
@@ -22,6 +23,7 @@ pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
         include: ["reasoning.encrypted_content"],
         reasoning: wire::ReasoningConfig {
             effort: REASONING_EFFORT,
+            summary: REASONING_SUMMARY,
         },
         // Sent with every request, also with `previous_response_id`: it is not verified that the
         // API keeps the tools of the earlier response.

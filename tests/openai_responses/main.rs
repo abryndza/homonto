@@ -73,14 +73,17 @@ async fn request_sends_the_api_key_header() -> TestResult {
 }
 
 #[tokio::test]
-async fn request_asks_gpt_5_mini_for_low_reasoning_effort() -> TestResult {
+async fn request_asks_gpt_5_mini_for_low_reasoning_effort_with_an_auto_summary() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
     provider(server.base_url()).stream(&question()).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["model"], json!("gpt-5-mini"));
-    assert_eq!(body["reasoning"], json!({ "effort": "low" }));
+    assert_eq!(
+        body["reasoning"],
+        json!({ "effort": "low", "summary": "auto" })
+    );
     Ok(())
 }
 
