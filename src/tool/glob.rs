@@ -1,0 +1,171 @@
+//! The `glob` tool: files and directories whose path matches a glob pattern, newest first.
+
+use std::{io, path::Path, time::SystemTime};
+
+use async_trait::async_trait;
+use globset::{GlobBuilder, GlobMatcher};
+use ignore::WalkBuilder;
+use serde::Deserialize;
+use serde_json::json;
+
+use super::{ToolCall, ToolError, ToolOutput, ToolSpec, parse_arguments};
+
+pub(super) fn spec() -> ToolSpec {
+    ToolSpec {
+        name: "glob",
+        description: "Finds files and directories whose path matches a glob pattern and \
+                      returns them one per line, newest first. A directory ends with `/`. \
+                      `*` stays inside one directory, `**` matches at any depth. The pattern \
+                      is case-sensitive and matched against the path relative to the searched \
+                      directory.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "pattern": {
+                    "type": "string",
+                    "description": "Glob pattern, for example `**/*.rs` or `src/**/mod.rs`.",
+                },
+                "path": {
+                    "type": ["string", "null"],
+                    "description": "Directory to search in. A relative path starts at the \
+                                    working directory. null searches the working directory.",
+                },
+            },
+            "required": ["pattern", "path"],
+            "additionalProperties": false,
+        }),
+    }
+}
+
+pub(super) fn build(arguments: &str) -> Result<Box<dyn ToolCall>, ToolError> {
+    Ok(Box::new(Glob {
+        arguments: parse_arguments(arguments)?,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GlobArguments {
+    pattern: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    path: Option<String>,
+}
+
+struct Glob {
+    arguments: GlobArguments,
+}
+
+#[async_trait]
+impl ToolCall for Glob {
+    fn is_concurrency_safe(&self) -> bool {
+        true
+    }
+
+    fn describe(&self) -> String {
+        match &self.arguments.path {
+            Some(path) => format!("glob {} in {path}", self.arguments.pattern),
+            None => format!("glob {}", self.arguments.pattern),
+        }
+    }
+
+    async fn run(self: Box<Self>) -> Result<ToolOutput, ToolError> {
+        let GlobArguments { pattern, path } = self.arguments;
+        let matcher = compile(&pattern)?;
+        tokio::task::spawn_blocking(move || search(&matcher, path.as_deref()))
+            .await
+            .map_err(|error| ToolError::Failed(format!("the search failed: {error}")))?
+    }
+}
+
+fn compile(pattern: &str) -> Result<GlobMatcher, ToolError> {
+    GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .case_insensitive(false)
+        .build()
+        .map(|glob| glob.compile_matcher())
+        .map_err(|error| ToolError::Failed(format!("invalid pattern: {error}")))
+}
+
+/// One matching entry.
+struct Found {
+    modified: SystemTime,
+    shown: String,
+}
+
+fn search(matcher: &GlobMatcher, path: Option<&str>) -> Result<ToolOutput, ToolError> {
+    let working_dir = std::env::current_dir()
+        .map_err(|error| ToolError::Failed(format!("no working directory: {error}")))?;
+    let root = match path {
+        Some(path) => working_dir.join(path),
+        None => working_dir.clone(),
+    };
+    check_directory(&root, path.unwrap_or("."))?;
+
+    let mut found = walk(matcher, &root, &working_dir);
+    found.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| a.shown.cmp(&b.shown))
+    });
+
+    if found.is_empty() {
+        return Ok(ToolOutput::new("No files found"));
+    }
+    let lines: Vec<String> = found.into_iter().map(|entry| entry.shown).collect();
+    Ok(ToolOutput::new(lines.join("\n")))
+}
+
+fn check_directory(root: &Path, given: &str) -> Result<(), ToolError> {
+    match std::fs::metadata(root) {
+        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Ok(_) => Err(ToolError::Failed(format!("not a directory: {given}"))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Err(ToolError::Failed(format!("directory not found: {given}")))
+        }
+        Err(error) => Err(ToolError::Failed(format!(
+            "could not open {given}: {error}"
+        ))),
+    }
+}
+
+fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Vec<Found> {
+    let walker = WalkBuilder::new(root)
+        .standard_filters(false)
+        .follow_links(false)
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .build();
+
+    let mut found = Vec::new();
+    for entry in walker.flatten() {
+        let Ok(relative) = entry.path().strip_prefix(root) else {
+            continue;
+        };
+        if relative.as_os_str().is_empty() || !matcher.is_match(relative) {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
+        found.push(Found {
+            modified,
+            shown: display(entry.path(), working_dir, metadata.is_dir()),
+        });
+    }
+    found
+}
+
+/// Relative to the working directory, absolute when outside it. A directory ends with `/`.
+fn display(path: &Path, working_dir: &Path, is_dir: bool) -> String {
+    let mut text = path
+        .strip_prefix(working_dir)
+        .unwrap_or(path)
+        .display()
+        .to_string();
+    if is_dir {
+        text.push('/');
+    }
+    text
+}

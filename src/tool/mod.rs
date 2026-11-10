@@ -1,6 +1,7 @@
 //! Tools the model can call. The set of built-in tools is closed: `specs` lists them for the
 //! model and `build` turns a call from the model into something the agent can run.
 
+mod glob;
 mod lines;
 mod read;
 
@@ -32,7 +33,7 @@ pub struct ToolSpec {
 }
 
 pub fn specs() -> Vec<ToolSpec> {
-    vec![read::spec()]
+    vec![read::spec(), glob::spec()]
 }
 
 /// Turns the name and the arguments of a call from the model into a tool call: `build`,
@@ -43,6 +44,7 @@ pub type BuildTool = Arc<dyn Fn(&str, &str) -> Result<Box<dyn ToolCall>, ToolErr
 pub fn build(name: &str, arguments: &str) -> Result<Box<dyn ToolCall>, ToolError> {
     match name {
         "read" => read::build(arguments),
+        "glob" => glob::build(arguments),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
     }
 }
