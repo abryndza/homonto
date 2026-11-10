@@ -158,6 +158,11 @@ struct Walked {
 fn walk(matcher: &GlobMatcher, root: &Path, working_dir: &Path) -> Walked {
     let walker = WalkBuilder::new(root)
         .standard_filters(false)
+        .git_ignore(true)
+        .git_global(true)
+        .git_exclude(true)
+        .ignore(true)
+        .parents(true)
         .follow_links(false)
         .sort_by_file_name(|a, b| a.cmp(b))
         .filter_entry(|entry| entry.file_name() != ".git")
