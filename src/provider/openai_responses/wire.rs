@@ -75,6 +75,12 @@ pub(super) enum StreamEvent {
     #[serde(rename = "response.output_text.delta")]
     OutputTextDelta { delta: String },
 
+    #[serde(rename = "response.reasoning_summary_part.added")]
+    ReasoningSummaryPartAdded,
+
+    #[serde(rename = "response.reasoning_summary_part.done")]
+    ReasoningSummaryPartDone { part: SummaryPart },
+
     #[serde(rename = "response.output_item.done")]
     OutputItemDone { item: OutputItem },
 
@@ -92,6 +98,12 @@ pub(super) enum StreamEvent {
 
     #[serde(other)]
     Ignored,
+}
+
+/// The streamed text deltas are ignored: this has the whole text.
+#[derive(Deserialize)]
+pub(super) struct SummaryPart {
+    pub text: String,
 }
 
 #[derive(Deserialize)]

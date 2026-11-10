@@ -16,8 +16,10 @@ use support::{
     message_done, provider, question,
 };
 
+const SUMMARY_PART_TEXT: &str = "**Calculating multiplication in Polish**\n\nThe user asked, \"Ile to 17*23?\" which means \"How much is 17*23?\" This is a straightforward multiplication problem. The answer is 391, and I could break it down briefly: calculating 17 * 20 gives 340, and then 17 * 3 equals 51. Adding these two together results in 391. I\u{2019}ll ensure to keep the answer concise and provide it in Polish. Let\u{2019}s finalize this!";
+
 #[tokio::test]
-async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_message_then_done()
+async fn streamed_answer_yields_reasoning_summary_then_reasoning_then_text_chunks_then_assistant_message_then_done()
 -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(in_pieces(
         STREAMED_ANSWER,
@@ -29,9 +31,14 @@ async fn streamed_answer_yields_reasoning_then_text_chunks_then_assistant_messag
     let events = stream_events(&server).await?;
 
     let text = "17 × 23 = 391.\n\n(17×20 = 340; 17×3 = 51; 340 + 51 = 391)";
-    let [reasoning, chunks @ .., item, done] = events.as_slice() else {
-        panic!("expected reasoning, chunks, an item and done, got {events:?}");
+    let [started, finished, reasoning, chunks @ .., item, done] = events.as_slice() else {
+        panic!("expected a reasoning summary, reasoning, chunks, an item and done, got {events:?}");
     };
+    assert_eq!(started, &ModelEvent::ReasoningStarted);
+    assert_eq!(
+        finished,
+        &ModelEvent::ReasoningFinished(SUMMARY_PART_TEXT.to_owned())
+    );
     assert_eq!(
         reasoning,
         &ModelEvent::ItemCompleted(ResponseItem::Reasoning {
@@ -484,7 +491,9 @@ async fn run_turn(
     let mut stream = provider.stream(conversation).await?;
     while let Some(event) = stream.recv().await {
         match event? {
-            ModelEvent::TextChunk(_) => {}
+            ModelEvent::TextChunk(_)
+            | ModelEvent::ReasoningStarted
+            | ModelEvent::ReasoningFinished(_) => {}
             ModelEvent::ItemCompleted(item) => conversation.items.push(item),
             ModelEvent::Done { response_id, .. } => {
                 conversation.record_stored_response(response_id)
@@ -510,7 +519,10 @@ fn joined_text(events: &[ModelEvent]) -> Option<String> {
         .iter()
         .map(|event| match event {
             ModelEvent::TextChunk(text) => Some(text.as_str()),
-            ModelEvent::ItemCompleted(_) | ModelEvent::Done { .. } => None,
+            ModelEvent::ItemCompleted(_)
+            | ModelEvent::Done { .. }
+            | ModelEvent::ReasoningStarted
+            | ModelEvent::ReasoningFinished(_) => None,
         })
         .collect()
 }

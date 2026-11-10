@@ -177,6 +177,12 @@ async fn read_response(
             Input::Model(ModelEvent::TextChunk(text)) => {
                 let _ = events.send(Event::TextChunk(text));
             }
+            Input::Model(ModelEvent::ReasoningStarted) => {
+                let _ = events.send(Event::ReasoningStarted);
+            }
+            Input::Model(ModelEvent::ReasoningFinished(text)) => {
+                let _ = events.send(Event::ReasoningFinished(text));
+            }
             Input::Model(ModelEvent::ItemCompleted(item)) => {
                 if let ResponseItem::ToolCall {
                     call_id,
