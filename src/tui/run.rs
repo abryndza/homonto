@@ -3,13 +3,19 @@
 use std::{future::Future, io, panic, pin::Pin, sync::Arc, thread};
 
 use crossterm::{
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event as TerminalEvent, KeyEventKind},
+    event::{
+        self, DisableMouseCapture, EnableMouseCapture, Event as TerminalEvent, KeyEvent,
+        KeyEventKind,
+    },
     execute,
 };
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc;
 
-use super::{App, NewTurn, view::draw};
+use super::{
+    App, NewTurn,
+    view::{ChatLayout, draw},
+};
 use crate::{agent::Agent, config::Config};
 
 /// Runs the chat until the user quits. The terminal is restored on every exit,
@@ -17,12 +23,22 @@ use crate::{agent::Agent, config::Config};
 pub async fn run(config: Arc<Config>) -> io::Result<()> {
     let mut terminal = ratatui::init();
     install_mouse_capture_panic_hook();
+
+    let result = event_loop_with_mouse_capture(&mut terminal, config).await;
+
+    ratatui::restore();
+    result
+}
+
+async fn event_loop_with_mouse_capture(
+    terminal: &mut DefaultTerminal,
+    config: Arc<Config>,
+) -> io::Result<()> {
     execute!(io::stdout(), EnableMouseCapture)?;
 
-    let result = event_loop(&mut terminal, config).await;
+    let result = event_loop(terminal, config).await;
 
     let _ = execute!(io::stdout(), DisableMouseCapture);
-    ratatui::restore();
     result
 }
 
@@ -50,23 +66,13 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
     let mut app = App::default();
 
     while !app.should_quit() {
-        let mut layout = None;
-        terminal.draw(|frame| layout = Some(draw(frame, &app)))?;
-        if let Some(layout) = layout {
-            app.apply_layout(layout);
-        }
+        let mut layout = ChatLayout::default();
+        terminal.draw(|frame| layout = draw(frame, &app))?;
+        app.apply_layout(layout);
 
         tokio::select! {
             Some(terminal_event) = terminal_events.recv() => {
-                match terminal_event? {
-                    TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => {
-                        if let Some(new_turn) = app.handle_key(key) {
-                            agent = agent.map(|state| start_turn(state, new_turn));
-                        }
-                    }
-                    TerminalEvent::Mouse(mouse) => app.handle_mouse(mouse),
-                    _ => {}
-                }
+                handle_terminal_event(&mut app, &mut agent, terminal_event?);
             }
             Some(agent_event) = events.recv() => app.apply_event(agent_event),
             Some(idle) = turn_end(&mut agent) => agent = Some(AgentState::Idle(idle)),
@@ -75,6 +81,24 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
     }
 
     Ok(())
+}
+
+fn handle_terminal_event(
+    app: &mut App,
+    agent: &mut Option<AgentState>,
+    terminal_event: TerminalEvent,
+) {
+    match terminal_event {
+        TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => handle_key(app, agent, key),
+        TerminalEvent::Mouse(mouse) => app.handle_mouse(mouse),
+        _ => {}
+    }
+}
+
+fn handle_key(app: &mut App, agent: &mut Option<AgentState>, key: KeyEvent) {
+    if let Some(new_turn) = app.handle_key(key) {
+        *agent = agent.take().map(|state| start_turn(state, new_turn));
+    }
 }
 
 /// The `App` goes idle on the last event of a turn, which comes a moment before the turn gives
