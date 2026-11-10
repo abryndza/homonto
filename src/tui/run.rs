@@ -50,9 +50,11 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
     let mut app = App::default();
 
     while !app.should_quit() {
-        let mut max_scroll_back = 0;
-        terminal.draw(|frame| max_scroll_back = draw(frame, &app))?;
-        app.limit_scroll(max_scroll_back);
+        let mut layout = None;
+        terminal.draw(|frame| layout = Some(draw(frame, &app)))?;
+        if let Some(layout) = layout {
+            app.apply_layout(layout);
+        }
 
         tokio::select! {
             Some(terminal_event) = terminal_events.recv() => {

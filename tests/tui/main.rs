@@ -363,12 +363,15 @@ fn sending_a_message_jumps_back_to_the_bottom() -> TestResult {
 
 #[test]
 fn scroll_is_limited_to_the_history_length() -> TestResult {
-    let mut app = App::default();
+    // 9 history lines in a 6-line chat: 3 lines to scroll back.
+    let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("a\nb\nc\nd\ne\nf"));
     for _ in 0..5 {
         app.handle_key(key(KeyCode::Up));
     }
 
-    app.limit_scroll(3);
+    draw_chat(&mut app, &mut terminal)?;
 
     assert_eq!(app.scroll_back(), 3);
     Ok(())
@@ -680,9 +683,11 @@ fn wheel(kind: MouseEventKind) -> MouseEvent {
 }
 
 fn draw_chat(app: &mut App, terminal: &mut Terminal<TestBackend>) -> TestResult {
-    let mut max_scroll_back = 0;
-    terminal.draw(|frame| max_scroll_back = draw(frame, app))?;
-    app.limit_scroll(max_scroll_back);
+    let mut layout = None;
+    terminal.draw(|frame| layout = Some(draw(frame, app)))?;
+    if let Some(layout) = layout {
+        app.apply_layout(layout);
+    }
     Ok(())
 }
 
@@ -764,5 +769,226 @@ fn other_mouse_events_are_ignored() -> TestResult {
     app.handle_mouse(wheel(MouseEventKind::Moved));
 
     assert_eq!(app.scroll_back(), 0);
+    Ok(())
+}
+
+fn click(column: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+fn screen(terminal: &Terminal<TestBackend>) -> String {
+    terminal.backend().to_string()
+}
+
+/// Draws, sends the mouse event, and draws again.
+fn mouse_on_chat(
+    app: &mut App,
+    terminal: &mut Terminal<TestBackend>,
+    mouse: MouseEvent,
+) -> TestResult {
+    draw_chat(app, terminal)?;
+    app.handle_mouse(mouse);
+    draw_chat(app, terminal)
+}
+
+fn is_expanded(app: &App, wanted_id: &str) -> bool {
+    app.messages().iter().any(|message| {
+        matches!(
+            message,
+            ViewMessage::ToolCall { call_id, expanded: true, .. } if call_id == wanted_id
+        )
+    })
+}
+
+// On a 60x20 screen the chat shows: row 0 "> Hi", row 1 blank, row 2 the header,
+// row 3 the line count (or the first output line), then the rest.
+
+#[test]
+fn clicking_the_header_of_a_done_call_expands_it() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+
+    mouse_on_chat(&mut app, &mut terminal, click(3, 2))?;
+
+    assert!(is_expanded(&app, "c1"));
+    assert!(screen(&terminal).contains("second"));
+    Ok(())
+}
+
+#[test]
+fn clicking_the_line_count_expands_and_clicking_an_output_line_collapses() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+
+    mouse_on_chat(&mut app, &mut terminal, click(5, 3))?;
+    assert!(screen(&terminal).contains("second"));
+
+    // Row 4 is the second output line once expanded.
+    mouse_on_chat(&mut app, &mut terminal, click(5, 4))?;
+    assert!(!is_expanded(&app, "c1"));
+    assert!(!screen(&terminal).contains("second"));
+    assert!(screen(&terminal).contains("2 lines"));
+    Ok(())
+}
+
+#[test]
+fn clicking_the_blank_separator_or_a_user_message_changes_nothing() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+
+    for row in [0, 1, 4] {
+        mouse_on_chat(&mut app, &mut terminal, click(1, row))?;
+    }
+
+    assert!(!is_expanded(&app, "c1"));
+    assert!(!screen(&terminal).contains("second"));
+    Ok(())
+}
+
+#[test]
+fn clicking_assistant_text_an_error_or_the_interrupted_note_changes_nothing() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Hello"));
+    app.apply_event(Event::TurnCancelled);
+    type_text(&mut app, "Again");
+    app.handle_key(key(KeyCode::Enter));
+    app.apply_event(Event::TurnFailed(TurnError::ToolPanicked));
+    draw_chat(&mut app, &mut terminal)?;
+    let before = screen(&terminal);
+
+    // Rows: "> Hi", blank, "interrupted by user", blank, "> Again", blank, the error.
+    for row in [2, 6] {
+        mouse_on_chat(&mut app, &mut terminal, click(1, row))?;
+    }
+
+    assert_eq!(screen(&terminal), before);
+    Ok(())
+}
+
+#[test]
+fn clicking_a_running_failed_or_aborted_call_changes_nothing() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    let mut app = app_waiting_for_answer();
+    app.apply_event(started("c1", "read a.txt"));
+    app.apply_event(finished("c1", Err("file not found: a.txt")));
+    app.apply_event(started("c2", "read b.txt"));
+    draw_chat(&mut app, &mut terminal)?;
+    let running = screen(&terminal);
+
+    // Rows: "> Hi", blank, c1 header, c1 error, blank, c2 header.
+    for row in [2, 3, 5] {
+        mouse_on_chat(&mut app, &mut terminal, click(1, row))?;
+    }
+    assert_eq!(screen(&terminal), running);
+
+    app.apply_event(Event::TurnCancelled);
+    draw_chat(&mut app, &mut terminal)?;
+    let aborted = screen(&terminal);
+    for row in [5, 6] {
+        mouse_on_chat(&mut app, &mut terminal, click(1, row))?;
+    }
+    assert_eq!(screen(&terminal), aborted);
+    assert!(!is_expanded(&app, "c1") && !is_expanded(&app, "c2"));
+    Ok(())
+}
+
+#[test]
+fn clicking_the_input_box_or_the_status_bar_changes_nothing() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+
+    for row in 16..20 {
+        mouse_on_chat(&mut app, &mut terminal, click(1, row))?;
+    }
+
+    assert!(!is_expanded(&app, "c1"));
+    Ok(())
+}
+
+#[test]
+fn only_a_left_press_toggles() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+
+    for kind in [
+        MouseEventKind::Down(MouseButton::Right),
+        MouseEventKind::Down(MouseButton::Middle),
+        MouseEventKind::Up(MouseButton::Left),
+        MouseEventKind::Drag(MouseButton::Left),
+        MouseEventKind::Moved,
+    ] {
+        let mouse = MouseEvent {
+            kind,
+            ..click(3, 2)
+        };
+        mouse_on_chat(&mut app, &mut terminal, mouse)?;
+    }
+
+    assert!(!is_expanded(&app, "c1"));
+    assert!(!screen(&terminal).contains("second"));
+    Ok(())
+}
+
+#[test]
+fn clicks_hit_the_right_call_when_lines_wrap() -> TestResult {
+    // A 20-column chat: the 30-letter message takes two rows and the
+    // header "● read b.txt with a long name" also takes two.
+    let mut terminal = Terminal::new(TestBackend::new(20, 20))?;
+    let mut app = App::default();
+    type_text(&mut app, "abcdefghijklmnopqrstuvwxyzabcd");
+    app.handle_key(key(KeyCode::Enter));
+    app.apply_event(started("c1", "read a.txt"));
+    app.apply_event(finished("c1", Ok("1\tfirst")));
+    app.apply_event(started("c2", "read b.txt with a long name"));
+    app.apply_event(finished("c2", Ok("1\tsecond")));
+
+    // Rows: message 0-1, blank 2, c1 header 3, c1 count 4, blank 5,
+    // c2 header 6-7, c2 count 8.
+    mouse_on_chat(&mut app, &mut terminal, click(1, 7))?;
+    assert!(is_expanded(&app, "c2") && !is_expanded(&app, "c1"));
+
+    mouse_on_chat(&mut app, &mut terminal, click(1, 4))?;
+    assert!(is_expanded(&app, "c1"));
+    Ok(())
+}
+
+#[test]
+fn clicks_hit_the_right_call_when_the_chat_is_scrolled_back() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+    for number in 0..10 {
+        app.apply_event(chunk(&format!("line {number}\n")));
+    }
+    app.apply_event(turn_done());
+    // 16 history lines in a 6-line chat: 8 lines back puts the header on row 0
+    // and the line count on row 1.
+    for _ in 0..8 {
+        app.handle_key(key(KeyCode::Up));
+    }
+
+    mouse_on_chat(&mut app, &mut terminal, click(1, 1))?;
+
+    assert!(is_expanded(&app, "c1"));
+    assert!(screen(&terminal).contains("first"));
+    Ok(())
+}
+
+#[test]
+fn clicks_work_while_an_answer_streams() -> TestResult {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+    app.apply_event(chunk("still typing"));
+
+    mouse_on_chat(&mut app, &mut terminal, click(3, 2))?;
+
+    assert_eq!(app.status(), Status::Streaming);
+    assert!(is_expanded(&app, "c1"));
+    assert!(screen(&terminal).contains("second"));
     Ok(())
 }

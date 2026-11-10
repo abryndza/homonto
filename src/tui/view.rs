@@ -1,5 +1,7 @@
 //! Draws the `App`. Only reads the state.
 
+use std::ops::Range;
+
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Position, Rect},
@@ -10,8 +12,43 @@ use ratatui::{
 
 use super::{App, Status, ToolState, ViewMessage};
 
-/// Returns how many lines the chat can be scrolled back, so the caller can limit the scroll.
-pub fn draw(frame: &mut Frame, app: &App) -> u16 {
+/// Where the chat was drawn, so the scroll can be limited and a click can find a tool call.
+#[derive(Debug, Default, Clone)]
+pub struct ChatLayout {
+    area: Rect,
+    /// The first wrapped line drawn.
+    top: usize,
+    max_scroll_back: u16,
+    tool_calls: Vec<ToolCallLines>,
+}
+
+/// The wrapped lines one tool call takes: its header and detail, not the blank separator.
+#[derive(Debug, Clone)]
+struct ToolCallLines {
+    message: usize,
+    lines: Range<usize>,
+}
+
+impl ChatLayout {
+    /// How many lines the chat can be scrolled back.
+    pub(super) fn max_scroll_back(&self) -> u16 {
+        self.max_scroll_back
+    }
+
+    /// The message index of the tool call drawn on this screen cell, if there is one.
+    pub(super) fn tool_call_at(&self, column: u16, row: u16) -> Option<usize> {
+        if !self.area.contains(Position::new(column, row)) {
+            return None;
+        }
+        let line = usize::from(row - self.area.y) + self.top;
+        self.tool_calls
+            .iter()
+            .find(|tool_call| tool_call.lines.contains(&line))
+            .map(|tool_call| tool_call.message)
+    }
+}
+
+pub fn draw(frame: &mut Frame, app: &App) -> ChatLayout {
     let [chat, input, status] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(3),
@@ -19,16 +56,31 @@ pub fn draw(frame: &mut Frame, app: &App) -> u16 {
     ])
     .areas(frame.area());
 
-    let history = Paragraph::new(chat_text(app)).wrap(Wrap { trim: false });
-    let wrapped_lines = u16::try_from(history.line_count(chat.width)).unwrap_or(u16::MAX);
+    let (text, tool_calls, wrapped_lines) = chat_text(app, chat.width);
+    let wrapped_lines = u16::try_from(wrapped_lines).unwrap_or(u16::MAX);
     let max_scroll_back = wrapped_lines.saturating_sub(chat.height);
     let top = max_scroll_back - app.scroll_back().min(max_scroll_back);
 
+    let history = Paragraph::new(text).wrap(CHAT_WRAP);
     frame.render_widget(history.scroll((top, 0)), chat);
     draw_input(frame, app.input(), input);
     frame.render_widget(Paragraph::new(status_text(app.status())), status);
 
-    max_scroll_back
+    ChatLayout {
+        area: chat,
+        top: usize::from(top),
+        max_scroll_back,
+        tool_calls,
+    }
+}
+
+const CHAT_WRAP: Wrap = Wrap { trim: false };
+
+/// How many screen lines one line takes once the chat wraps it.
+fn wrapped_height(line: &Line, width: u16) -> usize {
+    Paragraph::new(line.clone())
+        .wrap(CHAT_WRAP)
+        .line_count(width)
 }
 
 /// Shows the end of the input, so the text being typed stays visible, and puts the cursor after it.
@@ -58,41 +110,57 @@ fn printable(text: &str) -> String {
         .collect()
 }
 
-fn chat_text(app: &App) -> Text<'_> {
+/// The chat lines, the wrapped lines each tool call takes, and the number of wrapped lines.
+fn chat_text(app: &App, width: u16) -> (Text<'static>, Vec<ToolCallLines>, usize) {
     let mut lines = Vec::new();
+    let mut tool_calls = Vec::new();
+    let mut wrapped = 0;
 
-    for message in app.messages() {
-        match message {
-            ViewMessage::User(text) => lines.push(Line::styled(
-                format!("> {}", printable(text)),
-                Style::new().fg(Color::Cyan),
-            )),
-            ViewMessage::Assistant { text, .. } => {
-                lines.extend(
-                    printable(text)
-                        .lines()
-                        .map(|line| Line::from(line.to_owned())),
-                );
-            }
-            ViewMessage::ToolCall {
-                description,
-                state,
-                expanded,
-                ..
-            } => lines.extend(tool_call_lines(description, state, *expanded)),
-            ViewMessage::Error(text) => lines.push(Line::styled(
-                format!("error: {}", printable(text)),
-                Style::new().fg(Color::Red),
-            )),
-            ViewMessage::Interrupted => lines.push(Line::styled(
-                "interrupted by user",
-                Style::new().fg(Color::Red),
-            )),
+    for (index, message) in app.messages().iter().enumerate() {
+        let start = wrapped;
+        for line in message_lines(message) {
+            wrapped += wrapped_height(&line, width);
+            lines.push(line);
         }
-        lines.push(Line::default());
+        if matches!(message, ViewMessage::ToolCall { .. }) {
+            tool_calls.push(ToolCallLines {
+                message: index,
+                lines: start..wrapped,
+            });
+        }
+        let separator = Line::default();
+        wrapped += wrapped_height(&separator, width);
+        lines.push(separator);
     }
 
-    Text::from(lines)
+    (Text::from(lines), tool_calls, wrapped)
+}
+
+fn message_lines(message: &ViewMessage) -> Vec<Line<'static>> {
+    match message {
+        ViewMessage::User(text) => vec![Line::styled(
+            format!("> {}", printable(text)),
+            Style::new().fg(Color::Cyan),
+        )],
+        ViewMessage::Assistant { text, .. } => printable(text)
+            .lines()
+            .map(|line| Line::from(line.to_owned()))
+            .collect(),
+        ViewMessage::ToolCall {
+            description,
+            state,
+            expanded,
+            ..
+        } => tool_call_lines(description, state, *expanded),
+        ViewMessage::Error(text) => vec![Line::styled(
+            format!("error: {}", printable(text)),
+            Style::new().fg(Color::Red),
+        )],
+        ViewMessage::Interrupted => vec![Line::styled(
+            "interrupted by user",
+            Style::new().fg(Color::Red),
+        )],
+    }
 }
 
 fn tool_call_lines<'a>(description: &str, state: &ToolState, expanded: bool) -> Vec<Line<'a>> {

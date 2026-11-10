@@ -3,7 +3,7 @@
 mod run;
 mod view;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use tokio_util::sync::CancellationToken;
 
@@ -13,7 +13,7 @@ const PAGE_LINES: u16 = 10;
 const WHEEL_LINES: u16 = 3;
 
 pub use run::run;
-pub use view::draw;
+pub use view::{ChatLayout, draw};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
@@ -67,6 +67,8 @@ pub struct App {
     should_quit: bool,
     /// The token of the running turn.
     cancel: Option<CancellationToken>,
+    /// The chat as last drawn, to turn a click into a tool call.
+    layout: ChatLayout,
 }
 
 /// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
@@ -92,9 +94,11 @@ impl App {
         self.scroll_back
     }
 
-    /// Keeps the scroll inside the history. The drawing knows how many lines there are.
-    pub fn limit_scroll(&mut self, max_scroll_back: u16) {
-        self.scroll_back = self.scroll_back.min(max_scroll_back);
+    /// Takes in what the last draw returned: keeps the scroll inside the history and
+    /// remembers where each tool call was drawn.
+    pub fn apply_layout(&mut self, layout: ChatLayout) {
+        self.scroll_back = self.scroll_back.min(layout.max_scroll_back());
+        self.layout = layout;
     }
 
     pub fn should_quit(&self) -> bool {
@@ -168,12 +172,31 @@ impl App {
         })
     }
 
-    /// A mouse event. The wheel scrolls the chat wherever the pointer is; the rest is ignored.
+    /// A mouse event. A left press toggles the tool call under the pointer, the wheel scrolls
+    /// the chat wherever the pointer is, and the rest is ignored.
     pub fn handle_mouse(&mut self, mouse: MouseEvent) {
         match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.toggle_tool_call_at(mouse.column, mouse.row);
+            }
             MouseEventKind::ScrollUp => self.scroll_up(WHEEL_LINES),
             MouseEventKind::ScrollDown => self.scroll_down(WHEEL_LINES),
             _ => {}
+        }
+    }
+
+    /// Only a `Done` call has output to show, so other calls ignore the click.
+    fn toggle_tool_call_at(&mut self, column: u16, row: u16) {
+        let Some(index) = self.layout.tool_call_at(column, row) else {
+            return;
+        };
+        if let Some(ViewMessage::ToolCall {
+            state: ToolState::Done(_),
+            expanded,
+            ..
+        }) = self.messages.get_mut(index)
+        {
+            *expanded = !*expanded;
         }
     }
 
