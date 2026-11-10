@@ -4,6 +4,9 @@ use serde_json::{Value, json};
 
 use harness::tool::{self, ToolError, ToolOutput};
 
+/// The documented limit of one read: about 256 KB.
+const BYTE_LIMIT: usize = 256 * 1024;
+
 #[tokio::test]
 async fn read_returns_the_lines_numbered_from_1_as_number_tab_text() {
     let path = file_with("numbered.txt", "first\nsecond\n\nfourth\n");
@@ -189,6 +192,73 @@ async fn read_of_an_empty_file_with_a_positive_offset_fails() {
             path.display()
         )))
     );
+}
+
+#[tokio::test]
+async fn read_cuts_at_the_given_limit_with_the_offset_to_continue() {
+    let path = file_with("limit.txt", "a\nb\nc\n");
+
+    let output = read_part(&path, json!(null), json!(2)).await;
+
+    assert_eq!(
+        output,
+        Ok(ToolOutput::new(
+            "1\ta\n2\tb\n[Cut at the limit of 2 lines. Continue with offset 2.]"
+        ))
+    );
+}
+
+#[tokio::test]
+async fn read_of_exactly_the_limit_of_lines_is_not_cut() {
+    let path = file_with("exact.txt", "a\nb\n");
+
+    let output = read_part(&path, json!(null), json!(2)).await;
+
+    assert_eq!(output, Ok(ToolOutput::new("1\ta\n2\tb")));
+}
+
+#[tokio::test]
+async fn read_of_a_file_over_the_byte_limit_ends_at_the_last_whole_line() {
+    let text = format!("{}\n", "x".repeat(99)).repeat(BYTE_LIMIT / 100 + 2);
+    let path = file_with("bytes.txt", &text);
+
+    let Ok(output) = read_part(&path, json!(null), json!(usize::MAX)).await else {
+        panic!("read failed");
+    };
+
+    let shown = BYTE_LIMIT / 100;
+    assert!(output.text().ends_with(&format!(
+        "\n[Cut at the limit of {BYTE_LIMIT} bytes. Continue with offset {shown}.]"
+    )));
+    assert_eq!(output.text().lines().count(), shown + 1);
+}
+
+#[tokio::test]
+async fn read_of_a_character_split_by_the_byte_limit_is_not_an_error() {
+    let text = format!("a\nx{}", "ł".repeat(BYTE_LIMIT));
+    let path = file_with("split.txt", &text);
+
+    let Ok(output) = read_part(&path, json!(null), json!(usize::MAX)).await else {
+        panic!("read failed");
+    };
+
+    assert!(output.text().starts_with("1\ta\n[Cut at the limit"));
+}
+
+#[tokio::test]
+async fn read_of_a_single_line_over_the_byte_limit_shows_it_cut() {
+    let path = file_with("single.txt", &"x".repeat(BYTE_LIMIT + 1));
+
+    let Ok(output) = read_part(&path, json!(null), json!(usize::MAX)).await else {
+        panic!("read failed");
+    };
+
+    assert!(
+        output
+            .text()
+            .starts_with(&format!("1\t{}\n[Cut", "x".repeat(BYTE_LIMIT)))
+    );
+    assert!(output.text().ends_with("Continue with offset 1.]"));
 }
 
 #[test]
