@@ -409,6 +409,7 @@ fn tool_call(call_id: &str, description: &str, state: ToolState) -> ViewMessage 
         call_id: call_id.to_owned(),
         description: description.to_owned(),
         state,
+        expanded: false,
     }
 }
 
@@ -529,19 +530,6 @@ fn a_tool_panic_shows_the_error_of_the_failed_turn() -> TestResult {
 }
 
 #[test]
-fn ctrl_o_toggles_the_expanded_outputs() -> TestResult {
-    let mut app = App::default();
-    assert!(!app.outputs_expanded());
-
-    app.handle_key(ctrl_o());
-    assert!(app.outputs_expanded());
-
-    app.handle_key(ctrl_o());
-    assert!(!app.outputs_expanded());
-    Ok(())
-}
-
-#[test]
 fn ctrl_o_does_not_type_a_letter() -> TestResult {
     let mut app = App::default();
 
@@ -629,5 +617,55 @@ fn the_status_line_mentions_ctrl_o() -> TestResult {
     let app = App::default();
 
     assert!(rendered(&app)?.contains("Ctrl+O"));
+    Ok(())
+}
+
+fn app_with_two_finished_reads() -> App {
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+    app.apply_event(started("c2", "read b.txt"));
+    app.apply_event(finished("c2", Ok("1\tthird\n2\tfourth")));
+    app
+}
+
+#[test]
+fn ctrl_o_expands_all_calls_and_then_collapses_all() -> TestResult {
+    let mut app = app_with_two_finished_reads();
+
+    app.handle_key(ctrl_o());
+    let expanded = rendered(&app)?;
+    app.handle_key(ctrl_o());
+    let collapsed = rendered(&app)?;
+
+    assert!(expanded.contains("second") && expanded.contains("fourth"));
+    assert!(!collapsed.contains("second") && !collapsed.contains("fourth"));
+    Ok(())
+}
+
+#[test]
+fn ctrl_o_expands_all_when_only_some_calls_are_expanded() -> TestResult {
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+    app.handle_key(ctrl_o());
+    app.apply_event(started("c2", "read b.txt"));
+    app.apply_event(finished("c2", Ok("1\tthird\n2\tfourth")));
+
+    app.handle_key(ctrl_o());
+
+    let screen = rendered(&app)?;
+    assert!(screen.contains("second") && screen.contains("fourth"));
+    Ok(())
+}
+
+#[test]
+fn a_new_call_starts_collapsed_after_ctrl_o() -> TestResult {
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+    app.handle_key(ctrl_o());
+
+    app.apply_event(started("c2", "read b.txt"));
+    app.apply_event(finished("c2", Ok("1\tthird\n2\tfourth")));
+
+    let screen = rendered(&app)?;
+    assert!(screen.contains("second"));
+    assert!(!screen.contains("fourth"));
+    assert!(screen.contains("2 lines"));
     Ok(())
 }

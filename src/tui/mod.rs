@@ -25,6 +25,8 @@ pub enum ViewMessage {
         call_id: String,
         description: String,
         state: ToolState,
+        /// Whether a `Done` call shows its output. New calls start collapsed.
+        expanded: bool,
     },
     Error(String),
     Interrupted,
@@ -59,7 +61,6 @@ pub struct App {
     messages: Vec<ViewMessage>,
     input: String,
     status: Status,
-    outputs_expanded: bool,
     /// Lines the chat is scrolled back from the bottom. 0 follows the newest text.
     scroll_back: u16,
     should_quit: bool,
@@ -84,10 +85,6 @@ impl App {
 
     pub fn status(&self) -> Status {
         self.status
-    }
-
-    pub fn outputs_expanded(&self) -> bool {
-        self.outputs_expanded
     }
 
     pub fn scroll_back(&self) -> u16 {
@@ -124,7 +121,7 @@ impl App {
             return None;
         }
         if key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            self.outputs_expanded = !self.outputs_expanded;
+            self.toggle_all_tool_calls();
             return None;
         }
 
@@ -170,6 +167,24 @@ impl App {
         })
     }
 
+    /// Expands every tool call if any is collapsed, otherwise collapses every one.
+    fn toggle_all_tool_calls(&mut self) {
+        let any_collapsed = self.messages.iter().any(|message| {
+            matches!(
+                message,
+                ViewMessage::ToolCall {
+                    expanded: false,
+                    ..
+                }
+            )
+        });
+        for message in &mut self.messages {
+            if let ViewMessage::ToolCall { expanded, .. } = message {
+                *expanded = any_collapsed;
+            }
+        }
+    }
+
     fn scroll_up(&mut self, lines: u16) {
         self.scroll_back = self.scroll_back.saturating_add(lines);
     }
@@ -197,6 +212,7 @@ impl App {
             call_id,
             description,
             state: ToolState::Running,
+            expanded: false,
         });
     }
 
