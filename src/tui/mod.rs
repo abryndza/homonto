@@ -3,16 +3,26 @@
 mod run;
 mod view;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::Event;
 
 const PAGE_LINES: u16 = 10;
+const WHEEL_LINES: u16 = 3;
 
 pub use run::run;
-pub use view::draw;
+pub use view::{ChatLayout, draw};
+
+/// A tool call header to draw on the same chat row on the next draw, so a toggle while
+/// scrolled back does not move it.
+#[derive(Debug, Clone, Copy)]
+struct Anchor {
+    message: usize,
+    /// The header's row from the top of the chat. Negative when it is above the chat.
+    row: isize,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
@@ -25,9 +35,24 @@ pub enum ViewMessage {
         call_id: String,
         description: String,
         state: ToolState,
+        /// Whether a `Done` call shows its output. New calls start collapsed.
+        expanded: bool,
     },
     Error(String),
     Interrupted,
+}
+
+impl ViewMessage {
+    /// Whether a tool call shows its output; `None` for other messages.
+    fn expanded_mut(&mut self) -> Option<&mut bool> {
+        match self {
+            ViewMessage::ToolCall { expanded, .. } => Some(expanded),
+            ViewMessage::User(_)
+            | ViewMessage::Assistant { .. }
+            | ViewMessage::Error(_)
+            | ViewMessage::Interrupted => None,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,12 +84,14 @@ pub struct App {
     messages: Vec<ViewMessage>,
     input: String,
     status: Status,
-    outputs_expanded: bool,
     /// Lines the chat is scrolled back from the bottom. 0 follows the newest text.
     scroll_back: u16,
     should_quit: bool,
     /// The token of the running turn.
     cancel: Option<CancellationToken>,
+    /// The chat as last drawn, to turn a click into a tool call.
+    layout: ChatLayout,
+    anchor: Option<Anchor>,
 }
 
 /// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
@@ -86,17 +113,21 @@ impl App {
         self.status
     }
 
-    pub fn outputs_expanded(&self) -> bool {
-        self.outputs_expanded
-    }
-
     pub fn scroll_back(&self) -> u16 {
         self.scroll_back
     }
 
-    /// Keeps the scroll inside the history. The drawing knows how many lines there are.
-    pub fn limit_scroll(&mut self, max_scroll_back: u16) {
-        self.scroll_back = self.scroll_back.min(max_scroll_back);
+    /// Takes in what the last draw returned: keeps the scroll the draw used (limited to the
+    /// history, or moved to keep an anchored header on its row), drops the anchor, and
+    /// remembers where each tool call was drawn.
+    pub fn apply_layout(&mut self, layout: ChatLayout) {
+        self.scroll_back = layout.scroll_back();
+        self.layout = layout;
+        self.anchor = None;
+    }
+
+    fn anchor(&self) -> Option<Anchor> {
+        self.anchor
     }
 
     pub fn should_quit(&self) -> bool {
@@ -124,7 +155,7 @@ impl App {
             return None;
         }
         if key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            self.outputs_expanded = !self.outputs_expanded;
+            self.toggle_all_tool_calls();
             return None;
         }
 
@@ -170,6 +201,59 @@ impl App {
         })
     }
 
+    /// A mouse event. A left press toggles the tool call under the pointer, the wheel scrolls
+    /// the chat wherever the pointer is, and the rest is ignored.
+    pub fn handle_mouse(&mut self, mouse: MouseEvent) {
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.toggle_tool_call_at(mouse.column, mouse.row);
+            }
+            MouseEventKind::ScrollUp => self.scroll_up(WHEEL_LINES),
+            MouseEventKind::ScrollDown => self.scroll_down(WHEEL_LINES),
+            _ => {}
+        }
+    }
+
+    /// Only a `Done` call has output to show, so other calls ignore the click.
+    fn toggle_tool_call_at(&mut self, column: u16, row: u16) {
+        let Some(index) = self.layout.tool_call_at(column, row) else {
+            return;
+        };
+        if let Some(ViewMessage::ToolCall {
+            state: ToolState::Done(_),
+            expanded,
+            ..
+        }) = self.messages.get_mut(index)
+        {
+            *expanded = !*expanded;
+            self.anchor_header(index);
+        }
+    }
+
+    /// At the bottom the view follows the newest text, so nothing is anchored.
+    fn anchor_header(&mut self, message: usize) {
+        if self.scroll_back == 0 {
+            return;
+        }
+        self.anchor = self
+            .layout
+            .header_row(message)
+            .map(|row| Anchor { message, row });
+    }
+
+    /// Expands every tool call if any is collapsed, otherwise collapses every one.
+    fn toggle_all_tool_calls(&mut self) {
+        let tool_calls: Vec<&mut bool> = self
+            .messages
+            .iter_mut()
+            .filter_map(ViewMessage::expanded_mut)
+            .collect();
+        let any_collapsed = tool_calls.iter().any(|expanded| !**expanded);
+        for expanded in tool_calls {
+            *expanded = any_collapsed;
+        }
+    }
+
     fn scroll_up(&mut self, lines: u16) {
         self.scroll_back = self.scroll_back.saturating_add(lines);
     }
@@ -197,6 +281,7 @@ impl App {
             call_id,
             description,
             state: ToolState::Running,
+            expanded: false,
         });
     }
 
