@@ -75,8 +75,11 @@ fn chat_text(app: &App) -> Text<'_> {
                 );
             }
             ViewMessage::ToolCall {
-                description, state, ..
-            } => lines.extend(tool_call_lines(description, state, app.outputs_expanded())),
+                description,
+                state,
+                expanded,
+                ..
+            } => lines.extend(tool_call_lines(description, state, *expanded)),
             ViewMessage::Error(text) => lines.push(Line::styled(
                 format!("error: {}", printable(text)),
                 Style::new().fg(Color::Red),
