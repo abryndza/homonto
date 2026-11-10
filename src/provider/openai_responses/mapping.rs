@@ -4,6 +4,7 @@ use super::wire;
 use crate::{
     conversation::{Conversation, ResponseItem},
     provider::{ModelEvent, ProviderError, Usage},
+    tool,
 };
 
 const MODEL: &str = "gpt-5-mini";
@@ -22,8 +23,23 @@ pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
         reasoning: wire::ReasoningConfig {
             effort: REASONING_EFFORT,
         },
+        // Sent with every request, also with `previous_response_id`: it is not verified that the
+        // API keeps the tools of the earlier response.
+        tools: tools(),
         input: input(conversation),
     }
+}
+
+fn tools() -> Vec<wire::Tool> {
+    tool::specs()
+        .into_iter()
+        .map(|spec| wire::Tool::Function {
+            name: spec.name,
+            description: spec.description,
+            parameters: spec.parameters,
+            strict: true,
+        })
+        .collect()
 }
 
 /// The first request sends the whole conversation. Later ones send only the new items: the API
@@ -68,6 +84,21 @@ fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
             summary: [],
             encrypted_content: encrypted,
         },
+        ResponseItem::ToolCall {
+            id,
+            call_id,
+            name,
+            arguments,
+        } => wire::InputItem::FunctionCall {
+            id: id.as_deref(),
+            call_id,
+            name,
+            arguments,
+        },
+        ResponseItem::ToolAnswer { call_id, text, .. } => wire::InputItem::FunctionCallOutput {
+            call_id,
+            output: text,
+        },
     }
 }
 
@@ -107,6 +138,17 @@ fn completed_item(item: wire::OutputItem) -> Option<ResponseItem> {
         } => Some(ResponseItem::Reasoning {
             id,
             encrypted: encrypted_content,
+        }),
+        wire::OutputItem::FunctionCall {
+            id,
+            call_id,
+            name,
+            arguments,
+        } => Some(ResponseItem::ToolCall {
+            id,
+            call_id,
+            name,
+            arguments,
         }),
         wire::OutputItem::Message { .. } | wire::OutputItem::Ignored => None,
     }

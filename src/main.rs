@@ -6,15 +6,11 @@ use std::{
 };
 
 use harness::{
+    config::Config,
     conversation::{Conversation, ResponseItem},
-    provider::{
-        ModelEvent, Provider, Usage,
-        openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
-    },
+    provider::{ModelEvent, Usage},
     tui,
 };
-
-const SYSTEM_PROMPT: &str = "You are a helpful assistant.";
 
 fn main() -> ExitCode {
     match start() {
@@ -40,11 +36,9 @@ fn start() -> Result<(), Box<dyn Error>> {
 }
 
 async fn chat() -> Result<(), Box<dyn Error>> {
-    let provider = Arc::new(OpenAiResponsesProvider::new(
-        OpenAiResponsesConfig::from_env()?,
-    ));
+    let config = Arc::new(Config::load()?);
 
-    tui::run(provider, SYSTEM_PROMPT.to_owned()).await?;
+    tui::run(config).await?;
     Ok(())
 }
 
@@ -61,8 +55,9 @@ fn load_dotenv() -> Result<(), dotenvy::Error> {
 /// Streams the answer to `prompt` to stdout and the token usage to stderr,
 /// so that stdout holds only the answer (not even a final newline).
 async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
-    let provider = OpenAiResponsesProvider::new(OpenAiResponsesConfig::from_env()?);
-    let mut events = provider.stream(&question(prompt)).await?;
+    let config = Config::load()?;
+    let provider = config.provider();
+    let mut events = provider.stream(&question(&config, prompt)).await?;
     let mut stdout = io::stdout();
 
     while let Some(event) = events.recv().await {
@@ -79,9 +74,9 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn question(prompt: &str) -> Conversation {
+fn question(config: &Config, prompt: &str) -> Conversation {
     Conversation::new(
-        SYSTEM_PROMPT.to_owned(),
+        config.system_prompt().to_owned(),
         vec![ResponseItem::User {
             text: prompt.to_owned(),
         }],

@@ -10,7 +10,8 @@ use harness::{
     provider::{ModelEvent, Provider, Usage},
 };
 use support::{
-    STREAMED_ANSWER, TestResult, answer_with, answer_with_events, completed_response,
+    STREAMED_ANSWER, STREAMED_FUNCTION_CALL, TestResult, answer_with, answer_with_events,
+    completed_response,
     fake_openai_server::{FakeOpenAiServer, in_pieces},
     message_done, provider, question,
 };
@@ -353,6 +354,109 @@ async fn message_with_a_role_other_than_assistant_yields_no_item() -> TestResult
     let events = stream_events(&server).await?;
 
     assert_eq!(events, [completed_usage()]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn streamed_function_call_yields_one_tool_call_item_with_the_full_arguments() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(in_pieces(
+        STREAMED_FUNCTION_CALL,
+        700,
+        Duration::from_millis(1),
+    )))
+    .await?;
+
+    let events = stream_events(&server).await?;
+
+    assert_eq!(
+        events,
+        [
+            ModelEvent::ItemCompleted(ResponseItem::Reasoning {
+                id: Some("rs_d01".to_owned()),
+                encrypted: "ENCRYPTED_REASONING_PLACEHOLDER_d02".to_owned(),
+            }),
+            ModelEvent::ItemCompleted(ResponseItem::ToolCall {
+                id: Some("fc_d01".to_owned()),
+                call_id: "call_d01".to_owned(),
+                name: "read".to_owned(),
+                arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+            }),
+            ModelEvent::Done {
+                response_id: "resp_d01".to_owned(),
+                usage: Usage {
+                    input_tokens: 50,
+                    output_tokens: 48,
+                    reasoning_tokens: 0,
+                }
+            },
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_sends_the_tool_specifications_in_strict_mode() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
+
+    provider(server.base_url()).stream(&question()).await?;
+
+    let body = server.single_request().body;
+    let [read] = body["tools"].as_array().ok_or("tools array")?.as_slice() else {
+        panic!("expected one tool, got {}", body["tools"]);
+    };
+    assert_eq!(read["type"], json!("function"));
+    assert_eq!(read["name"], json!("read"));
+    assert_eq!(read["strict"], json!(true));
+    assert_eq!(
+        read["parameters"]["required"],
+        json!(["path", "offset", "limit"])
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_sends_tool_calls_and_their_answers_as_input_items() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
+    let conversation = Conversation::new(
+        "You are a helpful assistant.".to_owned(),
+        vec![
+            ResponseItem::User {
+                text: "Read it".to_owned(),
+            },
+            ResponseItem::ToolCall {
+                id: Some("fc_d01".to_owned()),
+                call_id: "call_d01".to_owned(),
+                name: "read".to_owned(),
+                arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+            },
+            ResponseItem::ToolAnswer {
+                call_id: "call_d01".to_owned(),
+                text: "no such file".to_owned(),
+                is_error: true,
+            },
+        ],
+    );
+
+    provider(server.base_url()).stream(&conversation).await?;
+
+    let input = server.single_request().body["input"].clone();
+    assert_eq!(
+        input.as_array().map(|items| items[2..].to_vec()),
+        Some(vec![
+            json!({
+                "type": "function_call",
+                "id": "fc_d01",
+                "call_id": "call_d01",
+                "name": "read",
+                "arguments": r#"{"path":"src/main.rs"}"#,
+            }),
+            json!({
+                "type": "function_call_output",
+                "call_id": "call_d01",
+                "output": "no such file",
+            }),
+        ])
+    );
     Ok(())
 }
 

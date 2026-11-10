@@ -59,4 +59,19 @@ pub enum ResponseItem {
         id: Option<String>,
         encrypted: String,
     },
+    /// The model's request to run a tool. `id` as for `Assistant`.
+    ToolCall {
+        id: Option<String>,
+        call_id: String,
+        name: String,
+        /// The arguments as the model wrote them: a JSON string, not yet parsed.
+        arguments: String,
+    },
+    /// The answer to the tool call with the same `call_id`. The API has no error flag:
+    /// `is_error` is for the program and the user interface only.
+    ToolAnswer {
+        call_id: String,
+        text: String,
+        is_error: bool,
+    },
 }

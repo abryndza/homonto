@@ -1,9 +1,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use harness::{
-    agent::{Command, Event},
+    agent::{Event, TurnError},
     provider::{ProviderError, Usage},
-    tui::{App, Status, ViewMessage},
+    tui::{App, NewTurn, Status, ToolState, ViewMessage, draw},
 };
+use ratatui::{Terminal, backend::TestBackend};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -15,6 +16,11 @@ fn type_text(app: &mut App, text: &str) {
     for character in text.chars() {
         app.handle_key(key(KeyCode::Char(character)));
     }
+}
+
+/// The message of the turn the key started, if it started one.
+fn sent(new_turn: Option<NewTurn>) -> Option<String> {
+    new_turn.map(|turn| turn.user_message)
 }
 
 fn user(text: &str) -> ViewMessage {
@@ -35,7 +41,7 @@ fn enter_when_idle_sends_the_typed_message_and_shows_it() -> TestResult {
 
     let command = app.handle_key(key(KeyCode::Enter));
 
-    assert_eq!(command, Some(Command::UserMessage("Hi".to_owned())));
+    assert_eq!(sent(command), Some("Hi".to_owned()));
     assert_eq!(app.messages(), [user("Hi")]);
     assert_eq!(app.input(), "");
     assert_eq!(app.status(), Status::Streaming);
@@ -100,7 +106,7 @@ fn follow_up_after_an_answer_starts_a_new_assistant_message() -> TestResult {
     let command = app.handle_key(key(KeyCode::Enter));
     app.apply_event(chunk("Sure"));
 
-    assert_eq!(command, Some(Command::UserMessage("More".to_owned())));
+    assert_eq!(sent(command), Some("More".to_owned()));
     assert_eq!(
         app.messages(),
         [
@@ -120,7 +126,7 @@ fn enter_while_streaming_sends_nothing_and_keeps_the_input() -> TestResult {
 
     let command = app.handle_key(key(KeyCode::Enter));
 
-    assert_eq!(command, None);
+    assert!(command.is_none());
     assert_eq!(app.input(), "Wait");
     assert_eq!(app.messages(), [user("Hi")]);
     Ok(())
@@ -132,7 +138,7 @@ fn enter_with_empty_input_sends_nothing() -> TestResult {
 
     let command = app.handle_key(key(KeyCode::Enter));
 
-    assert_eq!(command, None);
+    assert!(command.is_none());
     assert_eq!(app.messages(), []);
     assert_eq!(app.status(), Status::Idle);
     Ok(())
@@ -165,8 +171,8 @@ fn turn_failed_removes_the_unfinished_answer_shows_the_error_and_goes_idle() -> 
     let mut app = app_waiting_for_answer();
     app.apply_event(chunk("Hel"));
 
-    app.apply_event(Event::TurnFailed(ProviderError::RateLimited(
-        "slow down".to_owned(),
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::RateLimited("slow down".to_owned()),
     )));
 
     assert_eq!(
@@ -182,13 +188,18 @@ fn ctrl_c() -> KeyEvent {
 }
 
 #[test]
-fn ctrl_c_while_streaming_sends_cancel_and_leaves_the_view_unchanged() -> TestResult {
-    let mut app = app_waiting_for_answer();
+fn ctrl_c_while_streaming_cancels_the_turn_and_leaves_the_view_unchanged() -> TestResult {
+    let mut app = App::default();
+    type_text(&mut app, "Hi");
+    let turn = app
+        .handle_key(key(KeyCode::Enter))
+        .ok_or("Enter started no turn")?;
     app.apply_event(chunk("Hel"));
 
     let command = app.handle_key(ctrl_c());
 
-    assert_eq!(command, Some(Command::Cancel));
+    assert!(command.is_none());
+    assert!(turn.cancel.is_cancelled());
     assert_eq!(app.messages(), [user("Hi"), assistant("Hel", true)]);
     assert_eq!(app.status(), Status::Streaming);
     assert_eq!(app.input(), "");
@@ -216,7 +227,9 @@ fn turn_failed_before_any_chunk_keeps_earlier_answers() -> TestResult {
     type_text(&mut app, "More");
     app.handle_key(key(KeyCode::Enter));
 
-    app.apply_event(Event::TurnFailed(ProviderError::Timeout));
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::Timeout,
+    )));
 
     assert_eq!(
         app.messages(),
@@ -245,22 +258,30 @@ fn chunks_between_ctrl_c_and_turn_cancelled_leave_no_text() -> TestResult {
 #[test]
 fn after_a_failed_turn_the_next_message_is_sent() -> TestResult {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::TurnFailed(ProviderError::Timeout));
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::Timeout,
+    )));
     type_text(&mut app, "Retry");
 
     let command = app.handle_key(key(KeyCode::Enter));
 
-    assert_eq!(command, Some(Command::UserMessage("Retry".to_owned())));
+    assert_eq!(sent(command), Some("Retry".to_owned()));
     Ok(())
 }
 
 #[test]
-fn ctrl_c_when_idle_sends_nothing() -> TestResult {
+fn ctrl_c_when_idle_cancels_nothing() -> TestResult {
     let mut app = App::default();
+    type_text(&mut app, "Hi");
+    let turn = app
+        .handle_key(key(KeyCode::Enter))
+        .ok_or("Enter started no turn")?;
+    app.apply_event(turn_done());
 
     let command = app.handle_key(ctrl_c());
 
-    assert_eq!(command, None);
+    assert!(command.is_none());
+    assert!(!turn.cancel.is_cancelled());
     assert_eq!(app.input(), "");
     Ok(())
 }
@@ -362,5 +383,251 @@ fn control_and_alt_chords_do_not_type_letters() -> TestResult {
     app.handle_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT));
 
     assert_eq!(app.input(), "C");
+    Ok(())
+}
+
+fn ctrl_o() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL)
+}
+
+fn started(call_id: &str, description: &str) -> Event {
+    Event::ToolStarted {
+        call_id: call_id.to_owned(),
+        description: description.to_owned(),
+    }
+}
+
+fn finished(call_id: &str, result: Result<&str, &str>) -> Event {
+    Event::ToolFinished {
+        call_id: call_id.to_owned(),
+        result: result.map(str::to_owned).map_err(str::to_owned),
+    }
+}
+
+fn tool_call(call_id: &str, description: &str, state: ToolState) -> ViewMessage {
+    ViewMessage::ToolCall {
+        call_id: call_id.to_owned(),
+        description: description.to_owned(),
+        state,
+    }
+}
+
+#[test]
+fn a_started_call_is_shown_as_running() -> TestResult {
+    let mut app = app_waiting_for_answer();
+
+    app.apply_event(started("c1", "read a.txt"));
+
+    assert_eq!(
+        app.messages(),
+        [
+            user("Hi"),
+            tool_call("c1", "read a.txt", ToolState::Running)
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_finished_call_is_updated_in_place_by_its_call_id() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(started("c1", "read a.txt"));
+    app.apply_event(started("c2", "read b.txt"));
+
+    app.apply_event(finished("c2", Ok("1\tb")));
+
+    assert_eq!(
+        app.messages()[1..],
+        [
+            tool_call("c1", "read a.txt", ToolState::Running),
+            tool_call("c2", "read b.txt", ToolState::Done("1\tb".to_owned())),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_call_keeps_its_error_text() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(started("c1", "read a.txt"));
+
+    app.apply_event(finished("c1", Err("file not found: a.txt")));
+
+    assert_eq!(
+        app.messages()[1],
+        tool_call(
+            "c1",
+            "read a.txt",
+            ToolState::Failed("file not found: a.txt".to_owned())
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn text_after_a_call_starts_a_new_part_and_the_text_before_is_closed() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(chunk("Let me look."));
+    app.apply_event(started("c1", "read a.txt"));
+    app.apply_event(finished("c1", Ok("1\ta")));
+    app.apply_event(chunk("It says a."));
+
+    assert_eq!(
+        app.messages()[1..],
+        [
+            assistant("Let me look.", false),
+            tool_call("c1", "read a.txt", ToolState::Done("1\ta".to_owned())),
+            assistant("It says a.", true),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn cancel_turns_running_calls_into_aborted_and_keeps_finished_ones() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(started("c1", "read a.txt"));
+    app.apply_event(finished("c1", Ok("1\ta")));
+    app.apply_event(started("c2", "read b.txt"));
+
+    app.apply_event(Event::TurnCancelled);
+
+    assert_eq!(
+        app.messages()[1..3],
+        [
+            tool_call("c1", "read a.txt", ToolState::Done("1\ta".to_owned())),
+            tool_call("c2", "read b.txt", ToolState::Aborted),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_turn_turns_running_calls_into_aborted() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(started("c1", "read a.txt"));
+
+    app.apply_event(Event::TurnFailed(TurnError::Provider(
+        ProviderError::StreamClosed,
+    )));
+
+    assert_eq!(
+        app.messages()[1],
+        tool_call("c1", "read a.txt", ToolState::Aborted)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_tool_panic_shows_the_error_of_the_failed_turn() -> TestResult {
+    let mut app = app_waiting_for_answer();
+
+    app.apply_event(Event::TurnFailed(TurnError::ToolPanicked));
+
+    assert_eq!(app.messages()[1], error("a tool crashed (internal error)"));
+    Ok(())
+}
+
+#[test]
+fn ctrl_o_toggles_the_expanded_outputs() -> TestResult {
+    let mut app = App::default();
+    assert!(!app.outputs_expanded());
+
+    app.handle_key(ctrl_o());
+    assert!(app.outputs_expanded());
+
+    app.handle_key(ctrl_o());
+    assert!(!app.outputs_expanded());
+    Ok(())
+}
+
+#[test]
+fn ctrl_o_does_not_type_a_letter() -> TestResult {
+    let mut app = App::default();
+
+    let command = app.handle_key(ctrl_o());
+
+    assert!(command.is_none());
+    assert_eq!(app.input(), "");
+    Ok(())
+}
+
+fn rendered(app: &App) -> Result<String, Box<dyn std::error::Error>> {
+    let mut terminal = Terminal::new(TestBackend::new(60, 20))?;
+    terminal.draw(|frame| {
+        draw(frame, app);
+    })?;
+    Ok(terminal.backend().to_string())
+}
+
+fn app_with_finished_read(output: &str) -> App {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(started("c1", "read a.txt"));
+    app.apply_event(finished("c1", Ok(output)));
+    app
+}
+
+#[test]
+fn a_done_call_shows_the_number_of_lines_and_hides_the_output() -> TestResult {
+    let app = app_with_finished_read("1\tfirst\n2\tsecond");
+
+    let screen = rendered(&app)?;
+
+    assert!(screen.contains("read a.txt"));
+    assert!(screen.contains("2 lines"));
+    assert!(!screen.contains("second"));
+    Ok(())
+}
+
+#[test]
+fn ctrl_o_shows_and_hides_the_output_of_a_done_call() -> TestResult {
+    let mut app = app_with_finished_read("1\tfirst\n2\tsecond");
+
+    app.handle_key(ctrl_o());
+    let expanded = rendered(&app)?;
+    app.handle_key(ctrl_o());
+    let collapsed = rendered(&app)?;
+
+    assert!(expanded.contains("second"));
+    assert!(!collapsed.contains("second"));
+    Ok(())
+}
+
+#[test]
+fn a_failed_call_shows_its_error_without_expanding() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(started("c1", "read a.txt"));
+    app.apply_event(finished("c1", Err("file not found: a.txt")));
+
+    let screen = rendered(&app)?;
+
+    assert!(screen.contains("file not found: a.txt"));
+    Ok(())
+}
+
+#[test]
+fn control_characters_in_descriptions_outputs_and_errors_are_filtered() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(started("c1", "read \u{1b}[31mevil"));
+    app.apply_event(finished("c1", Ok("1\tout\u{1b}[2Jput")));
+    app.apply_event(started("c2", "read b"));
+    app.apply_event(finished("c2", Err("bad\u{7}error")));
+    app.handle_key(ctrl_o());
+
+    let screen = rendered(&app)?;
+
+    assert!(!screen.contains('\u{1b}'));
+    assert!(!screen.contains('\u{7}'));
+    assert!(screen.contains("[31mevil"));
+    assert!(screen.contains("[2Jput"));
+    assert!(screen.contains("baderror"));
+    Ok(())
+}
+
+#[test]
+fn the_status_line_mentions_ctrl_o() -> TestResult {
+    let app = App::default();
+
+    assert!(rendered(&app)?.contains("Ctrl+O"));
     Ok(())
 }

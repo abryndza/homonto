@@ -5,18 +5,39 @@ mod view;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::agent::{Command, Event};
+use tokio_util::sync::CancellationToken;
+
+use crate::agent::Event;
 
 const PAGE_LINES: u16 = 10;
 
 pub use run::run;
+pub use view::draw;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
     User(String),
-    Assistant { text: String, streaming: bool },
+    Assistant {
+        text: String,
+        streaming: bool,
+    },
+    ToolCall {
+        call_id: String,
+        description: String,
+        state: ToolState,
+    },
     Error(String),
     Interrupted,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ToolState {
+    Running,
+    /// Holds the output of the tool.
+    Done(String),
+    /// Holds the error text.
+    Failed(String),
+    Aborted,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,14 +47,24 @@ pub enum Status {
     Streaming,
 }
 
+/// A turn the user started: the loop runs it with this token, and Ctrl+C cancels the token.
+#[derive(Debug)]
+pub struct NewTurn {
+    pub user_message: String,
+    pub cancel: CancellationToken,
+}
+
 #[derive(Default)]
 pub struct App {
     messages: Vec<ViewMessage>,
     input: String,
     status: Status,
+    outputs_expanded: bool,
     /// Lines the chat is scrolled back from the bottom. 0 follows the newest text.
     scroll_back: u16,
     should_quit: bool,
+    /// The token of the running turn.
+    cancel: Option<CancellationToken>,
 }
 
 /// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
@@ -55,6 +86,10 @@ impl App {
         self.status
     }
 
+    pub fn outputs_expanded(&self) -> bool {
+        self.outputs_expanded
+    }
+
     pub fn scroll_back(&self) -> u16 {
         self.scroll_back
     }
@@ -71,16 +106,26 @@ impl App {
     pub fn apply_event(&mut self, event: Event) {
         match event {
             Event::TextChunk(chunk) => self.append_to_answer(&chunk),
+            Event::ToolStarted {
+                call_id,
+                description,
+            } => self.start_tool_call(call_id, description),
+            Event::ToolFinished { call_id, result } => self.finish_tool_call(&call_id, result),
             Event::TurnDone { .. } => self.finish_answer(),
             Event::TurnFailed(error) => self.fail_turn(&error.to_string()),
             Event::TurnCancelled => self.cancel_answer(),
         }
     }
 
-    /// Returns the command to send to the agent, if the key asks for one.
-    pub fn handle_key(&mut self, key: KeyEvent) -> Option<Command> {
+    /// Returns the turn to start, if the key starts one.
+    pub fn handle_key(&mut self, key: KeyEvent) -> Option<NewTurn> {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            return self.cancel_turn();
+            self.cancel_turn();
+            return None;
+        }
+        if key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            self.outputs_expanded = !self.outputs_expanded;
+            return None;
         }
 
         match key.code {
@@ -100,12 +145,15 @@ impl App {
         None
     }
 
-    /// The view changes only on `TurnCancelled`: chunks sent before the agent saw `Cancel` are still coming.
-    fn cancel_turn(&self) -> Option<Command> {
-        (self.status == Status::Streaming).then_some(Command::Cancel)
+    /// The view changes only on `TurnCancelled`: chunks sent before the agent saw the cancel
+    /// are still coming.
+    fn cancel_turn(&self) {
+        if let Some(cancel) = &self.cancel {
+            cancel.cancel();
+        }
     }
 
-    fn send_input(&mut self) -> Option<Command> {
+    fn send_input(&mut self) -> Option<NewTurn> {
         if self.status == Status::Streaming || self.input.is_empty() {
             return None;
         }
@@ -114,7 +162,12 @@ impl App {
         self.messages.push(ViewMessage::User(text.clone()));
         self.scroll_back = 0;
         self.status = Status::Streaming;
-        Some(Command::UserMessage(text))
+        let cancel = CancellationToken::new();
+        self.cancel = Some(cancel.clone());
+        Some(NewTurn {
+            user_message: text,
+            cancel,
+        })
     }
 
     fn scroll_up(&mut self, lines: u16) {
@@ -138,11 +191,47 @@ impl App {
         }
     }
 
-    fn finish_answer(&mut self) {
+    fn start_tool_call(&mut self, call_id: String, description: String) {
+        self.close_answer();
+        self.messages.push(ViewMessage::ToolCall {
+            call_id,
+            description,
+            state: ToolState::Running,
+        });
+    }
+
+    fn finish_tool_call(&mut self, finished_id: &str, result: Result<String, String>) {
+        let found = self.messages.iter_mut().find_map(|message| match message {
+            ViewMessage::ToolCall { call_id, state, .. } if call_id == finished_id => Some(state),
+            _ => None,
+        });
+        if let Some(state) = found {
+            *state = match result {
+                Ok(output) => ToolState::Done(output),
+                Err(error) => ToolState::Failed(error),
+            };
+        }
+    }
+
+    fn close_answer(&mut self) {
         if let Some(ViewMessage::Assistant { streaming, .. }) = self.messages.last_mut() {
             *streaming = false;
         }
-        self.status = Status::Idle;
+    }
+
+    fn abort_running_tool_calls(&mut self) {
+        for message in &mut self.messages {
+            if let ViewMessage::ToolCall { state, .. } = message
+                && *state == ToolState::Running
+            {
+                *state = ToolState::Aborted;
+            }
+        }
+    }
+
+    fn finish_answer(&mut self) {
+        self.close_answer();
+        self.go_idle();
     }
 
     fn fail_turn(&mut self, error: &str) {
@@ -154,6 +243,7 @@ impl App {
     }
 
     fn end_turn(&mut self, notice: ViewMessage) {
+        self.abort_running_tool_calls();
         if let Some(ViewMessage::Assistant {
             streaming: true, ..
         }) = self.messages.last()
@@ -161,6 +251,11 @@ impl App {
             self.messages.pop();
         }
         self.messages.push(notice);
+        self.go_idle();
+    }
+
+    fn go_idle(&mut self) {
         self.status = Status::Idle;
+        self.cancel = None;
     }
 }
