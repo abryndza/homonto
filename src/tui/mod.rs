@@ -26,6 +26,8 @@ struct Anchor {
     row: isize,
 }
 
+const SPINNER_FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
     User(String),
@@ -104,6 +106,8 @@ pub struct App {
     /// The chat as last drawn, to turn a click into a tool call.
     layout: ChatLayout,
     anchor: Option<Anchor>,
+    /// Index into `SPINNER_FRAMES`, moved by `tick`.
+    spinner_frame: usize,
 }
 
 /// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
@@ -140,6 +144,22 @@ impl App {
 
     fn anchor(&self) -> Option<Anchor> {
         self.anchor
+    }
+
+    /// Moves the spinner of an in-progress reasoning entry to its next frame.
+    pub fn tick(&mut self) {
+        self.spinner_frame = (self.spinner_frame + 1) % SPINNER_FRAMES.len();
+    }
+
+    fn spinner_frame(&self) -> char {
+        SPINNER_FRAMES[self.spinner_frame]
+    }
+
+    /// Whether the spinner is on screen, so the loop redraws on ticks.
+    fn is_thinking(&self) -> bool {
+        self.messages
+            .iter()
+            .any(|message| matches!(message, ViewMessage::Reasoning(ReasoningState::InProgress)))
     }
 
     pub fn should_quit(&self) -> bool {

@@ -154,7 +154,7 @@ fn chat_text(app: &App, width: u16) -> ChatText {
 
     for (index, message) in app.messages().iter().enumerate() {
         let start = wrapped;
-        for line in message_lines(message) {
+        for line in message_lines(message, app.spinner_frame()) {
             wrapped += wrapped_height(&line, width);
             lines.push(line);
         }
@@ -176,7 +176,7 @@ fn chat_text(app: &App, width: u16) -> ChatText {
     }
 }
 
-fn message_lines(message: &ViewMessage) -> Vec<Line<'static>> {
+fn message_lines(message: &ViewMessage, spinner_frame: char) -> Vec<Line<'static>> {
     match message {
         ViewMessage::User(text) => vec![Line::styled(
             format!("> {}", printable(text)),
@@ -192,7 +192,7 @@ fn message_lines(message: &ViewMessage) -> Vec<Line<'static>> {
             expanded,
             ..
         } => tool_call_lines(description, state, *expanded),
-        ViewMessage::Reasoning(state) => vec![reasoning_line(state)],
+        ViewMessage::Reasoning(state) => vec![reasoning_line(state, spinner_frame)],
         ViewMessage::Error(text) => vec![Line::styled(
             format!("error: {}", printable(text)),
             Style::new().fg(Color::Red),
@@ -204,9 +204,9 @@ fn message_lines(message: &ViewMessage) -> Vec<Line<'static>> {
     }
 }
 
-fn reasoning_line(state: &ReasoningState) -> Line<'static> {
+fn reasoning_line(state: &ReasoningState, spinner_frame: char) -> Line<'static> {
     let text = match state {
-        ReasoningState::InProgress => "⠋ thinking".to_owned(),
+        ReasoningState::InProgress => format!("{spinner_frame} thinking"),
         ReasoningState::Finished(title) => format!("• {}", printable(title)),
     };
     Line::styled(text, Style::new().fg(Color::DarkGray))

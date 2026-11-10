@@ -1129,6 +1129,18 @@ fn reasoning_started_adds_a_thinking_entry() -> TestResult {
 }
 
 #[test]
+fn tick_moves_the_thinking_spinner_to_the_next_frame() -> TestResult {
+    let mut app = app_waiting_for_answer();
+    app.apply_event(Event::ReasoningStarted);
+    assert!(rendered(&app)?.contains("⠋ thinking"));
+
+    app.tick();
+
+    assert!(rendered(&app)?.contains("⠙ thinking"));
+    Ok(())
+}
+
+#[test]
 fn reasoning_finished_turns_the_thinking_entry_into_a_titled_one() -> TestResult {
     let mut app = app_waiting_for_answer();
     app.apply_event(Event::ReasoningStarted);
