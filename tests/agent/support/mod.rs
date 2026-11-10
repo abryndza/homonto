@@ -184,8 +184,9 @@ fn config(
     ))
 }
 
-/// The tool `wait`, which the fake provider can call: it runs until the test releases its
-/// label (the arguments of the call), and answers with that label.
+/// The tools `wait` and `wait_alone`, which the fake provider can call: they run until the
+/// test releases their label (the arguments of the call), and answer with that label.
+/// `wait_alone` is not concurrency-safe.
 pub struct WaitingTools {
     shared: Arc<Shared>,
     started: mpsc::UnboundedReceiver<String>,
@@ -221,6 +222,12 @@ impl WaitingTools {
         Arc::new(move |name, arguments| match name {
             "wait" => Ok(Box::new(Waiting {
                 label: arguments.to_owned(),
+                concurrency_safe: true,
+                shared: shared.clone(),
+            })),
+            "wait_alone" => Ok(Box::new(Waiting {
+                label: arguments.to_owned(),
+                concurrency_safe: false,
                 shared: shared.clone(),
             })),
             "panic" => Ok(Box::new(Panicking)),
@@ -254,13 +261,14 @@ impl WaitingTools {
 
 struct Waiting {
     label: String,
+    concurrency_safe: bool,
     shared: Arc<Shared>,
 }
 
 #[async_trait]
 impl ToolCall for Waiting {
     fn is_concurrency_safe(&self) -> bool {
-        true
+        self.concurrency_safe
     }
 
     fn describe(&self) -> String {
@@ -307,6 +315,10 @@ pub fn panic_call(call_id: &str) -> ResponseItem {
 
 pub fn wait_call(call_id: &str, label: &str) -> ResponseItem {
     tool_call(call_id, "wait", label)
+}
+
+pub fn wait_alone_call(call_id: &str, label: &str) -> ResponseItem {
+    tool_call(call_id, "wait_alone", label)
 }
 
 /// An agent without a task, for calling `run_turn` directly, and the receiver of its events.

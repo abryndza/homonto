@@ -13,7 +13,7 @@ use support::{
     FakeProvider, TestResult, WaitingTools, answer, assistant, calling, cancel, done,
     events_of_turn, file_with, new_agent, next_event, panic_call, read_call, reasoning, send,
     start_agent, start_agent_with_request_limit, start_agent_with_waiting_tools, tool_answer,
-    tool_call, usage, user, wait_call,
+    tool_call, usage, user, wait_alone_call, wait_call,
 };
 
 #[tokio::test]
@@ -635,7 +635,6 @@ async fn answers_are_in_the_order_of_the_calls_when_the_second_call_finishes_fir
 }
 
 #[tokio::test]
-
 async fn no_more_tool_calls_run_at_once_than_the_limit() -> TestResult {
     let mut tools = WaitingTools::new();
     let provider = FakeProvider::answering(vec![
@@ -662,6 +661,74 @@ async fn no_more_tool_calls_run_at_once_than_the_limit() -> TestResult {
 
     assert!(!third_started_early);
     assert_eq!(tools.most_running_at_once(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_call_that_is_not_concurrency_safe_runs_alone_in_the_order_of_the_calls() -> TestResult {
+    let mut tools = WaitingTools::new();
+    let provider = FakeProvider::answering(vec![
+        calling(
+            vec![
+                wait_call("call_1", "a"),
+                wait_alone_call("call_2", "b"),
+                wait_call("call_3", "c"),
+            ],
+            "resp_1",
+        ),
+        answer(&["Fine"], "resp_2"),
+    ]);
+    let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
+
+    send(&mut agent, "Wait three times");
+    let first = tools.next_started().await;
+    let second_started_early = tools.starts_another().await;
+    tools.release("a");
+    let second = tools.next_started().await;
+    let third_started_early = tools.starts_another().await;
+    tools.release("b");
+    let third = tools.next_started().await;
+    tools.release("c");
+    events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        (first.as_str(), second.as_str(), third.as_str()),
+        ("a", "b", "c")
+    );
+    assert!(!second_started_early);
+    assert!(!third_started_early);
+    assert_eq!(tools.most_running_at_once(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn tool_finished_events_come_in_the_order_of_the_calls() -> TestResult {
+    let mut tools = WaitingTools::new();
+    let provider = FakeProvider::answering(vec![
+        calling(
+            vec![wait_call("call_1", "a"), wait_call("call_2", "b")],
+            "resp_1",
+        ),
+        answer(&["Fine"], "resp_2"),
+    ]);
+    let mut agent = start_agent_with_waiting_tools(&provider, &tools, 10);
+
+    send(&mut agent, "Wait twice");
+    tools.next_started().await;
+    tools.next_started().await;
+    tools.release("b");
+    tools.release("a");
+    let events = events_of_turn(&mut agent).await;
+
+    assert_eq!(
+        events[..4],
+        [
+            started("call_1", "wait a"),
+            started("call_2", "wait b"),
+            finished_ok("call_1", "a"),
+            finished_ok("call_2", "b"),
+        ]
+    );
     Ok(())
 }
 
@@ -866,7 +933,7 @@ async fn a_panic_in_a_tool_fails_the_turn_and_leaves_aborted_answers() -> TestRe
     let tools = WaitingTools::new();
     let provider = FakeProvider::answering(vec![
         calling(
-            vec![wait_call("call_1", "a"), panic_call("call_2")],
+            vec![panic_call("call_1"), wait_call("call_2", "a")],
             "resp_1",
         ),
         answer(&["Fine"], "resp_2"),
@@ -887,8 +954,8 @@ async fn a_panic_in_a_tool_fails_the_turn_and_leaves_aborted_answers() -> TestRe
         provider.requests()[1].items,
         vec![
             user("Crash"),
-            wait_call("call_1", "a"),
-            panic_call("call_2"),
+            panic_call("call_1"),
+            wait_call("call_2", "a"),
             aborted("call_1"),
             aborted("call_2"),
             user("Again"),
