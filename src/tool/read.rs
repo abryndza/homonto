@@ -1,5 +1,3 @@
-//! The `read` tool: the lines of a text file, numbered.
-
 use std::io;
 
 use async_trait::async_trait;
@@ -108,7 +106,6 @@ impl ToolCall for Read {
     }
 }
 
-/// The part of a file that can be shown.
 struct Window {
     /// How many lines were skipped, fewer than asked for when the file is shorter.
     skipped: usize,

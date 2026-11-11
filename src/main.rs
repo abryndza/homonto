@@ -42,8 +42,8 @@ async fn chat() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Loads `.env` into the environment, if the file exists. Must run before the
-/// runtime starts its threads, because changing the environment is not thread-safe.
+/// Must run before the runtime starts its threads, because changing the environment is not
+/// thread-safe.
 fn load_dotenv() -> Result<(), dotenvy::Error> {
     match dotenvy::dotenv() {
         Ok(_) => Ok(()),

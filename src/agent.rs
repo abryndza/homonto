@@ -1,5 +1,3 @@
-//! The agent: owns the `Conversation` and runs turns.
-
 mod tool_queue;
 mod turn;
 
@@ -16,7 +14,6 @@ use crate::{
 pub use turn::TurnError;
 use turn::{Stop, Turn};
 
-/// What the agent tells the front end.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     TextChunk(String),
@@ -24,12 +21,11 @@ pub enum Event {
     ReasoningStarted,
     /// The part that started last is complete. Carries its full text.
     ReasoningFinished(String),
-    /// A tool call starts. `description` says what it does, for the user.
+    /// `description` says what the call does, for the user.
     ToolStarted {
         call_id: String,
         description: String,
     },
-    /// A tool call ends: its output text or its error text.
     ToolFinished {
         call_id: String,
         result: Result<String, String>,
@@ -41,7 +37,7 @@ pub enum Event {
     TurnCancelled,
 }
 
-/// How a turn ended. The front end learns the same from the last `Event` of the turn.
+/// The front end learns the same from the last `Event` of the turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TurnOutcome {
     Done,
@@ -49,7 +45,6 @@ pub enum TurnOutcome {
     Cancelled,
 }
 
-/// Owns the `Conversation` and runs turns on it, one at a time.
 pub struct Agent {
     config: Arc<Config>,
     conversation: Conversation,
@@ -66,12 +61,10 @@ impl Agent {
         }
     }
 
-    /// Everything between a user message and the final answer: send a request, read the
-    /// response, and ask the model again after a response with tool calls, up to
-    /// `max_turn_requests()` times. `cancel` is the only thing the front end can do during the
-    /// turn. A failed or cancelled turn keeps what happened, and every tool call it left
-    /// without an answer gets an aborted answer. Returning drops the stream, which cancels the
-    /// response.
+    /// Asks the model again after a response with tool calls, up to `max_turn_requests()` times.
+    /// `cancel` is the only thing the front end can do during the turn. A failed or cancelled
+    /// turn keeps what happened, and every tool call it left without an answer gets an aborted
+    /// answer. Returning drops the stream, which cancels the response.
     pub async fn run_turn(
         &mut self,
         user_message: String,
