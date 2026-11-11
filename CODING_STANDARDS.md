@@ -117,15 +117,35 @@ start_run(epic):
 
 ## Comments
 
-- Comment only the why: a non-obvious reason, a workaround, a constraint from
-  outside the code, where a magic value comes from. Add a comment only if a
-  reader who knows the language would otherwise get the code wrong or undo
-  it. Comments that restate code are noise and go stale.
+- A comment says what the code can't: why it is this way (an API quirk, a
+  workaround, a constraint from outside the code, where a magic value comes
+  from). Test: delete it. If a reader who knows Rust and `GLOSSARY.md` would
+  still read the code right and wouldn't undo it, leave it deleted.
+- The test covers doc comments (`///`) too. A doc comment that puts the name
+  and the signature into words is noise.
+- On an item used outside its module, a doc comment may also state the
+  contract the signature doesn't show: when it returns `Err` or `None`, what
+  dropping or cancelling does, ordering, blocking. Only what a caller could
+  get wrong.
 - If a comment would explain what the code does, rename or extract instead.
 - Don't write comments about the change or to the reviewer ("now uses X",
   "fixed", "added for issue 12"): that belongs in the commit message.
 - Don't add or rewrite comments in code the task doesn't otherwise change.
-- Doc comments follow the language's and the project's conventions.
+
+```
+// Good: a fact about the outside world the code depends on
+/// The API rejects a reasoning item without `summary`, even an empty one.
+summary: Vec<SummaryPart<'a>>,
+
+// Good: a contract the caller can't see in the signature
+/// Returns `Err` if the response fails before streaming starts.
+/// Later errors arrive in the stream. Dropping the stream cancels the response.
+async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError>;
+
+// Bad: the name and the types already say this
+/// Joins the `output_text` parts, or returns `None` if there are none.
+fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String>
+```
 
 ## Errors
 
