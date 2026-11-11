@@ -29,6 +29,41 @@ pattern the surrounding code uses, say why in the commit message.
 - If you notice a change worth making outside the task, mention it instead
   of making it.
 
+## Modules
+
+- Dependencies point one way. From the bottom up:
+  1. `conversation`, `sse`, `tool`: use no other module of ours.
+  2. `provider`: talks to model APIs, using the modules above.
+  3. `config`: loads settings and wires providers and tools together.
+  4. `agent`: runs turns using everything below it.
+  5. `tui` and `main.rs`: the user-facing shell.
+
+  A module never imports from a module above it. If it seems to need to,
+  pass the value in or move the shared item down.
+- Keep modules deep: a small interface in front of a lot of behaviour. Prefer
+  adding behaviour behind an existing interface to widening it. A new `pub`
+  item is a design decision; a new module or trait is one the spec should
+  name.
+- Extend through the existing seams: a new model API is a `Provider`, a new
+  tool is a `ToolCall`. Don't build a parallel path next to them.
+- Types that mirror an external format (a provider's wire JSON, SSE frames)
+  stay inside the module that speaks that format. The rest of the code sees
+  our domain types (`ResponseItem`, `ModelEvent`), so a change in the
+  external API touches one module.
+- Put code next to the data it works on and with the code that changes for
+  the same reason. If a change forces edits across many modules, the boundary
+  is in the wrong place: say so instead of spreading the edit.
+
+## Types
+
+- Give domain concepts their own types instead of bare `String`s, numbers and
+  `bool`s. Two `bool` or two `String` parameters invite swapped arguments; an
+  enum or a newtype doesn't.
+- Make invalid states unrepresentable: an enum with data per variant beats a
+  struct of `Option`s that are only valid in some combinations.
+- Parse at the edge: turn input into a typed value where it enters the
+  program and pass the typed value inward.
+
 ## Levels of abstraction
 
 - Code reads top-down like prose. A high-level function says what happens by
@@ -77,8 +112,8 @@ start_run(epic):
 
 ## Names
 
-- Use the project's domain words, one word per concept, no synonyms.
-  A synonym makes the reader wonder whether two things differ.
+- Use the project's domain words from `GLOSSARY.md`, one word per concept,
+  no synonyms. A synonym makes the reader wonder whether two things differ.
 
 ## Comments
 
@@ -102,6 +137,9 @@ start_run(epic):
 - Don't add handling or validation for cases that can't happen. Check data
   where it enters the program (user input, files, network, other processes)
   and trust the code inside.
+- Each module reports failures through its own error type (`ProviderError`,
+  `ToolError`). Convert to the caller's error at the module boundary and keep
+  the cause. Don't pass errors around as `String`s.
 
 ## Tests
 
@@ -147,8 +185,8 @@ test blocked_issue_shows_blocked_tag:
 
 ## Rust
 
-- When clippy denies `unwrap()` or `expect()`, remove the case that would
-  panic instead of moving the panic: restructure so it can't happen (a type,
+- Don't use `unwrap()` or `expect()` outside tests. Remove the case that
+  would panic instead of moving the panic: restructure so it can't happen (a type,
   `let [a, b] = … else`, `if let`) or return an error. `panic!`,
   `unreachable!`, indexing or `unwrap_or_default()` on a value that must exist
   only hide the same bug.
@@ -162,7 +200,8 @@ test blocked_issue_shows_blocked_tag:
   `match`. Clippy's `excessive_nesting` skips code inside `select!`, so the
   reviewer checks this by reading.
 - Once a file is past ~800 lines, put new functionality in a new module next
-  to it: long files are hard to review.
+  to it: long files are hard to review. This includes test files: split
+  them by the area of behaviour they cover.
 - Give new items the narrowest visibility that works: private, `pub(crate)`
   across modules, `pub` only for what other crates, `tests/` or `examples/` use.
   Every `pub` item is more to read and keep stable.
