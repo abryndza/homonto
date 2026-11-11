@@ -1,5 +1,3 @@
-//! Model providers.
-
 pub mod openai_responses;
 
 use async_trait::async_trait;
@@ -10,7 +8,6 @@ use crate::conversation::{Conversation, ResponseItem};
 /// Same default as Codex.
 const MODEL_EVENT_STREAM_CAPACITY: usize = 1600;
 
-/// Sends a conversation to a model and streams back what the model produces.
 #[async_trait]
 pub trait Provider: Send + Sync {
     /// Returns `Err` if the response fails before streaming starts.
@@ -32,7 +29,6 @@ pub enum ModelEvent {
     /// The part that started last is complete. Carries its full text.
     ReasoningFinished(String),
     Done {
-        /// The API's id of the completed response.
         response_id: String,
         usage: Usage,
     },

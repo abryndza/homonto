@@ -1,5 +1,3 @@
-//! Server-sent event parsing.
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct SseEvent {
     pub event: Option<String>,

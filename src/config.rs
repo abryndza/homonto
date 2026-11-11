@@ -1,5 +1,4 @@
-//! The settings of one run of the program. `Config::load` is the only place that reads the
-//! environment.
+//! `Config::load` is the only place that reads the environment.
 
 pub mod utils;
 
@@ -73,12 +72,10 @@ impl Config {
         &self.system_prompt
     }
 
-    /// The most tool calls that run at the same time.
     pub(crate) fn max_tool_concurrency(&self) -> usize {
         self.max_tool_concurrency
     }
 
-    /// The most requests to the model in one turn.
     pub(crate) fn max_turn_requests(&self) -> usize {
         self.max_turn_requests
     }
@@ -88,7 +85,6 @@ impl Config {
     }
 }
 
-/// The prompt file followed by the description of the machine the program runs on.
 fn system_prompt(cwd: &std::path::Path) -> String {
     // The file ends with a newline, which the separator below already gives.
     format!(
@@ -98,7 +94,6 @@ fn system_prompt(cwd: &std::path::Path) -> String {
     )
 }
 
-/// A value the program needs to start is missing or wrong.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error(transparent)]

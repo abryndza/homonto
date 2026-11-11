@@ -1,5 +1,3 @@
-//! A `FakeProvider` and helpers for testing the agent without a terminal or HTTP.
-
 use std::{
     collections::{HashMap, VecDeque},
     error::Error,
@@ -29,7 +27,6 @@ use harness::{
 
 pub type TestResult = Result<(), Box<dyn Error>>;
 
-/// What the provider received in one call.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Request {
     pub items: Vec<ResponseItem>,
@@ -87,7 +84,6 @@ impl FakeProvider {
         })
     }
 
-    /// Resolves when the agent has dropped the stalled stream.
     pub async fn stalled_stream_dropped(&self) {
         let sender = self
             .stalled
@@ -239,7 +235,6 @@ impl WaitingTools {
         })
     }
 
-    /// The label of the next call that started running.
     pub async fn next_started(&mut self) -> String {
         tokio::time::timeout(Duration::from_secs(1), self.started.recv())
             .await
@@ -295,7 +290,6 @@ impl ToolCall for Waiting {
     }
 }
 
-/// The tool `panic`, which crashes when it runs.
 struct Panicking;
 
 #[async_trait]
@@ -450,7 +444,6 @@ pub fn tool_answer(call_id: &str, text: &str, is_error: bool) -> ResponseItem {
     }
 }
 
-/// A response that ends with the tool `calls`.
 pub fn calling(calls: Vec<ResponseItem>, response_id: &str) -> Vec<ModelEvent> {
     let mut events: Vec<ModelEvent> = calls.into_iter().map(ModelEvent::ItemCompleted).collect();
     events.push(done(response_id));

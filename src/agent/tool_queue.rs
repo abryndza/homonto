@@ -20,7 +20,6 @@ use crate::{
 
 pub(super) type ToolResult = Result<ToolOutput, ToolError>;
 
-/// What a call gives: its result, or a join error if the tool panicked.
 type CallFuture = Pin<Box<dyn Future<Output = Result<ToolResult, JoinError>> + Send>>;
 
 /// The most readers a tokio `RwLock` allows.
@@ -34,7 +33,7 @@ pub(super) struct ToolQueue {
     /// Resolves when the last started call has its lock. The next call asks for the lock only
     /// then, so the calls get the lock in the order of the calls.
     last_locked: Option<oneshot::Receiver<()>>,
-    /// Gives the results in the order the calls were pushed. Dropping it aborts the calls.
+    /// Dropping it aborts the calls.
     in_flight: FuturesOrdered<CallFuture>,
     /// The call ids of the calls not taken off yet, in the same order.
     call_ids: VecDeque<String>,
@@ -109,7 +108,6 @@ impl ToolQueue {
     }
 }
 
-/// Runs the call under its lock, and says through `locked` when it has the lock.
 async fn run_locked(
     tool_call: Box<dyn ToolCall>,
     lock: &RwLock<()>,
@@ -149,7 +147,6 @@ pub(super) fn answer(call_id: String, result: &ToolResult) -> ResponseItem {
     }
 }
 
-/// The most characters of the arguments shown for a call that cannot be built.
 const SHOWN_ARGUMENT_CHARS: usize = 80;
 
 fn describe_unbuilt(name: &str, arguments: &str) -> String {

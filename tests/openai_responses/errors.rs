@@ -455,7 +455,6 @@ fn failed_response(code: &str, message: &str) -> Value {
     })
 }
 
-/// Everything the stream delivers until it ends.
 async fn stream_results(
     server: &FakeOpenAiServer,
 ) -> Result<Vec<Result<ModelEvent, ProviderError>>, ProviderError> {

@@ -39,7 +39,6 @@ fn api_root(mut value: String) -> Result<String, ConfigError> {
     }
 }
 
-/// The endpoint is not valid.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("{ENDPOINT_VARIABLE}: not an http(s) URL: {0}")]

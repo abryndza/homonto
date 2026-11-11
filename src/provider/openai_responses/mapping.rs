@@ -1,5 +1,3 @@
-//! Translation between domain types and the Responses API's JSON.
-
 use super::wire;
 use crate::{
     conversation::{Conversation, ResponseItem},
@@ -111,8 +109,8 @@ fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
     }
 }
 
-/// Maps the `data` of one SSE event. Returns `None` for events the agent doesn't need,
-/// and `Err` for events that end the response with an error.
+/// Returns `None` for events the agent doesn't need, and `Err` for events that end the
+/// response with an error.
 pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderError> {
     let event = serde_json::from_str(data).map_err(|error| {
         ProviderError::InvalidResponse(format!("unparsable event {data}: {error}"))
@@ -169,7 +167,6 @@ fn completed_item(item: wire::OutputItem) -> Option<ResponseItem> {
     }
 }
 
-/// Joins the `output_text` parts, or returns `None` if there are none.
 fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String> {
     let texts: Vec<String> = content
         .into_iter()
@@ -190,7 +187,7 @@ fn usage(usage: wire::Usage) -> Usage {
     }
 }
 
-/// Classifies a response with an error status. Only this provider sees HTTP status codes.
+/// Only this provider sees HTTP status codes.
 pub(super) fn http_error(status: reqwest::StatusCode, body: &str) -> ProviderError {
     // A body that isn't the API's error JSON (e.g. from a proxy) is shown as it is.
     let (code, message) = match serde_json::from_str::<wire::ErrorResponse>(body) {
@@ -220,7 +217,7 @@ fn api_error(error: wire::ApiError) -> ProviderError {
     variant(error.message)
 }
 
-/// The variant for an `error.code` of the API, or `None` if the code says nothing the agent can act on.
+/// `None` if the code says nothing the agent can act on.
 fn variant_for_code(code: Option<&str>) -> Option<fn(String) -> ProviderError> {
     match code? {
         "rate_limit_exceeded" => Some(ProviderError::RateLimited),
