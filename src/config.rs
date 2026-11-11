@@ -21,7 +21,7 @@ const DEFAULT_MAX_TOOL_CONCURRENCY: usize = 10;
 pub(crate) const MAX_TURN_REQUESTS_VARIABLE: &str = "HARNESS_MAX_TURN_REQUESTS";
 const DEFAULT_MAX_TURN_REQUESTS: usize = 25;
 
-const SYSTEM_PROMPT: &str = include_str!("../../prompts/system.md");
+const SYSTEM_PROMPT: &str = include_str!("../prompts/system.md");
 
 pub struct Config {
     provider: Arc<dyn Provider>,

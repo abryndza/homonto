@@ -1,3 +1,10 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers fail the test by panicking"
+)]
+
 mod errors;
 mod support;
 
@@ -135,6 +142,7 @@ async fn request_sends_system_prompt_as_first_developer_message() -> TestResult 
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "predates the limit")]
 async fn request_sends_history_in_order_with_ids_when_present_and_reasoning_summaries() -> TestResult
 {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
