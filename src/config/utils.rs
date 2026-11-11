@@ -2,7 +2,7 @@
 
 use std::{env::VarError, path::Path};
 
-/// Reads the environment variable `name`. An empty value counts as missing.
+/// An empty value counts as missing.
 pub fn read(name: &'static str) -> Result<String, Error> {
     match std::env::var(name) {
         Ok(value) if value.is_empty() => Err(Error {
@@ -14,7 +14,6 @@ pub fn read(name: &'static str) -> Result<String, Error> {
     }
 }
 
-/// Reads the positive whole number in the environment variable `name`.
 /// A missing variable gives `default`; any other wrong value is an error.
 pub fn read_positive_number(
     name: &'static str,
@@ -56,7 +55,6 @@ pub struct Error {
     source: VarError,
 }
 
-/// An environment variable does not hold a positive whole number.
 #[derive(Debug, thiserror::Error)]
 #[error("{name}: expected a positive whole number, got {value}")]
 pub struct PositiveNumberError {
@@ -64,7 +62,6 @@ pub struct PositiveNumberError {
     value: String,
 }
 
-/// The `<environment_context>` block: the working directory and the operating system.
 pub fn context(cwd: &Path, os: &str) -> String {
     format!(
         "<environment_context>\n  <cwd>{}</cwd>\n  <os>{}</os>\n</environment_context>",

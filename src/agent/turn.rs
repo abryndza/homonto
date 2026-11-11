@@ -1,5 +1,3 @@
-//! One turn: requests to the model and their responses, until a response without tool calls.
-
 use tokio::{sync::mpsc, task::JoinError};
 use tokio_util::sync::CancellationToken;
 
@@ -13,7 +11,6 @@ use crate::{
     provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
 };
 
-/// Why a turn failed.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TurnError {
     #[error("{0}")]
@@ -29,7 +26,6 @@ pub enum TurnError {
     TooManyRequests { limit: usize },
 }
 
-/// Why a turn stops before it is done.
 pub(super) enum Stop {
     Cancelled,
     Failed(TurnError),
@@ -47,7 +43,6 @@ impl From<ProviderError> for Stop {
     }
 }
 
-/// What one turn works with.
 pub(super) struct Turn<'a> {
     pub(super) provider: &'a dyn Provider,
     pub(super) config: &'a Config,
@@ -102,24 +97,21 @@ impl Turn<'_> {
     }
 }
 
-/// The state of a response while it streams.
 struct StreamingResponse {
     usage: Usage,
     tool_queue: ToolQueue,
-    /// The answers taken off the queue, in the order of the calls.
     answers: Vec<ResponseItem>,
     /// The model sent `Done`. The tool calls may still run.
     done: bool,
 }
 
-/// What the loop of a response reacts to. A cancel is not here: it ends the wait with a `Stop`.
+/// A cancel is not here: it ends the wait with a `Stop`.
 enum Input {
     Model(ModelEvent),
-    /// The first call in the queue has ended and left it.
     ToolAnswer(Result<(String, ToolResult), JoinError>),
 }
 
-/// Sends the request. A cancel while it connects ends the turn.
+/// A cancel while it connects ends the turn.
 async fn connect(
     provider: &dyn Provider,
     conversation: &Conversation,
@@ -224,7 +216,6 @@ fn start_tool_call(
     });
 }
 
-/// Tells the front end that the call ended, and gives its answer for the conversation.
 fn finish_tool_call(
     events: &mpsc::UnboundedSender<Event>,
     answered: Result<(String, ToolResult), JoinError>,
@@ -242,7 +233,7 @@ fn finish_tool_call(
     Ok(tool_queue::answer(call_id, &result))
 }
 
-/// Waits for the next thing to react to. The stream is not read after `Done`.
+/// The stream is not read after `Done`.
 async fn next_input(
     stream: &mut ModelEventStream,
     response: &mut StreamingResponse,

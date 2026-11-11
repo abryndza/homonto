@@ -1,4 +1,4 @@
-//! JSON shapes of the Responses API. Only the fields the provider uses are listed.
+//! Only the fields of the Responses API that the provider uses are listed.
 
 use serde::{Deserialize, Serialize};
 
@@ -106,7 +106,7 @@ pub(super) enum StreamEvent {
     Ignored,
 }
 
-/// A part of a reasoning summary; the API has only `summary_text` parts.
+/// The API has only `summary_text` parts.
 #[derive(Deserialize)]
 pub(super) struct SummaryText {
     pub text: String,
@@ -182,7 +182,6 @@ pub(super) struct IncompleteDetails {
     pub reason: String,
 }
 
-/// The body of a response with an error status.
 #[derive(Deserialize)]
 pub(super) struct ErrorResponse {
     pub error: ApiError,

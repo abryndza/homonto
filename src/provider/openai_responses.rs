@@ -1,5 +1,3 @@
-//! OpenAI Responses provider.
-
 mod config;
 mod mapping;
 mod wire;
@@ -131,7 +129,6 @@ async fn read_events(
     Err(ProviderError::StreamClosed)
 }
 
-/// The next piece of the body, or `None` when the server closed the stream.
 async fn next_chunk(
     response: &mut reqwest::Response,
     idle_timeout: Duration,

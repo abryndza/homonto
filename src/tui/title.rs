@@ -1,5 +1,3 @@
-//! The title of a reasoning summary part.
-
 const NO_TITLE: &str = "Thought";
 
 /// The leading `**…**` heading, else the first non-empty line without `#`; `Thought` if none.
