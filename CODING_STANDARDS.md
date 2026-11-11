@@ -44,6 +44,11 @@ pattern the surrounding code uses, say why in the commit message.
   adding behaviour behind an existing interface to widening it. A new `pub`
   item is a design decision; a new module or trait is one the spec should
   name.
+- A module with submodules keeps its root file (`foo.rs`, never
+  `foo/mod.rs`) to the interface: submodule declarations, re-exports, and
+  the public types and traits callers use, with constructors and methods
+  that only delegate. Behaviour goes into submodules named after what it
+  does (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
 - Extend through the existing seams: a new model API is a `Provider`, a new
   tool is a `ToolCall`. Don't build a parallel path next to them.
 - Types that mirror an external format (a provider's wire JSON, SSE frames)
