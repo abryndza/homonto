@@ -3,7 +3,10 @@
 // and few additional files (see WATCHED_FILES).
 // Snapshots stay local until the generated pre-push hook sends their branch.
 
-#![allow(clippy::nonminimal_bool)]
+#![allow(
+    clippy::nonminimal_bool,
+    reason = "code copied unchanged from the course template"
+)]
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
