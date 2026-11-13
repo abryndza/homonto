@@ -3,6 +3,8 @@
 // and few additional files (see WATCHED_FILES).
 // Snapshots stay local until the generated pre-push hook sends their branch.
 
+#![allow(clippy::nonminimal_bool)]
+
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::{
