@@ -8,7 +8,7 @@ use crate::{
 };
 
 const MODEL: &str = "gpt-5-mini";
-const REASONING_EFFORT: &str = "low";
+const REASONING_EFFORT: &str = "high";
 const REASONING_SUMMARY: &str = "auto";
 
 pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
