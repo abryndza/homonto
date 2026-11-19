@@ -40,7 +40,7 @@ impl OpenAiResponsesProvider {
             .send();
         let response = within_idle_timeout(self.config.idle_timeout, request)
             .await?
-            .map_err(|error| send_error(&error))?;
+            .map_err(send_error)?;
 
         let status = response.status();
         if status.is_success() {
@@ -70,8 +70,8 @@ impl Provider for OpenAiResponsesProvider {
 
 /// A request that couldn't be built comes from a bad config (e.g. an API key that isn't a valid
 /// header value); any other failure means the API wasn't reachable.
-fn send_error(error: &reqwest::Error) -> ProviderError {
-    let message = error_chain(error);
+fn send_error(error: reqwest::Error) -> ProviderError {
+    let message = error_chain(&error);
     if error.is_builder() {
         ProviderError::Other(message)
     } else {

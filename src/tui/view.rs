@@ -78,7 +78,7 @@ pub fn draw(frame: &mut Frame, app: &App) -> ChatLayout {
     let top = app
         .anchor()
         .and_then(|anchor| anchored_top(anchor, &tool_calls, max_scroll_back))
-        .unwrap_or_else(|| max_scroll_back - app.scroll_back().min(max_scroll_back));
+        .unwrap_or(max_scroll_back - app.scroll_back().min(max_scroll_back));
 
     let history = Paragraph::new(text).wrap(CHAT_WRAP);
     frame.render_widget(history.scroll((top, 0)), chat);

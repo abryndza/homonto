@@ -79,7 +79,7 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
 
         tokio::select! {
             Some(terminal_event) = terminal_events.recv() => {
-                handle_terminal_event(&mut app, &mut agent, &terminal_event?);
+                handle_terminal_event(&mut app, &mut agent, terminal_event?);
             }
             Some(agent_event) = events.recv() => app.apply_event(agent_event),
             Some(idle) = turn_end(&mut agent) => agent = Some(AgentState::Idle(idle)),
@@ -102,11 +102,11 @@ fn spinner_interval() -> Interval {
 fn handle_terminal_event(
     app: &mut App,
     agent: &mut Option<AgentState>,
-    terminal_event: &TerminalEvent,
+    terminal_event: TerminalEvent,
 ) {
     match terminal_event {
-        TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => handle_key(app, agent, *key),
-        TerminalEvent::Mouse(mouse) => app.handle_mouse(*mouse),
+        TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => handle_key(app, agent, key),
+        TerminalEvent::Mouse(mouse) => app.handle_mouse(mouse),
         _ => {}
     }
 }

@@ -129,7 +129,7 @@ pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderErro
         }
         wire::StreamEvent::Completed { response } => Ok(Some(ModelEvent::Done {
             response_id: response.id,
-            usage: usage(&response.usage),
+            usage: usage(response.usage),
         })),
         wire::StreamEvent::Failed { response } => Err(api_error(response.error)),
         wire::StreamEvent::Incomplete { response } => Err(ProviderError::Incomplete {
@@ -182,7 +182,7 @@ fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String> {
     (!texts.is_empty()).then(|| texts.concat())
 }
 
-fn usage(usage: &wire::Usage) -> Usage {
+fn usage(usage: wire::Usage) -> Usage {
     Usage {
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
