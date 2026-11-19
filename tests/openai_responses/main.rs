@@ -234,7 +234,7 @@ async fn second_request_continues_from_the_first_response_with_only_the_new_item
     let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(
             "assistant",
-            json!([{ "type": "output_text", "text": "391" }]),
+            &json!([{ "type": "output_text", "text": "391" }]),
         ),
         completed_response(),
     ]))
@@ -270,14 +270,14 @@ async fn failed_stream_leaves_the_cursor_and_the_next_request_resends_its_items(
         answer_with_events(&[
             message_done(
                 "assistant",
-                json!([{ "type": "output_text", "text": "391" }]),
+                &json!([{ "type": "output_text", "text": "391" }]),
             ),
             completed_response(),
         ]),
         // The stream ends after an item, without `response.completed`.
         answer_with_events(&[message_done(
             "assistant",
-            json!([{ "type": "output_text", "text": "Half an answ" }]),
+            &json!([{ "type": "output_text", "text": "Half an answ" }]),
         )]),
         answer_with_events(&[completed_response()]),
     ])
@@ -325,7 +325,7 @@ async fn assistant_message_text_is_its_output_text_parts_concatenated() -> TestR
     let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(
             "assistant",
-            json!([
+            &json!([
                 { "type": "output_text", "text": "17 × 23 " },
                 { "type": "refusal", "refusal": "ignored" },
                 { "type": "output_text", "text": "= 391." },
@@ -382,7 +382,7 @@ async fn message_with_only_a_refusal_yields_no_item() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(
             "assistant",
-            json!([{ "type": "refusal", "refusal": "I can't help with that." }]),
+            &json!([{ "type": "refusal", "refusal": "I can't help with that." }]),
         ),
         completed_response(),
     ]))
@@ -399,7 +399,7 @@ async fn message_with_a_role_other_than_assistant_yields_no_item() -> TestResult
     let server = FakeOpenAiServer::start(answer_with_events(&[
         message_done(
             "user",
-            json!([{ "type": "output_text", "text": "Not from the model." }]),
+            &json!([{ "type": "output_text", "text": "Not from the model." }]),
         ),
         completed_response(),
     ]))
