@@ -271,7 +271,7 @@ async fn stream_closed_before_completed_keeps_earlier_item_and_ends_with_stream_
 -> TestResult {
     let server = FakeOpenAiServer::start(answer_with_events(&[message_done(
         "assistant",
-        json!([{ "type": "output_text", "text": "Hello" }]),
+        &json!([{ "type": "output_text", "text": "Hello" }]),
     )]))
     .await?;
 
@@ -321,7 +321,7 @@ async fn nothing_arrives_in_stream_after_an_error() -> TestResult {
         text_delta("Hello"),
         message_done(
             "assistant",
-            json!([{ "type": "output_text", "text": "Hello" }]),
+            &json!([{ "type": "output_text", "text": "Hello" }]),
         ),
         completed_response(),
     ]))

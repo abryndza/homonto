@@ -61,7 +61,7 @@ pub fn sse(events: &[Value]) -> Vec<u8> {
         .collect()
 }
 
-pub fn message_done(role: &str, content: Value) -> Value {
+pub fn message_done(role: &str, content: &Value) -> Value {
     json!({
         "type": "response.output_item.done",
         "item": { "id": "msg_a01", "type": "message", "role": role, "content": content },

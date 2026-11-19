@@ -13,7 +13,8 @@ When guidelines conflict, the earlier one wins:
 2. Simple.
 3. Consistent with the surrounding code and the language's conventions.
 
-Correct behaviour comes before all three. If your code departs from the
+Correct behaviour comes before all three. On the hot path (see
+Performance), fast comes right after correct. If your code departs from the
 pattern the surrounding code uses, say why in the commit message.
 
 ## Simplicity
@@ -68,6 +69,30 @@ pattern the surrounding code uses, say why in the commit message.
   struct of `Option`s that are only valid in some combinations.
 - Parse at the edge: turn input into a typed value where it enters the
   program and pass the typed value inward.
+
+## Performance
+
+Performance is part of what this project shows about knowing Rust. The bar:
+no wasted work on the hot path, and the cheaper form everywhere else when
+it reads just as well.
+
+- The hot path is what each piece of a streamed response goes through: SSE
+  bytes → `ModelEvent` → `Event` → front end state → drawing. Work there is
+  proportional to the new piece, never to the length of the conversation:
+  update what changed, keep what didn't.
+- Async code waits without blocking. Blocking I/O and CPU-heavy work go to
+  `spawn_blocking` or a thread of their own, like the terminal reader in
+  `tui/run.rs`: a blocked task stalls every other task on its thread,
+  drawing included.
+- A function borrows what it only reads and takes ownership of what it
+  keeps, so the caller moves the value instead of cloning it. A `clone()`
+  means two owners really need the value; share read-only data between
+  tasks with an `Arc`.
+- Give a channel a bound when its sender can outrun its receiver. An
+  unbounded channel needs a comment saying why the sender can't.
+- Off the hot path, readability wins over a cheaper form that reads worse.
+  A change that trades readability for speed comes with a measurement (a
+  benchmark or a timing), not a guess.
 
 ## Levels of abstraction
 
