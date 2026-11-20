@@ -67,8 +67,8 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
                 stdout.flush()?;
             }
             ModelEvent::ItemCompleted(_)
-            | ModelEvent::ReasoningStarted
-            | ModelEvent::ReasoningFinished(_) => {}
+            | ModelEvent::ReasoningPartStarted
+            | ModelEvent::ReasoningPartFinished(_) => {}
             ModelEvent::Done { usage, .. } => eprintln!("\n{}", usage_line(&usage)),
         }
     }

@@ -1105,13 +1105,13 @@ fn thought(title: &str) -> ViewMessage {
 }
 
 fn reasoning_finished(text: &str) -> Event {
-    Event::ReasoningFinished(text.to_owned())
+    Event::ReasoningPartFinished(text.to_owned())
 }
 
 /// Finishes one reasoning part with `text` and checks the entry has the title `expected`.
 fn assert_title(text: &str, expected: &str) {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
 
     app.apply_event(reasoning_finished(text));
 
@@ -1122,7 +1122,7 @@ fn assert_title(text: &str, expected: &str) {
 fn reasoning_started_adds_a_thinking_entry() -> TestResult {
     let mut app = app_waiting_for_answer();
 
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
 
     assert_eq!(app.messages(), [user("Hi"), thinking()]);
     Ok(())
@@ -1131,7 +1131,7 @@ fn reasoning_started_adds_a_thinking_entry() -> TestResult {
 #[test]
 fn tick_moves_the_thinking_spinner_to_the_next_frame() -> TestResult {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
     assert!(rendered(&app)?.contains("⠋ thinking"));
 
     app.tick();
@@ -1143,7 +1143,7 @@ fn tick_moves_the_thinking_spinner_to_the_next_frame() -> TestResult {
 #[test]
 fn reasoning_finished_turns_the_thinking_entry_into_a_titled_one() -> TestResult {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
 
     app.apply_event(reasoning_finished("**Checking the result**\n\nDetails."));
 
@@ -1154,10 +1154,10 @@ fn reasoning_finished_turns_the_thinking_entry_into_a_titled_one() -> TestResult
 #[test]
 fn a_second_reasoning_part_adds_an_entry_below_the_first() -> TestResult {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
     app.apply_event(reasoning_finished("**First**"));
 
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
 
     assert_eq!(app.messages(), [user("Hi"), thought("First"), thinking()]);
     Ok(())
@@ -1166,10 +1166,10 @@ fn a_second_reasoning_part_adds_an_entry_below_the_first() -> TestResult {
 #[test]
 fn reasoning_comes_in_order_with_text_and_tool_calls() -> TestResult {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
     app.apply_event(reasoning_finished("**Plan**"));
     app.apply_event(started("c1", "read a.txt"));
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
     app.apply_event(reasoning_finished("**Check**"));
     app.apply_event(chunk("Done"));
 
@@ -1191,7 +1191,7 @@ fn reasoning_after_streamed_text_starts_a_new_entry_and_ends_the_answer() -> Tes
     let mut app = app_waiting_for_answer();
     app.apply_event(chunk("Hel"));
 
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
     app.apply_event(chunk("lo"));
 
     assert_eq!(
@@ -1240,9 +1240,9 @@ fn title_of_a_comment_placeholder_is_thought_with_or_without_a_heading() -> Test
 #[test]
 fn turn_cancelled_removes_a_thinking_entry_and_keeps_titled_ones() -> TestResult {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
     app.apply_event(reasoning_finished("**First**"));
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
 
     app.apply_event(Event::TurnCancelled);
 
@@ -1256,9 +1256,9 @@ fn turn_cancelled_removes_a_thinking_entry_and_keeps_titled_ones() -> TestResult
 #[test]
 fn turn_failed_removes_a_thinking_entry_and_keeps_titled_ones() -> TestResult {
     let mut app = app_waiting_for_answer();
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
     app.apply_event(reasoning_finished("**First**"));
-    app.apply_event(Event::ReasoningStarted);
+    app.apply_event(Event::ReasoningPartStarted);
 
     app.apply_event(Event::TurnFailed(TurnError::Provider(
         ProviderError::StreamClosed,
