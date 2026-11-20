@@ -15,9 +15,10 @@ always finds something, and acting on every nit adds layers.
 
 Each finding has one level:
 
-- **Must fix**: a bug, a broken rule from Modules, Errors or Tests, a
-  worse complexity than the task needs, work on the hot path that grows
-  with the conversation, or blocking in async code.
+- **Must fix**: a bug, a worse complexity than the task needs, work on
+  the hot path that grows with the conversation, blocking in async code,
+  or a broken rule from `CODING_STANDARDS.md` that you judge serious
+  enough to block the merge.
 - **Should fix**: any other broken rule (a needless clone or allocation
   included), or a smell with a concrete cost.
 - **Escalate**: the fix needs a design change (moving a module boundary,
