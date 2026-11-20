@@ -15,13 +15,16 @@ always finds something, and acting on every nit adds layers.
 
 Each finding has one level:
 
-- **Must fix**: a bug, a broken rule from Modules, Errors or Tests, or
-  behaviour the spec didn't ask for.
-- **Should fix**: any other broken rule, or a smell with a concrete cost.
-- **Escalate**: the fix needs a design change: moving a module boundary,
+- **Must fix**: a bug, a broken rule from Modules, Errors or Tests, a
+  worse complexity than the task needs, work on the hot path that grows
+  with the conversation, or blocking in async code.
+- **Should fix**: any other broken rule (a needless clone or allocation
+  included), or a smell with a concrete cost.
+- **Escalate**: the fix needs a design change (moving a module boundary,
   changing an interface used outside its module, adding a module or a
-  trait. Don't propose a fix. Describe the problem and the trade-off in
-  one or two sentences for the human.
+  trait), or the diff adds behaviour the spec didn't ask for. Don't
+  propose a fix. Describe the problem and the trade-off in one or two
+  sentences for the human.
 
 A bug is never a matter of taste; the limits above don't apply to bugs.
 
@@ -33,14 +36,19 @@ often makes the ones below moot.
 1. Architecture: dependency direction, which module the code lives in,
    new `pub` items, wire types leaking out, seams (`Provider`, `ToolCall`)
    used rather than bypassed, module root files.
-2. Spec: what's missing, what wasn't asked for.
-3. New abstractions: every new type, trait, module or parameter is used
+2. Efficient Rust: the cost fits the job. Clones and allocations the code
+   doesn't need, work repeated that could be kept, a worse complexity than
+   the task needs (a linear scan where a map or a binary search fits, a
+   quadratic loop), anything on the hot path that grows with the
+   conversation (see Performance).
+3. Spec: what's missing, what wasn't asked for.
+4. New abstractions: every new type, trait, module or parameter is used
    now.
-4. Duplication: search the whole repo, not only the diff, for a helper or
+5. Duplication: search the whole repo, not only the diff, for a helper or
    type that already does this. The diff alone can't show it.
-5. Tests: through the public interface, not weakened, the inputs and the
+6. Tests: through the public interface, not weakened, the inputs and the
    outcome visible in the body.
-6. Types, errors, names, comments, blocks.
+7. Types, errors, names, comments, blocks.
 
 ## Code smells
 

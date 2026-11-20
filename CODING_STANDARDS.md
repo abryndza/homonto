@@ -72,9 +72,10 @@ pattern the surrounding code uses, say why in the commit message.
 
 ## Performance
 
-Performance is part of what this project shows about knowing Rust. The bar:
-no wasted work on the hot path, and the cheaper form everywhere else when
-it reads just as well.
+Rust is chosen for speed, and using it well is part of what this project
+shows. The bar: no wasted work anywhere (no needless clones or
+allocations, no worse complexity than the task needs), and the strictest
+bar on the hot path.
 
 - The hot path is what each piece of a streamed response goes through: SSE
   bytes → `ModelEvent` → `Event` → front end state → drawing. Work there is
@@ -88,9 +89,18 @@ it reads just as well.
   keeps, so the caller moves the value instead of cloning it. A `clone()`
   means two owners really need the value; share read-only data between
   tasks with an `Arc`.
+- Pick the data structure and algorithm for the operations the code does:
+  a map or a set for lookups by key, binary search on sorted data, one
+  pass instead of nested loops over the same data. A worse complexity
+  class is a defect, on or off the hot path.
+- Allocate once: build into one buffer, reserve capacity when the size is
+  known, reuse a buffer across loop iterations, and iterate instead of
+  collecting into a temporary `Vec`.
 - Give a channel a bound when its sender can outrun its receiver. An
   unbounded channel needs a comment saying why the sender can't.
-- Off the hot path, readability wins over a cheaper form that reads worse.
+- Off the hot path, readability wins over a micro-optimisation that reads
+  worse. A needless clone or a worse complexity class is waste, not a
+  readability trade-off.
   A change that trades readability for speed comes with a measurement (a
   benchmark or a timing), not a guess.
 
