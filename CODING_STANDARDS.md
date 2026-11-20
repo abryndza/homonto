@@ -231,17 +231,7 @@ test blocked_issue_shows_blocked_tag:
 
 ## Reviewing
 
-- This section is about style and structure. A bug is never a matter of
-  taste; the limits below don't apply to bugs.
-- Change code only when a reader would otherwise have to stop and work out
-  what it does, or when it repeats code or a helper that already exists.
-  Leave matters of taste alone (a name you like better, ordering, one
-  equivalent form over another): a reviewer always finds something, and
-  acting on every nit adds layers.
-- Don't add new abstractions during review. Extending a helper that already
-  exists, including a test helper, is fine.
-- Leave old code that doesn't follow this file alone unless the diff already
-  changes those lines.
+How to judge a diff against this file and grade the findings: `REVIEWING.md`.
 
 ## Rust
 
