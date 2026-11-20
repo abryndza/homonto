@@ -96,14 +96,21 @@ async fn forward_events(
     tokio::select! {
         result = read_events(response, &events, idle_timeout) => {
             if let Err(error) = result {
-                // Best effort: if the receiver is gone, nobody is waiting for the error.
-                let _ = events.send(Err(error)).await;
+                send_failure(&events, error).await;
             }
         }
         // The agent dropped the stream to cancel. Dropping `read_events` drops the
         // response, which closes the connection.
         () = events.closed() => {}
     }
+}
+
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "if the receiver is gone, nobody is waiting for the error"
+)]
+async fn send_failure(events: &ModelEventSender, error: ProviderError) {
+    let _ = events.send(Err(error)).await;
 }
 
 async fn read_events(

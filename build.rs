@@ -5,6 +5,7 @@
 
 #![allow(
     clippy::nonminimal_bool,
+    clippy::let_underscore_must_use,
     reason = "code copied unchanged from the course template"
 )]
 

@@ -26,6 +26,26 @@ struct Anchor {
 
 const SPINNER_FRAMES: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
+/// The spinner frames, starting with the one on screen.
+struct Spinner([char; SPINNER_FRAMES.len()]);
+
+impl Default for Spinner {
+    fn default() -> Self {
+        Self(SPINNER_FRAMES)
+    }
+}
+
+impl Spinner {
+    fn advance(&mut self) {
+        self.0.rotate_left(1);
+    }
+
+    fn frame(&self) -> char {
+        let [frame, ..] = self.0;
+        frame
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ViewMessage {
     User(String),
@@ -102,7 +122,7 @@ pub struct App {
     /// The chat as last drawn, to turn a click into a tool call.
     layout: ChatLayout,
     anchor: Option<Anchor>,
-    spinner_frame: usize,
+    spinner: Spinner,
 }
 
 /// Ctrl and Alt make a shortcut, not text. Shift only changes the letter.
@@ -142,11 +162,11 @@ impl App {
     }
 
     pub fn tick(&mut self) {
-        self.spinner_frame = (self.spinner_frame + 1) % SPINNER_FRAMES.len();
+        self.spinner.advance();
     }
 
     fn spinner_frame(&self) -> char {
-        SPINNER_FRAMES[self.spinner_frame]
+        self.spinner.frame()
     }
 
     /// Whether the spinner is on screen, so the loop redraws on ticks.

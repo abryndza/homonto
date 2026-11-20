@@ -39,7 +39,7 @@ async fn event_loop_with_mouse_capture(
 
     let result = event_loop(terminal, config).await;
 
-    let _ = execute!(io::stdout(), DisableMouseCapture);
+    disable_mouse_capture();
     result
 }
 
@@ -47,9 +47,17 @@ async fn event_loop_with_mouse_capture(
 fn install_mouse_capture_panic_hook() {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
-        let _ = execute!(io::stdout(), DisableMouseCapture);
+        disable_mouse_capture();
         previous(info);
     }));
+}
+
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "best-effort cleanup while the terminal is restored; there is nothing to do if it fails"
+)]
+fn disable_mouse_capture() {
+    let _ = execute!(io::stdout(), DisableMouseCapture);
 }
 
 const SPINNER_INTERVAL: Duration = Duration::from_millis(100);

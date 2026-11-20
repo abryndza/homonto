@@ -76,8 +76,11 @@ impl ToolQueue {
         let lock = self.lock.clone();
 
         AbortOnDropHandle::new(tokio::spawn(async move {
-            // A dropped sender means the call before has ended, so this one is next anyway.
             if let Some(previous) = previous {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a dropped sender means the call before has ended, so this one is next anyway"
+                )]
                 let _ = previous.await;
             }
             run_locked(tool_call, &lock, locked).await
@@ -115,13 +118,22 @@ async fn run_locked(
 ) -> ToolResult {
     if tool_call.is_concurrency_safe() {
         let _shared = lock.read().await;
-        let _ = locked.send(());
+        tell_next_call(locked);
         tool_call.run().await
     } else {
         let _alone = lock.write().await;
-        let _ = locked.send(());
+        tell_next_call(locked);
         tool_call.run().await
     }
+}
+
+/// Only dropping the queue drops the receiver, and that aborts every later call.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "a failed send means no call waits for this one"
+)]
+fn tell_next_call(locked: oneshot::Sender<()>) {
+    let _ = locked.send(());
 }
 
 fn aborted_answer(call_id: String) -> ResponseItem {
