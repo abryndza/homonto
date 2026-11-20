@@ -1,4 +1,0 @@
-git worktree add /home/user/homonto-69/target/work-snapshots data-18e995c5f94180fe-84a failed: Preparing worktree (checking out 'data-18e995c5f94180fe-84a')
-fatal: 'data-18e995c5f94180fe-84a' is already used by worktree at '/home/user/homonto/target/work-snapshots'
-git worktree add /home/user/homonto-69/target/work-snapshots data-18e995c5f94180fe-84a failed: Preparing worktree (checking out 'data-18e995c5f94180fe-84a')
-fatal: 'data-18e995c5f94180fe-84a' is already used by worktree at '/home/user/homonto/target/work-snapshots'
