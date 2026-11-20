@@ -22,6 +22,10 @@ _Avoid_: Round, exchange, iteration
 One reply of the model to one request: text, reasoning and tool calls. A turn ends with a response that has no tool calls.
 _Avoid_: Completion, answer
 
+**Stored response**:
+A response the model service keeps on its side together with the conversation that led to it. The next request refers to it by id and sends only the items added since.
+_Avoid_: Cached response, saved response
+
 **Cancel**:
 The user stops the current turn before it ends. Work in progress is dropped and every tool call without an answer gets an aborted answer.
 _Avoid_: Interrupt, abort

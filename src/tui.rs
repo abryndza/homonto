@@ -161,8 +161,8 @@ impl App {
     pub fn apply_event(&mut self, event: Event) {
         match event {
             Event::TextChunk(chunk) => self.append_to_answer(&chunk),
-            Event::ReasoningStarted => self.start_reasoning(),
-            Event::ReasoningFinished(text) => self.finish_reasoning(&text),
+            Event::ReasoningPartStarted => self.start_reasoning(),
+            Event::ReasoningPartFinished(text) => self.finish_reasoning(&text),
             Event::ToolStarted {
                 call_id,
                 description,

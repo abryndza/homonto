@@ -41,10 +41,10 @@ async fn streamed_answer_yields_reasoning_summary_then_reasoning_then_text_chunk
     let [started, finished, reasoning, chunks @ .., item, done] = events.as_slice() else {
         panic!("expected a reasoning summary, reasoning, chunks, an item and done, got {events:?}");
     };
-    assert_eq!(started, &ModelEvent::ReasoningStarted);
+    assert_eq!(started, &ModelEvent::ReasoningPartStarted);
     assert_eq!(
         finished,
-        &ModelEvent::ReasoningFinished(STREAMED_ANSWER_SUMMARY.to_owned())
+        &ModelEvent::ReasoningPartFinished(STREAMED_ANSWER_SUMMARY.to_owned())
     );
     assert_eq!(
         reasoning,
@@ -537,8 +537,8 @@ async fn run_turn(
     while let Some(event) = stream.recv().await {
         match event? {
             ModelEvent::TextChunk(_)
-            | ModelEvent::ReasoningStarted
-            | ModelEvent::ReasoningFinished(_) => {}
+            | ModelEvent::ReasoningPartStarted
+            | ModelEvent::ReasoningPartFinished(_) => {}
             ModelEvent::ItemCompleted(item) => conversation.items.push(item),
             ModelEvent::Done { response_id, .. } => {
                 conversation.record_stored_response(response_id)
@@ -566,8 +566,8 @@ fn joined_text(events: &[ModelEvent]) -> Option<String> {
             ModelEvent::TextChunk(text) => Some(text.as_str()),
             ModelEvent::ItemCompleted(_)
             | ModelEvent::Done { .. }
-            | ModelEvent::ReasoningStarted
-            | ModelEvent::ReasoningFinished(_) => None,
+            | ModelEvent::ReasoningPartStarted
+            | ModelEvent::ReasoningPartFinished(_) => None,
         })
         .collect()
 }
