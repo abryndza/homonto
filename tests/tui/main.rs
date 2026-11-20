@@ -18,7 +18,6 @@ fn type_text(app: &mut App, text: &str) {
     }
 }
 
-/// The message of the turn the key started, if it started one.
 fn sent(new_turn: Option<NewTurn>) -> Option<String> {
     new_turn.map(|turn| turn.user_message)
 }
@@ -785,7 +784,6 @@ fn screen(terminal: &Terminal<TestBackend>) -> String {
     terminal.backend().to_string()
 }
 
-/// Draws, sends the mouse event, and draws again.
 fn mouse_on_chat(
     app: &mut App,
     terminal: &mut Terminal<TestBackend>,
@@ -993,7 +991,6 @@ fn clicks_work_while_an_answer_streams() -> TestResult {
     Ok(())
 }
 
-/// The screen row whose text holds `text`, if one does.
 fn row_of(terminal: &Terminal<TestBackend>, text: &str) -> Option<usize> {
     let buffer = terminal.backend().buffer();
     let width = usize::from(buffer.area.width);

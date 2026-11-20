@@ -1,5 +1,3 @@
-//! The TUI event loop: keys, agent events and the end of a turn in, a redraw after each.
-
 use std::{future::Future, io, panic, pin::Pin, sync::Arc, thread, time::Duration};
 
 use crossterm::{
@@ -54,7 +52,6 @@ fn install_mouse_capture_panic_hook() {
     }));
 }
 
-/// How often the spinner of an in-progress reasoning entry moves.
 const SPINNER_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The agent between turns, or its running turn, which holds it and gives it back at the end.
@@ -133,7 +130,7 @@ fn start_turn(state: AgentState, new_turn: NewTurn) -> AgentState {
     })
 }
 
-/// Waits for the running turn to end and gives back the agent. `None` at once if no turn runs.
+/// `None` at once if no turn runs.
 async fn turn_end(agent: &mut Option<AgentState>) -> Option<Agent> {
     match agent {
         Some(AgentState::Running(turn)) => Some(turn.as_mut().await),

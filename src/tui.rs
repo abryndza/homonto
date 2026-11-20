@@ -1,5 +1,3 @@
-//! The chat screen: a view state changed by agent events and keys, and the code that draws it.
-
 mod run;
 mod title;
 mod view;
@@ -49,7 +47,6 @@ pub enum ViewMessage {
 }
 
 impl ViewMessage {
-    /// Whether a tool call shows its output; `None` for other messages.
     fn expanded_mut(&mut self) -> Option<&mut bool> {
         match self {
             ViewMessage::ToolCall { expanded, .. } => Some(expanded),
@@ -101,12 +98,10 @@ pub struct App {
     /// Lines the chat is scrolled back from the bottom. 0 follows the newest text.
     scroll_back: u16,
     should_quit: bool,
-    /// The token of the running turn.
     cancel: Option<CancellationToken>,
     /// The chat as last drawn, to turn a click into a tool call.
     layout: ChatLayout,
     anchor: Option<Anchor>,
-    /// Index into `SPINNER_FRAMES`, moved by `tick`.
     spinner_frame: usize,
 }
 
@@ -146,7 +141,6 @@ impl App {
         self.anchor
     }
 
-    /// Moves the spinner of an in-progress reasoning entry to its next frame.
     pub fn tick(&mut self) {
         self.spinner_frame = (self.spinner_frame + 1) % SPINNER_FRAMES.len();
     }
@@ -180,7 +174,6 @@ impl App {
         }
     }
 
-    /// Returns the turn to start, if the key starts one.
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<NewTurn> {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.cancel_turn();
@@ -233,8 +226,7 @@ impl App {
         })
     }
 
-    /// A mouse event. A left press toggles the tool call under the pointer, the wheel scrolls
-    /// the chat wherever the pointer is, and the rest is ignored.
+    /// The wheel scrolls the chat wherever the pointer is.
     pub fn handle_mouse(&mut self, mouse: MouseEvent) {
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {

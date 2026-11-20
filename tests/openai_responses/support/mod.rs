@@ -1,5 +1,3 @@
-//! Building blocks for tests of `OpenAiResponsesProvider` against the fake OpenAI server.
-
 pub mod fake_openai_server;
 
 use std::{error::Error, sync::Arc, time::Duration};
