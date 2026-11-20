@@ -120,9 +120,9 @@ pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderErro
 
     match event {
         wire::StreamEvent::OutputTextDelta { delta } => Ok(Some(ModelEvent::TextChunk(delta))),
-        wire::StreamEvent::ReasoningSummaryPartAdded => Ok(Some(ModelEvent::ReasoningStarted)),
+        wire::StreamEvent::ReasoningSummaryPartAdded => Ok(Some(ModelEvent::ReasoningPartStarted)),
         wire::StreamEvent::ReasoningSummaryPartDone { part } => {
-            Ok(Some(ModelEvent::ReasoningFinished(part.text)))
+            Ok(Some(ModelEvent::ReasoningPartFinished(part.text)))
         }
         wire::StreamEvent::OutputItemDone { item } => {
             Ok(completed_item(item).map(ModelEvent::ItemCompleted))
