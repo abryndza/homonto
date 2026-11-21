@@ -28,10 +28,10 @@ impl OpenAiResponsesConfig {
 /// double the one before `openai/v1`, followed by `/openai/v1`. Reuses the
 /// buffer of `value`.
 fn api_root(mut value: String) -> Result<String, ConfigError> {
-    let len = value.trim_end_matches('/').len();
-    match reqwest::Url::parse(&value[..len]) {
+    let endpoint = value.trim_end_matches('/');
+    match reqwest::Url::parse(endpoint) {
         Ok(url) if matches!(url.scheme(), "http" | "https") => {
-            value.truncate(len);
+            value.truncate(endpoint.len());
             value.push_str("/openai/v1");
             Ok(value)
         }

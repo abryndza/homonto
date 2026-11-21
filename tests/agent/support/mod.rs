@@ -280,6 +280,10 @@ impl ToolCall for Waiting {
             .most_running
             .fetch_max(running, Ordering::SeqCst);
         if let Some(started) = &self.shared.started {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a test may drop `WaitingTools` while its calls still run"
+            )]
             let _ = started.send(self.label.clone());
         }
 

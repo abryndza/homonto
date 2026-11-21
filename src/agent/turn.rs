@@ -1,8 +1,8 @@
-use tokio::{sync::mpsc, task::JoinError};
+use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Event,
+    Event, EventSender,
     tool_queue::{self, ToolQueue, ToolResult},
 };
 use crate::{
@@ -48,7 +48,7 @@ pub(super) struct Turn<'a> {
     pub(super) config: &'a Config,
     pub(super) conversation: &'a mut Conversation,
     pub(super) cancel: &'a CancellationToken,
-    pub(super) events: &'a mpsc::UnboundedSender<Event>,
+    pub(super) events: &'a EventSender,
 }
 
 impl Turn<'_> {
@@ -162,18 +162,18 @@ async fn read_response(
     response: &mut StreamingResponse,
     conversation: &mut Conversation,
     cancel: &CancellationToken,
-    events: &mpsc::UnboundedSender<Event>,
+    events: &EventSender,
 ) -> Result<(), Stop> {
     while !response.done || !response.tool_queue.is_empty() {
         match next_input(stream, response, cancel).await? {
             Input::Model(ModelEvent::TextChunk(text)) => {
-                let _ = events.send(Event::TextChunk(text));
+                events.emit(Event::TextChunk(text));
             }
             Input::Model(ModelEvent::ReasoningPartStarted) => {
-                let _ = events.send(Event::ReasoningPartStarted);
+                events.emit(Event::ReasoningPartStarted);
             }
             Input::Model(ModelEvent::ReasoningPartFinished(text)) => {
-                let _ = events.send(Event::ReasoningPartFinished(text));
+                events.emit(Event::ReasoningPartFinished(text));
             }
             Input::Model(ModelEvent::ItemCompleted(item)) => {
                 if let ResponseItem::ToolCall {
@@ -204,25 +204,25 @@ async fn read_response(
 
 fn start_tool_call(
     tool_queue: &mut ToolQueue,
-    events: &mpsc::UnboundedSender<Event>,
+    events: &EventSender,
     call_id: &str,
     name: &str,
     arguments: &str,
 ) {
     let description = tool_queue.push(call_id.to_owned(), name, arguments);
-    let _ = events.send(Event::ToolStarted {
+    events.emit(Event::ToolStarted {
         call_id: call_id.to_owned(),
         description,
     });
 }
 
 fn finish_tool_call(
-    events: &mpsc::UnboundedSender<Event>,
+    events: &EventSender,
     answered: Result<(String, ToolResult), JoinError>,
 ) -> Result<ResponseItem, TurnError> {
     // Nothing aborts a call but dropping the queue, so a join error is a panic.
     let (call_id, result) = answered.map_err(|_| TurnError::ToolPanicked)?;
-    let _ = events.send(Event::ToolFinished {
+    events.emit(Event::ToolFinished {
         call_id: call_id.clone(),
         result: match &result {
             Ok(output) => Ok(output.text().to_owned()),

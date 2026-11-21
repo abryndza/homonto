@@ -47,7 +47,19 @@ pub enum TurnOutcome {
 pub struct Agent {
     config: Arc<Config>,
     conversation: Conversation,
-    events: mpsc::UnboundedSender<Event>,
+    events: EventSender,
+}
+
+struct EventSender(mpsc::UnboundedSender<Event>);
+
+impl EventSender {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a closed receiver means the front end is gone; there is no one to tell"
+    )]
+    fn emit(&self, event: Event) {
+        let _ = self.0.send(event);
+    }
 }
 
 impl Agent {
@@ -56,7 +68,7 @@ impl Agent {
         Self {
             config,
             conversation,
-            events,
+            events: EventSender(events),
         }
     }
 
@@ -82,13 +94,12 @@ impl Agent {
             events: &self.events,
         };
 
-        // A closed receiver means the front end is gone; there is no one to tell.
         let (outcome, event) = match turn.run().await {
             Ok(usage) => (TurnOutcome::Done, Event::TurnDone { usage }),
             Err(Stop::Cancelled) => (TurnOutcome::Cancelled, Event::TurnCancelled),
             Err(Stop::Failed(error)) => (TurnOutcome::Failed, Event::TurnFailed(error)),
         };
-        let _ = self.events.send(event);
+        self.events.emit(event);
         outcome
     }
 }
