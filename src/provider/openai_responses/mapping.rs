@@ -1,17 +1,16 @@
-use super::wire;
+use super::{OpenAiResponsesConfig, wire};
 use crate::{
     conversation::{Conversation, ResponseItem},
     provider::{ModelEvent, ProviderError, Usage},
     tool,
 };
 
-const MODEL: &str = "gpt-5-mini";
-const REASONING_EFFORT: &str = "high";
-const REASONING_SUMMARY: &str = "auto";
-
-pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
+pub(super) fn request<'a>(
+    conversation: &'a Conversation,
+    config: &'a OpenAiResponsesConfig,
+) -> wire::Request<'a> {
     wire::Request {
-        model: MODEL,
+        model: &config.model,
         stream: true,
         // The API keeps the history, so later requests send only the new items and
         // `previous_response_id`. The API cannot continue from a response made with `store: false`.
@@ -20,8 +19,8 @@ pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
         // Without this, reasoning items arrive without `encrypted_content`, which `wire` requires.
         include: ["reasoning.encrypted_content"],
         reasoning: wire::ReasoningConfig {
-            effort: REASONING_EFFORT,
-            summary: REASONING_SUMMARY,
+            effort: &config.reasoning_effort,
+            summary: &config.reasoning_summary,
         },
         // Sent with every request, also with `previous_response_id`: it is not verified that the
         // API keeps the tools of the earlier response.

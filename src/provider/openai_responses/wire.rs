@@ -4,13 +4,13 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
 pub(super) struct Request<'a> {
-    pub model: &'static str,
+    pub model: &'a str,
     pub stream: bool,
     pub store: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_response_id: Option<&'a str>,
     pub include: [&'static str; 1],
-    pub reasoning: ReasoningConfig,
+    pub reasoning: ReasoningConfig<'a>,
     pub tools: Vec<Tool>,
     pub input: Vec<InputItem<'a>>,
 }
@@ -28,9 +28,9 @@ pub(super) enum Tool {
 }
 
 #[derive(Serialize)]
-pub(super) struct ReasoningConfig {
-    pub effort: &'static str,
-    pub summary: &'static str,
+pub(super) struct ReasoningConfig<'a> {
+    pub effort: &'a str,
+    pub summary: &'a str,
 }
 
 #[derive(Serialize)]
