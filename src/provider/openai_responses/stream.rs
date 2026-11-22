@@ -49,7 +49,7 @@ async fn send(
 
 /// Reads `response` only while the stream is polled. Dropping the stream drops the response,
 /// which closes the connection.
-pub(super) fn model_events(
+fn model_events(
     response: reqwest::Response,
     idle_timeout: Duration,
     next_cursor: NextCursor,
