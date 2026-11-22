@@ -15,13 +15,13 @@ use serde_json::json;
 
 use harness::{
     conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, Provider, Usage},
+    provider::{ModelEvent, Provider, Usage, openai_responses::OpenAiResponsesConfig},
 };
 use support::{
     STREAMED_ANSWER, STREAMED_FUNCTION_CALL, TestResult, answer_with, answer_with_events,
     completed_response,
     fake_openai_server::{FakeOpenAiServer, in_pieces},
-    message_done, provider, question,
+    message_done, provider, provider_from, question, test_config,
 };
 
 const STREAMED_ANSWER_SUMMARY: &str = "**Calculating multiplication in Polish**\n\nThe user asked, \"Ile to 17*23?\" which means \"How much is 17*23?\" This is a straightforward multiplication problem. The answer is 391, and I could break it down briefly: calculating 17 * 20 gives 340, and then 17 * 3 equals 51. Adding these two together results in 391. I’ll ensure to keep the answer concise and provide it in Polish. Let’s finalize this!";
@@ -89,10 +89,34 @@ async fn request_sends_the_api_key_header() -> TestResult {
 }
 
 #[tokio::test]
-async fn request_asks_gpt_5_mini_for_high_reasoning_effort_with_an_auto_summary() -> TestResult {
+async fn request_carries_the_model_reasoning_effort_and_summary_of_the_provider_config()
+-> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
+    let provider = provider_from(OpenAiResponsesConfig {
+        model: "test-model".to_owned(),
+        reasoning_effort: "low".to_owned(),
+        reasoning_summary: "detailed".to_owned(),
+        ..test_config(server.base_url())
+    });
 
-    provider(server.base_url()).stream(&question()).await?;
+    provider.stream(&question()).await?;
+
+    let body = server.single_request().body;
+    assert_eq!(body["model"], json!("test-model"));
+    assert_eq!(
+        body["reasoning"],
+        json!({ "effort": "low", "summary": "detailed" })
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn provider_built_from_an_endpoint_asks_gpt_5_mini_for_high_reasoning_effort_with_an_auto_summary()
+-> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
+    let config = OpenAiResponsesConfig::new(server.base_url().to_owned(), "test-key".to_owned())?;
+
+    provider_from(config).stream(&question()).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["model"], json!("gpt-5-mini"));
