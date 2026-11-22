@@ -16,3 +16,13 @@ two.
   awaits runs on the front end's task, and an approval request would need
   the turn to hand control back to the front end mid-turn. Moving the agent
   into its own task is still to be done.
+
+## Consequences
+
+- Splitting the agent into its own task is about structure first: no
+  shared state, every wait inside the agent. That a slow draw doesn't
+  delay the turn holds only when the two tasks can run on different
+  threads. With one worker thread they still take turns on it. The code
+  stays ready for a multi-thread runtime (`Send`, one owner per piece of
+  state, channels between them), and which runtime to use is decided by
+  measurement (#66).
