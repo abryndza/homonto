@@ -5,6 +5,7 @@ pub mod utils;
 use std::{io, sync::Arc};
 
 use crate::{
+    conversation::ToolSpec,
     provider::{
         Provider,
         openai_responses::{self, OpenAiResponsesConfig, OpenAiResponsesProvider},
@@ -28,6 +29,7 @@ pub struct Config {
     max_tool_concurrency: usize,
     max_turn_requests: usize,
     build_tool: BuildTool,
+    tool_specs: Vec<ToolSpec>,
 }
 
 impl Config {
@@ -60,6 +62,7 @@ impl Config {
             max_tool_concurrency,
             max_turn_requests,
             build_tool,
+            tool_specs: tool::specs(),
         }
     }
 
@@ -70,6 +73,11 @@ impl Config {
 
     pub fn system_prompt(&self) -> &str {
         &self.system_prompt
+    }
+
+    /// The specs of the built-in tools, which the requests offer to the model.
+    pub fn tool_specs(&self) -> &[ToolSpec] {
+        &self.tool_specs
     }
 
     pub(crate) fn max_tool_concurrency(&self) -> usize {

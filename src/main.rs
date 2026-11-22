@@ -65,6 +65,7 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
     let request = ModelRequest {
         system_prompt: config.system_prompt(),
         items: &question,
+        tools: config.tool_specs(),
         cursor: None,
     };
     let mut events = provider.stream(request).await?;

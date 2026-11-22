@@ -3,7 +3,7 @@ pub mod openai_responses;
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
-use crate::conversation::ResponseItem;
+use crate::conversation::{ResponseItem, ToolSpec};
 
 #[async_trait]
 pub trait Provider: Send + Sync {
@@ -22,6 +22,7 @@ pub trait Provider: Send + Sync {
 pub struct ModelRequest<'a> {
     pub system_prompt: &'a str,
     pub items: &'a [ResponseItem],
+    pub tools: &'a [ToolSpec],
     pub cursor: Option<&'a ProviderCursor>,
 }
 

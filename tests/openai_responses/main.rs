@@ -16,14 +16,15 @@ use futures_util::StreamExt;
 use serde_json::json;
 
 use harness::{
-    conversation::ResponseItem,
+    conversation::{ResponseItem, ToolSpec},
     provider::{ModelEvent, Usage, openai_responses::OpenAiResponsesConfig},
 };
 use support::{
     History, STREAMED_ANSWER, STREAMED_FUNCTION_CALL, TestResult, answer_with, answer_with_events,
     completed_response,
     fake_openai_server::{FakeOpenAiServer, in_pieces},
-    message_done, provider, provider_from, question, request, run_turn, test_config, user,
+    message_done, provider, provider_from, question, request, request_with_tools, run_turn,
+    test_config, user,
 };
 
 const STREAMED_ANSWER_SUMMARY: &str = "**Calculating multiplication in Polish**\n\nThe user asked, \"Ile to 17*23?\" which means \"How much is 17*23?\" This is a straightforward multiplication problem. The answer is 391, and I could break it down briefly: calculating 17 * 20 gives 340, and then 17 * 3 equals 51. Adding these two together results in 391. I’ll ensure to keep the answer concise and provide it in Polish. Let’s finalize this!";
@@ -477,7 +478,37 @@ async fn streamed_function_call_yields_one_tool_call_item_with_the_full_argument
 }
 
 #[tokio::test]
-async fn request_sends_the_tool_specifications_in_strict_mode() -> TestResult {
+async fn request_sends_the_tool_specs_it_is_given_as_strict_function_tools() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
+    let lookup = ToolSpec {
+        name: "lookup",
+        description: "Looks a word up.",
+        parameters: json!({
+            "type": "object",
+            "properties": { "word": { "type": "string" } },
+            "required": ["word"],
+            "additionalProperties": false,
+        }),
+    };
+
+    let _events = provider(server.base_url())
+        .stream(request_with_tools(&question(), &[lookup]))
+        .await?;
+
+    let body = server.single_request().body;
+    let [tool] = body["tools"].as_array().ok_or("tools array")?.as_slice() else {
+        panic!("expected one tool, got {}", body["tools"]);
+    };
+    assert_eq!(tool["type"], json!("function"));
+    assert_eq!(tool["name"], json!("lookup"));
+    assert_eq!(tool["description"], json!("Looks a word up."));
+    assert_eq!(tool["strict"], json!(true));
+    assert_eq!(tool["parameters"]["required"], json!(["word"]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn request_without_tool_specs_offers_no_tools() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
     let _events = provider(server.base_url())
@@ -485,16 +516,7 @@ async fn request_sends_the_tool_specifications_in_strict_mode() -> TestResult {
         .await?;
 
     let body = server.single_request().body;
-    let [read] = body["tools"].as_array().ok_or("tools array")?.as_slice() else {
-        panic!("expected one tool, got {}", body["tools"]);
-    };
-    assert_eq!(read["type"], json!("function"));
-    assert_eq!(read["name"], json!("read"));
-    assert_eq!(read["strict"], json!(true));
-    assert_eq!(
-        read["parameters"]["required"],
-        json!(["path", "offset", "limit"])
-    );
+    assert_eq!(body.get("tools"), None);
     Ok(())
 }
 

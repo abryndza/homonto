@@ -41,6 +41,7 @@ pub type TestResult = Result<(), Box<dyn Error>>;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Request {
     pub items: Vec<ResponseItem>,
+    pub tool_names: Vec<String>,
     pub cursor: Option<ProviderCursor>,
 }
 
@@ -124,6 +125,11 @@ impl Provider for FakeProvider {
     async fn stream(&self, request: ModelRequest<'_>) -> Result<ModelEvents, ProviderError> {
         self.requests().push(Request {
             items: request.items.to_vec(),
+            tool_names: request
+                .tools
+                .iter()
+                .map(|spec| spec.name.to_owned())
+                .collect(),
             cursor: request.cursor.cloned(),
         });
         if self.never_connects {
@@ -571,6 +577,7 @@ async fn cursor_from_fake_server(response_id: &str) -> ProviderCursor {
     let request = ModelRequest {
         system_prompt: "",
         items: &[],
+        tools: &[],
         cursor: None,
     };
 

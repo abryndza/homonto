@@ -4,9 +4,8 @@ use super::{
     wire,
 };
 use crate::{
-    conversation::ResponseItem,
+    conversation::{ResponseItem, ToolSpec},
     provider::{ModelEvent, ModelRequest, ProviderError, Usage},
-    tool,
 };
 
 /// `stored` is the stored response to continue from, if the request's cursor is usable.
@@ -30,18 +29,18 @@ pub(super) fn request<'a>(
         },
         // Sent with every request, also with `previous_response_id`: it is not verified that the
         // API keeps the tools of the earlier response.
-        tools: tools(),
+        tools: tools(request.tools),
         input: input(request, stored),
     }
 }
 
-fn tools() -> Vec<wire::Tool> {
-    tool::specs()
-        .into_iter()
+fn tools(specs: &[ToolSpec]) -> Vec<wire::Tool<'_>> {
+    specs
+        .iter()
         .map(|spec| wire::Tool::Function {
             name: spec.name,
             description: spec.description,
-            parameters: spec.parameters,
+            parameters: &spec.parameters,
             strict: true,
         })
         .collect()
