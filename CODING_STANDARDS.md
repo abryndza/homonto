@@ -45,6 +45,14 @@ pattern the surrounding code uses, say why in the commit message.
   adding behaviour behind an existing interface to widening it. A new `pub`
   item is a design decision; a new module or trait is one the spec should
   name.
+- A module doesn't depend on what uses it. `sse` and `provider` work like
+  libraries: data in, data out, and no knowledge of the agent loop or the
+  front end. A module gives a mechanism and the caller picks the policy: the
+  provider returns a stream, and the caller decides where and when to poll
+  it (see `docs/adr/0002-*`).
+- Logic doesn't know about the runtime. Parsing, mapping and state changes are
+  plain synchronous functions. Tokio is used only at the edges (I/O, timers,
+  tasks, channels), directly, without our own wrapper around it.
 - A module with submodules keeps its root file (`foo.rs`, never
   `foo/mod.rs`) to the interface: submodule declarations, re-exports, and
   the public types and traits callers use, with constructors and methods
@@ -55,7 +63,9 @@ pattern the surrounding code uses, say why in the commit message.
 - Types that mirror an external format (a provider's wire JSON, SSE frames)
   stay inside the module that speaks that format. The rest of the code sees
   our domain types (`ResponseItem`, `ModelEvent`), so a change in the
-  external API touches one module.
+  external API touches one module. State that only one external API needs
+  stays in its module too. If the caller must carry it between calls, it
+  gets an opaque value it can't read, like the provider cursor.
 - Put code next to the data it works on and with the code that changes for
   the same reason. If a change forces edits across many modules, the boundary
   is in the wrong place: say so instead of spreading the edit.
