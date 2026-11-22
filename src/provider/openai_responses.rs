@@ -1,36 +1,40 @@
 mod config;
+mod cursor;
 mod mapping;
 mod stream;
 mod wire;
 
 pub use config::{ConfigError, OpenAiResponsesConfig};
+pub(super) use cursor::StoredResponse;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 
-use super::{ModelEvents, Provider, ProviderError};
-use crate::conversation::Conversation;
+use super::{ModelEvents, ModelRequest, Provider, ProviderError};
+use cursor::{NextCursor, Scope};
 
 pub struct OpenAiResponsesProvider {
     client: reqwest::Client,
     config: OpenAiResponsesConfig,
+    scope: Arc<Scope>,
 }
 
 impl OpenAiResponsesProvider {
     pub fn new(config: OpenAiResponsesConfig) -> Self {
         Self {
             client: reqwest::Client::new(),
+            scope: Arc::new(Scope::of(&config)),
             config,
         }
     }
 
-    async fn send(&self, conversation: &Conversation) -> Result<reqwest::Response, ProviderError> {
+    async fn send(&self, body: &wire::Request<'_>) -> Result<reqwest::Response, ProviderError> {
         let request = self
             .client
             .post(format!("{}/responses", self.config.base_url))
             .header("api-key", &self.config.api_key)
-            .json(&mapping::request(conversation, &self.config))
+            .json(body)
             .send();
         let response = within_idle_timeout(self.config.idle_timeout, request)
             .await?
@@ -52,9 +56,17 @@ impl OpenAiResponsesProvider {
 
 #[async_trait]
 impl Provider for OpenAiResponsesProvider {
-    async fn stream(&self, conversation: &Conversation) -> Result<ModelEvents, ProviderError> {
-        let response = self.send(conversation).await?;
-        Ok(stream::model_events(response, self.config.idle_timeout))
+    async fn stream(&self, request: ModelRequest<'_>) -> Result<ModelEvents, ProviderError> {
+        let stored = cursor::usable(request.cursor, request.items.len(), &self.scope);
+        let body = mapping::request(request, stored, &self.config);
+        let response = self.send(&body).await?;
+
+        let next_cursor = NextCursor::new(request.items.len(), Arc::clone(&self.scope));
+        Ok(stream::model_events(
+            response,
+            self.config.idle_timeout,
+            next_cursor,
+        ))
     }
 }
 

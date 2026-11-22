@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
 
-use super::{error_chain, mapping, within_idle_timeout};
+use super::{cursor::NextCursor, error_chain, mapping, within_idle_timeout};
 use crate::{
     provider::{ModelEvent, ModelEvents, ProviderError},
     sse::SseParser,
@@ -10,11 +10,16 @@ use crate::{
 
 /// Reads `response` only while the stream is polled. Dropping the stream drops the response,
 /// which closes the connection.
-pub(super) fn model_events(response: reqwest::Response, idle_timeout: Duration) -> ModelEvents {
+pub(super) fn model_events(
+    response: reqwest::Response,
+    idle_timeout: Duration,
+    next_cursor: NextCursor,
+) -> ModelEvents {
     let state = ResponseStream {
         response,
         parser: SseParser::default(),
         idle_timeout,
+        next_cursor,
     };
 
     stream::unfold(Some(state), |state| async move {
@@ -34,6 +39,7 @@ struct ResponseStream {
     response: reqwest::Response,
     parser: SseParser,
     idle_timeout: Duration,
+    next_cursor: NextCursor,
 }
 
 impl ResponseStream {
@@ -41,7 +47,7 @@ impl ResponseStream {
     async fn next_event(&mut self) -> Result<ModelEvent, ProviderError> {
         loop {
             while let Some(sse_event) = self.parser.next_event() {
-                if let Some(event) = mapping::model_event(&sse_event.data)? {
+                if let Some(event) = mapping::model_event(&sse_event.data, &mut self.next_cursor)? {
                     return Ok(event);
                 }
             }

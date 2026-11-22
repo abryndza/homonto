@@ -6,6 +6,7 @@
     reason = "test helpers fail the test by panicking"
 )]
 
+mod cursor;
 mod errors;
 mod support;
 
@@ -15,14 +16,14 @@ use futures_util::StreamExt;
 use serde_json::json;
 
 use harness::{
-    conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, Provider, Usage, openai_responses::OpenAiResponsesConfig},
+    conversation::ResponseItem,
+    provider::{ModelEvent, Usage, openai_responses::OpenAiResponsesConfig},
 };
 use support::{
-    STREAMED_ANSWER, STREAMED_FUNCTION_CALL, TestResult, answer_with, answer_with_events,
+    History, STREAMED_ANSWER, STREAMED_FUNCTION_CALL, TestResult, answer_with, answer_with_events,
     completed_response,
     fake_openai_server::{FakeOpenAiServer, in_pieces},
-    message_done, provider, provider_from, question, test_config,
+    message_done, provider, provider_from, question, request, run_turn, test_config, user,
 };
 
 const STREAMED_ANSWER_SUMMARY: &str = "**Calculating multiplication in Polish**\n\nThe user asked, \"Ile to 17*23?\" which means \"How much is 17*23?\" This is a straightforward multiplication problem. The answer is 391, and I could break it down briefly: calculating 17 * 20 gives 340, and then 17 * 3 equals 51. Adding these two together results in 391. I’ll ensure to keep the answer concise and provide it in Polish. Let’s finalize this!";
@@ -68,7 +69,7 @@ async fn streamed_answer_yields_reasoning_summary_then_reasoning_then_text_chunk
     assert_eq!(
         done,
         &ModelEvent::Done {
-            response_id: "resp_a01".to_owned(),
+            cursor: None,
             usage: Usage {
                 input_tokens: 14,
                 output_tokens: 108,
@@ -83,7 +84,9 @@ async fn streamed_answer_yields_reasoning_summary_then_reasoning_then_text_chunk
 async fn request_sends_the_api_key_header() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    let _events = provider(server.base_url()).stream(&question()).await?;
+    let _events = provider(server.base_url())
+        .stream(request(&question()))
+        .await?;
 
     assert_eq!(server.single_request().header("api-key"), Some("test-key"));
     Ok(())
@@ -100,7 +103,7 @@ async fn request_carries_the_model_reasoning_effort_and_summary_of_the_provider_
         ..test_config(server.base_url())
     });
 
-    let _events = provider.stream(&question()).await?;
+    let _events = provider.stream(request(&question())).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["model"], json!("test-model"));
@@ -117,7 +120,7 @@ async fn provider_built_from_an_endpoint_asks_gpt_5_mini_for_high_reasoning_effo
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
     let config = OpenAiResponsesConfig::new(server.base_url().to_owned(), "test-key".to_owned())?;
 
-    let _events = provider_from(config).stream(&question()).await?;
+    let _events = provider_from(config).stream(request(&question())).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["model"], json!("gpt-5-mini"));
@@ -133,7 +136,9 @@ async fn first_request_streams_and_stores_the_response_without_previous_response
 {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    let _events = provider(server.base_url()).stream(&question()).await?;
+    let _events = provider(server.base_url())
+        .stream(request(&question()))
+        .await?;
 
     let body = server.single_request().body;
     assert_eq!(body["stream"], json!(true));
@@ -147,7 +152,9 @@ async fn first_request_streams_and_stores_the_response_without_previous_response
 async fn request_sends_system_prompt_as_first_developer_message() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    let _events = provider(server.base_url()).stream(&question()).await?;
+    let _events = provider(server.base_url())
+        .stream(request(&question()))
+        .await?;
 
     assert_eq!(
         server.single_request().body["input"],
@@ -172,40 +179,39 @@ async fn request_sends_system_prompt_as_first_developer_message() -> TestResult 
 async fn request_sends_history_in_order_with_ids_when_present_and_reasoning_summaries() -> TestResult
 {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
-    let conversation = Conversation::new(
-        "You are a helpful assistant.".to_owned(),
-        vec![
-            ResponseItem::User {
-                text: "Ile to 17*23?".to_owned(),
-            },
-            ResponseItem::Reasoning {
-                id: Some("rs_a01".to_owned()),
-                encrypted: "ENCRYPTED_a".to_owned(),
-                summary: vec![
-                    "**Multiplying**\n\n17 * 23".to_owned(),
-                    "**Checking**".to_owned(),
-                ],
-            },
-            ResponseItem::Assistant {
-                id: Some("msg_a01".to_owned()),
-                text: "391".to_owned(),
-            },
-            ResponseItem::Reasoning {
-                id: None,
-                encrypted: "ENCRYPTED_b".to_owned(),
-                summary: Vec::new(),
-            },
-            ResponseItem::Assistant {
-                id: None,
-                text: "Still 391".to_owned(),
-            },
-            ResponseItem::User {
-                text: "A 17*24?".to_owned(),
-            },
-        ],
-    );
+    let conversation = vec![
+        ResponseItem::User {
+            text: "Ile to 17*23?".to_owned(),
+        },
+        ResponseItem::Reasoning {
+            id: Some("rs_a01".to_owned()),
+            encrypted: "ENCRYPTED_a".to_owned(),
+            summary: vec![
+                "**Multiplying**\n\n17 * 23".to_owned(),
+                "**Checking**".to_owned(),
+            ],
+        },
+        ResponseItem::Assistant {
+            id: Some("msg_a01".to_owned()),
+            text: "391".to_owned(),
+        },
+        ResponseItem::Reasoning {
+            id: None,
+            encrypted: "ENCRYPTED_b".to_owned(),
+            summary: Vec::new(),
+        },
+        ResponseItem::Assistant {
+            id: None,
+            text: "Still 391".to_owned(),
+        },
+        ResponseItem::User {
+            text: "A 17*24?".to_owned(),
+        },
+    ];
 
-    let _events = provider(server.base_url()).stream(&conversation).await?;
+    let _events = provider(server.base_url())
+        .stream(request(&conversation))
+        .await?;
 
     assert_eq!(
         server.single_request().body["input"],
@@ -266,13 +272,11 @@ async fn second_request_continues_from_the_first_response_with_only_the_new_item
     ]))
     .await?;
     let provider = provider(server.base_url());
-    let mut conversation = question();
-    run_turn(provider.as_ref(), &mut conversation).await?;
+    let mut history = History::of(question());
+    run_turn(provider.as_ref(), &mut history).await?;
 
-    conversation.items.push(ResponseItem::User {
-        text: "A 17*24?".to_owned(),
-    });
-    run_turn(provider.as_ref(), &mut conversation).await?;
+    history.items.push(user("A 17*24?"));
+    run_turn(provider.as_ref(), &mut history).await?;
 
     let [_, second] = server
         .take_requests()
@@ -309,18 +313,15 @@ async fn failed_stream_leaves_the_cursor_and_the_next_request_resends_its_items(
     ])
     .await?;
     let provider = provider(server.base_url());
-    let mut conversation = question();
-    run_turn(provider.as_ref(), &mut conversation).await?;
-    conversation.items.push(ResponseItem::User {
-        text: "A 17*24?".to_owned(),
-    });
+    let mut history = History::of(question());
+    run_turn(provider.as_ref(), &mut history).await?;
+    history.items.push(user("A 17*24?"));
 
-    let failed = run_turn(provider.as_ref(), &mut conversation).await;
+    let failed = run_turn(provider.as_ref(), &mut history).await;
 
     assert!(failed.is_err(), "the second stream should fail");
-    assert_eq!(conversation.stored_response_id(), Some("resp_a01"));
 
-    run_turn(provider.as_ref(), &mut conversation).await?;
+    run_turn(provider.as_ref(), &mut history).await?;
 
     let [_, _, third] = server
         .take_requests()
@@ -463,7 +464,7 @@ async fn streamed_function_call_yields_one_tool_call_item_with_the_full_argument
                 arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
             }),
             ModelEvent::Done {
-                response_id: "resp_d01".to_owned(),
+                cursor: None,
                 usage: Usage {
                     input_tokens: 50,
                     output_tokens: 48,
@@ -479,7 +480,9 @@ async fn streamed_function_call_yields_one_tool_call_item_with_the_full_argument
 async fn request_sends_the_tool_specifications_in_strict_mode() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    let _events = provider(server.base_url()).stream(&question()).await?;
+    let _events = provider(server.base_url())
+        .stream(request(&question()))
+        .await?;
 
     let body = server.single_request().body;
     let [read] = body["tools"].as_array().ok_or("tools array")?.as_slice() else {
@@ -498,27 +501,26 @@ async fn request_sends_the_tool_specifications_in_strict_mode() -> TestResult {
 #[tokio::test]
 async fn request_sends_tool_calls_and_their_answers_as_input_items() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
-    let conversation = Conversation::new(
-        "You are a helpful assistant.".to_owned(),
-        vec![
-            ResponseItem::User {
-                text: "Read it".to_owned(),
-            },
-            ResponseItem::ToolCall {
-                id: Some("fc_d01".to_owned()),
-                call_id: "call_d01".to_owned(),
-                name: "read".to_owned(),
-                arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
-            },
-            ResponseItem::ToolAnswer {
-                call_id: "call_d01".to_owned(),
-                text: "no such file".to_owned(),
-                is_error: true,
-            },
-        ],
-    );
+    let conversation = vec![
+        ResponseItem::User {
+            text: "Read it".to_owned(),
+        },
+        ResponseItem::ToolCall {
+            id: Some("fc_d01".to_owned()),
+            call_id: "call_d01".to_owned(),
+            name: "read".to_owned(),
+            arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+        },
+        ResponseItem::ToolAnswer {
+            call_id: "call_d01".to_owned(),
+            text: "no such file".to_owned(),
+            is_error: true,
+        },
+    ];
 
-    let _events = provider(server.base_url()).stream(&conversation).await?;
+    let _events = provider(server.base_url())
+        .stream(request(&conversation))
+        .await?;
 
     let input = server.single_request().body["input"].clone();
     assert_eq!(
@@ -541,10 +543,10 @@ async fn request_sends_tool_calls_and_their_answers_as_input_items() -> TestResu
     Ok(())
 }
 
-/// The `Done` event for [`completed_response`].
+/// The `Done` event for [`completed_response`], as [`stream_events`] gives it.
 fn completed_usage() -> ModelEvent {
     ModelEvent::Done {
-        response_id: "resp_a01".to_owned(),
+        cursor: None,
         usage: Usage {
             input_tokens: 10,
             output_tokens: 5,
@@ -553,33 +555,22 @@ fn completed_usage() -> ModelEvent {
     }
 }
 
-/// What the agent does with one turn: adds the completed items to the conversation and
-/// records the response once it is done.
-async fn run_turn(
-    provider: &dyn Provider,
-    conversation: &mut Conversation,
-) -> Result<(), Box<dyn Error>> {
-    let mut stream = provider.stream(conversation).await?;
-    while let Some(event) = stream.next().await {
-        match event? {
-            ModelEvent::TextChunk(_)
-            | ModelEvent::ReasoningPartStarted
-            | ModelEvent::ReasoningPartFinished(_) => {}
-            ModelEvent::ItemCompleted(item) => conversation.items.push(item),
-            ModelEvent::Done { response_id, .. } => {
-                conversation.record_stored_response(response_id)
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Every event the stream delivers until it ends; fails on the first error.
+/// Every event the stream delivers until it ends; fails on the first error. The cursor in
+/// `Done` is opaque, so it is left out (`None`): the cursor tests check it through the
+/// request it leads to.
 async fn stream_events(server: &FakeOpenAiServer) -> Result<Vec<ModelEvent>, Box<dyn Error>> {
-    let mut stream = provider(server.base_url()).stream(&question()).await?;
+    let mut stream = provider(server.base_url())
+        .stream(request(&question()))
+        .await?;
     let mut events = Vec::new();
     while let Some(event) = stream.next().await {
-        events.push(event?);
+        events.push(match event? {
+            ModelEvent::Done { usage, .. } => ModelEvent::Done {
+                cursor: None,
+                usage,
+            },
+            event => event,
+        });
     }
     Ok(events)
 }
