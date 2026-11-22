@@ -8,6 +8,7 @@
 
 mod cursor;
 mod support;
+mod tools;
 
 use std::time::Duration;
 
