@@ -5,12 +5,19 @@ use crate::config::ENDPOINT_VARIABLE;
 /// Same default as Codex.
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
+const DEFAULT_MODEL: &str = "gpt-5-mini";
+const DEFAULT_REASONING_EFFORT: &str = "high";
+const DEFAULT_REASONING_SUMMARY: &str = "auto";
+
 pub struct OpenAiResponsesConfig {
     /// The API root that `/responses` is appended to, e.g. `https://…/openai/v1`.
     pub base_url: String,
     pub api_key: String,
     /// The longest allowed gap between two chunks of a streamed response.
     pub idle_timeout: Duration,
+    pub model: String,
+    pub reasoning_effort: String,
+    pub reasoning_summary: String,
 }
 
 impl OpenAiResponsesConfig {
@@ -20,6 +27,9 @@ impl OpenAiResponsesConfig {
             base_url: api_root(endpoint)?,
             api_key,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
+            model: DEFAULT_MODEL.to_owned(),
+            reasoning_effort: DEFAULT_REASONING_EFFORT.to_owned(),
+            reasoning_summary: DEFAULT_REASONING_SUMMARY.to_owned(),
         })
     }
 }

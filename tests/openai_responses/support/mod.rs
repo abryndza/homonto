@@ -27,11 +27,25 @@ pub fn provider(base_url: &str) -> Arc<dyn Provider> {
 }
 
 pub fn provider_with_idle_timeout(base_url: &str, idle_timeout: Duration) -> Arc<dyn Provider> {
-    Arc::new(OpenAiResponsesProvider::new(OpenAiResponsesConfig {
+    provider_from(OpenAiResponsesConfig {
+        idle_timeout,
+        ..test_config(base_url)
+    })
+}
+
+pub fn provider_from(config: OpenAiResponsesConfig) -> Arc<dyn Provider> {
+    Arc::new(OpenAiResponsesProvider::new(config))
+}
+
+pub fn test_config(base_url: &str) -> OpenAiResponsesConfig {
+    OpenAiResponsesConfig {
         base_url: base_url.to_owned(),
         api_key: "test-key".to_owned(),
-        idle_timeout,
-    }))
+        idle_timeout: IDLE_TIMEOUT,
+        model: "gpt-5-mini".to_owned(),
+        reasoning_effort: "high".to_owned(),
+        reasoning_summary: "auto".to_owned(),
+    }
 }
 
 pub fn question() -> Conversation {
