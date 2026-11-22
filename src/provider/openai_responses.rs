@@ -1,5 +1,6 @@
 mod config;
 mod mapping;
+mod stream;
 mod wire;
 
 pub use config::{ConfigError, OpenAiResponsesConfig};
@@ -8,13 +9,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use tokio::sync::mpsc;
-
-use super::{
-    MODEL_EVENT_STREAM_CAPACITY, ModelEvent, ModelEventSender, ModelEventStream, Provider,
-    ProviderError,
-};
-use crate::{conversation::Conversation, sse::SseParser};
+use super::{ModelEvents, Provider, ProviderError};
+use crate::conversation::Conversation;
 
 pub struct OpenAiResponsesProvider {
     client: reqwest::Client,
@@ -56,13 +52,9 @@ impl OpenAiResponsesProvider {
 
 #[async_trait]
 impl Provider for OpenAiResponsesProvider {
-    async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
+    async fn stream(&self, conversation: &Conversation) -> Result<ModelEvents, ProviderError> {
         let response = self.send(conversation).await?;
-        let (events, stream) = mpsc::channel(MODEL_EVENT_STREAM_CAPACITY);
-
-        tokio::spawn(forward_events(response, events, self.config.idle_timeout));
-
-        Ok(stream)
+        Ok(stream::model_events(response, self.config.idle_timeout))
     }
 }
 
@@ -86,67 +78,6 @@ fn error_chain(error: &dyn std::error::Error) -> String {
         source = cause.source();
     }
     message
-}
-
-async fn forward_events(
-    response: reqwest::Response,
-    events: ModelEventSender,
-    idle_timeout: Duration,
-) {
-    tokio::select! {
-        result = read_events(response, &events, idle_timeout) => {
-            if let Err(error) = result {
-                send_failure(&events, error).await;
-            }
-        }
-        // The agent dropped the stream to cancel. Dropping `read_events` drops the
-        // response, which closes the connection.
-        () = events.closed() => {}
-    }
-}
-
-#[expect(
-    clippy::let_underscore_must_use,
-    reason = "if the receiver is gone, nobody is waiting for the error"
-)]
-async fn send_failure(events: &ModelEventSender, error: ProviderError) {
-    let _ = events.send(Err(error)).await;
-}
-
-async fn read_events(
-    mut response: reqwest::Response,
-    events: &ModelEventSender,
-    idle_timeout: Duration,
-) -> Result<(), ProviderError> {
-    let mut parser = SseParser::default();
-
-    while let Some(chunk) = next_chunk(&mut response, idle_timeout).await? {
-        parser.push(chunk.as_ref());
-        while let Some(sse_event) = parser.next_event() {
-            let Some(event) = mapping::model_event(&sse_event.data)? else {
-                continue;
-            };
-            let is_done = matches!(event, ModelEvent::Done { .. });
-            if events.send(Ok(event)).await.is_err() || is_done {
-                // Either the agent dropped the stream to cancel, or the response is complete.
-                return Ok(());
-            }
-        }
-    }
-
-    Err(ProviderError::StreamClosed)
-}
-
-async fn next_chunk(
-    response: &mut reqwest::Response,
-    idle_timeout: Duration,
-) -> Result<Option<impl AsRef<[u8]>>, ProviderError> {
-    match within_idle_timeout(idle_timeout, response.chunk()).await? {
-        Ok(chunk) => Ok(chunk),
-        // A broken connection is a connection failure, unlike a clean early close
-        // (`StreamClosed`), and its cause is kept for the message.
-        Err(error) => Err(ProviderError::Unavailable(error_chain(&error))),
-    }
 }
 
 async fn within_idle_timeout<T>(

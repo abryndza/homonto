@@ -1,3 +1,4 @@
+use futures_util::StreamExt;
 use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
@@ -8,7 +9,7 @@ use super::{
 use crate::{
     config::{Config, MAX_TURN_REQUESTS_VARIABLE},
     conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
+    provider::{ModelEvent, ModelEvents, Provider, ProviderError, Usage},
 };
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -116,7 +117,7 @@ async fn connect(
     provider: &dyn Provider,
     conversation: &Conversation,
     cancel: &CancellationToken,
-) -> Result<ModelEventStream, Stop> {
+) -> Result<ModelEvents, Stop> {
     tokio::select! {
         () = cancel.cancelled() => Err(Stop::Cancelled),
         stream = provider.stream(conversation) => Ok(stream?),
@@ -158,7 +159,7 @@ fn keep_only_tool_calls(items: &mut Vec<ResponseItem>, first_item: usize) {
 /// It ends when the model is done and all its tool calls have left the queue. Tool events
 /// reach the front end only from here.
 async fn read_response(
-    stream: &mut ModelEventStream,
+    stream: &mut ModelEvents,
     response: &mut StreamingResponse,
     conversation: &mut Conversation,
     cancel: &CancellationToken,
@@ -235,13 +236,13 @@ fn finish_tool_call(
 
 /// The stream is not read after `Done`.
 async fn next_input(
-    stream: &mut ModelEventStream,
+    stream: &mut ModelEvents,
     response: &mut StreamingResponse,
     cancel: &CancellationToken,
 ) -> Result<Input, Stop> {
     tokio::select! {
         () = cancel.cancelled() => Err(Stop::Cancelled),
-        event = stream.recv(), if !response.done => {
+        event = stream.next(), if !response.done => {
             let event = event.ok_or(ProviderError::StreamClosed)??;
             Ok(Input::Model(event))
         }

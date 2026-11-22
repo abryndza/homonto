@@ -10,6 +10,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use futures_util::{Stream, StreamExt, stream};
 use serde_json::json;
 use tokio::{
     sync::{Notify, mpsc},
@@ -21,7 +22,7 @@ use harness::{
     agent::{Agent, Event},
     config::Config,
     conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
+    provider::{ModelEvent, ModelEvents, Provider, ProviderError, Usage},
     tool::{self, BuildTool, ToolCall, ToolError, ToolOutput},
 };
 
@@ -101,7 +102,7 @@ impl FakeProvider {
 
 #[async_trait]
 impl Provider for FakeProvider {
-    async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
+    async fn stream(&self, conversation: &Conversation) -> Result<ModelEvents, ProviderError> {
         self.requests().push(Request {
             items: conversation.items.clone(),
             unstored_items: conversation.unstored_items().cloned().collect(),
@@ -117,17 +118,25 @@ impl Provider for FakeProvider {
             .pop_front()
             .ok_or_else(|| ProviderError::Other("no prepared answer".to_owned()))??;
 
-        let (sender, receiver) = mpsc::channel(answer.len().max(1));
-        for event in answer {
-            sender
-                .try_send(event)
-                .expect("channel sized for the answer");
-        }
+        let events = stream::iter(answer);
         if self.stalls_first_answer && self.requests().len() == 1 {
+            let (sender, receiver) = mpsc::channel(1);
             *self.stalled.lock().expect("stalled lock poisoned") = Some(sender);
+            return Ok(events.chain(stalled(receiver)).boxed());
         }
-        Ok(receiver)
+        Ok(events.boxed())
     }
+}
+
+/// Never yields, and stays open until it is dropped; the drop closes `receiver`, which the
+/// test can wait for through its sender.
+fn stalled(
+    receiver: mpsc::Receiver<Result<ModelEvent, ProviderError>>,
+) -> impl Stream<Item = Result<ModelEvent, ProviderError>> {
+    stream::unfold(receiver, |mut receiver| async move {
+        let event = receiver.recv().await?;
+        Some((event, receiver))
+    })
 }
 
 // The default limits of the program.
