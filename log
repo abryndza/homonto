@@ -1,3 +1,0 @@
-git config --local collection.snapshotBranch data-18ea62252e8d50e5-5b5 failed: error: could not lock config file /home/adam/coding/projects/harness/.git/config: File exists
-git config --local collection.snapshotBranch data-18ea6230cd8f28fb-10 failed: error: could not lock config file /home/adam/coding/projects/harness/.git/config: File exists
-git config --local collection.snapshotBranch data-18ea623826642e0c-23c failed: error: could not lock config file /home/adam/coding/projects/harness/.git/config: File exists
