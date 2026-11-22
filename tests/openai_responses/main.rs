@@ -11,6 +11,7 @@ mod support;
 
 use std::{error::Error, time::Duration};
 
+use futures_util::StreamExt;
 use serde_json::json;
 
 use harness::{
@@ -82,7 +83,7 @@ async fn streamed_answer_yields_reasoning_summary_then_reasoning_then_text_chunk
 async fn request_sends_the_api_key_header() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    provider(server.base_url()).stream(&question()).await?;
+    let _events = provider(server.base_url()).stream(&question()).await?;
 
     assert_eq!(server.single_request().header("api-key"), Some("test-key"));
     Ok(())
@@ -99,7 +100,7 @@ async fn request_carries_the_model_reasoning_effort_and_summary_of_the_provider_
         ..test_config(server.base_url())
     });
 
-    provider.stream(&question()).await?;
+    let _events = provider.stream(&question()).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["model"], json!("test-model"));
@@ -116,7 +117,7 @@ async fn provider_built_from_an_endpoint_asks_gpt_5_mini_for_high_reasoning_effo
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
     let config = OpenAiResponsesConfig::new(server.base_url().to_owned(), "test-key".to_owned())?;
 
-    provider_from(config).stream(&question()).await?;
+    let _events = provider_from(config).stream(&question()).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["model"], json!("gpt-5-mini"));
@@ -132,7 +133,7 @@ async fn first_request_streams_and_stores_the_response_without_previous_response
 {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    provider(server.base_url()).stream(&question()).await?;
+    let _events = provider(server.base_url()).stream(&question()).await?;
 
     let body = server.single_request().body;
     assert_eq!(body["stream"], json!(true));
@@ -146,7 +147,7 @@ async fn first_request_streams_and_stores_the_response_without_previous_response
 async fn request_sends_system_prompt_as_first_developer_message() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    provider(server.base_url()).stream(&question()).await?;
+    let _events = provider(server.base_url()).stream(&question()).await?;
 
     assert_eq!(
         server.single_request().body["input"],
@@ -204,7 +205,7 @@ async fn request_sends_history_in_order_with_ids_when_present_and_reasoning_summ
         ],
     );
 
-    provider(server.base_url()).stream(&conversation).await?;
+    let _events = provider(server.base_url()).stream(&conversation).await?;
 
     assert_eq!(
         server.single_request().body["input"],
@@ -478,7 +479,7 @@ async fn streamed_function_call_yields_one_tool_call_item_with_the_full_argument
 async fn request_sends_the_tool_specifications_in_strict_mode() -> TestResult {
     let server = FakeOpenAiServer::start(answer_with(Vec::new())).await?;
 
-    provider(server.base_url()).stream(&question()).await?;
+    let _events = provider(server.base_url()).stream(&question()).await?;
 
     let body = server.single_request().body;
     let [read] = body["tools"].as_array().ok_or("tools array")?.as_slice() else {
@@ -517,7 +518,7 @@ async fn request_sends_tool_calls_and_their_answers_as_input_items() -> TestResu
         ],
     );
 
-    provider(server.base_url()).stream(&conversation).await?;
+    let _events = provider(server.base_url()).stream(&conversation).await?;
 
     let input = server.single_request().body["input"].clone();
     assert_eq!(
@@ -559,7 +560,7 @@ async fn run_turn(
     conversation: &mut Conversation,
 ) -> Result<(), Box<dyn Error>> {
     let mut stream = provider.stream(conversation).await?;
-    while let Some(event) = stream.recv().await {
+    while let Some(event) = stream.next().await {
         match event? {
             ModelEvent::TextChunk(_)
             | ModelEvent::ReasoningPartStarted
@@ -577,7 +578,7 @@ async fn run_turn(
 async fn stream_events(server: &FakeOpenAiServer) -> Result<Vec<ModelEvent>, Box<dyn Error>> {
     let mut stream = provider(server.base_url()).stream(&question()).await?;
     let mut events = Vec::new();
-    while let Some(event) = stream.recv().await {
+    while let Some(event) = stream.next().await {
         events.push(event?);
     }
     Ok(events)
