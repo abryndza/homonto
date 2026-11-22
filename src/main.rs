@@ -5,6 +5,8 @@ use std::{
     sync::Arc,
 };
 
+use futures_util::StreamExt;
+
 use harness::{
     config::Config,
     conversation::{Conversation, ResponseItem},
@@ -60,7 +62,7 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
     let mut events = provider.stream(&question(&config, prompt)).await?;
     let mut stdout = io::stdout();
 
-    while let Some(event) = events.recv().await {
+    while let Some(event) = events.next().await {
         match event? {
             ModelEvent::TextChunk(text) => {
                 stdout.write_all(text.as_bytes())?;
