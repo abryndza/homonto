@@ -11,17 +11,18 @@ pub(super) struct Request<'a> {
     pub previous_response_id: Option<&'a str>,
     pub include: [&'static str; 1],
     pub reasoning: ReasoningConfig<'a>,
-    pub tools: Vec<Tool>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub tools: Vec<Tool<'a>>,
     pub input: Vec<InputItem<'a>>,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub(super) enum Tool {
+pub(super) enum Tool<'a> {
     Function {
-        name: &'static str,
-        description: &'static str,
-        parameters: serde_json::Value,
+        name: &'a str,
+        description: &'a str,
+        parameters: &'a serde_json::Value,
         /// The API then rejects arguments that don't follow `parameters`.
         strict: bool,
     },

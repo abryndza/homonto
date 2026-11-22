@@ -8,8 +8,10 @@ use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, BufReader},
 };
 
+use crate::conversation::ToolSpec;
+
 use super::lines::{BYTE_LIMIT, number_lines};
-use super::{ToolCall, ToolError, ToolOutput, ToolSpec, parse_arguments};
+use super::{ToolCall, ToolError, ToolOutput, parse_arguments};
 
 pub(super) fn spec() -> ToolSpec {
     ToolSpec {

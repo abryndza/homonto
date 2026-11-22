@@ -7,7 +7,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use harness::{
-    conversation::ResponseItem,
+    conversation::{ResponseItem, ToolSpec},
     provider::{
         ModelEvent, ModelRequest, Provider, ProviderCursor,
         openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
@@ -66,7 +66,19 @@ pub fn request(items: &[ResponseItem]) -> ModelRequest<'_> {
     ModelRequest {
         system_prompt: SYSTEM_PROMPT,
         items,
+        tools: &[],
         cursor: None,
+    }
+}
+
+/// A request for `items` that offers `tools`, without a cursor.
+pub fn request_with_tools<'a>(
+    items: &'a [ResponseItem],
+    tools: &'a [ToolSpec],
+) -> ModelRequest<'a> {
+    ModelRequest {
+        tools,
+        ..request(items)
     }
 }
 
@@ -131,6 +143,7 @@ pub async fn run_turn(
     let request = ModelRequest {
         system_prompt: SYSTEM_PROMPT,
         items: &history.items,
+        tools: &[],
         cursor: history.cursor.as_ref(),
     };
     let mut stream = provider.stream(request).await?;

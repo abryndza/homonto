@@ -66,6 +66,7 @@ impl Turn<'_> {
             let request = ModelRequest {
                 system_prompt: &self.conversation.system_prompt,
                 items: &self.conversation.items,
+                tools: self.config.tool_specs(),
                 cursor: self.cursor.as_ref(),
             };
             let mut stream = connect(self.provider, request, self.cancel).await?;
