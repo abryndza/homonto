@@ -121,7 +121,8 @@ async fn read_events(
     let mut parser = SseParser::default();
 
     while let Some(chunk) = next_chunk(&mut response, idle_timeout).await? {
-        for sse_event in parser.feed(chunk.as_ref()) {
+        parser.push(chunk.as_ref());
+        while let Some(sse_event) = parser.next_event() {
             let Some(event) = mapping::model_event(&sse_event.data)? else {
                 continue;
             };
