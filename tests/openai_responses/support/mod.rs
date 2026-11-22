@@ -3,12 +3,13 @@ pub mod fake_openai_server;
 use std::{error::Error, sync::Arc, time::Duration};
 
 use fake_openai_server::{Script, Step};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use harness::{
-    conversation::{Conversation, ResponseItem},
+    conversation::ResponseItem,
     provider::{
-        Provider,
+        ModelEvent, ModelRequest, Provider, ProviderCursor,
         openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
     },
 };
@@ -48,13 +49,25 @@ pub fn test_config(base_url: &str) -> OpenAiResponsesConfig {
     }
 }
 
-pub fn question() -> Conversation {
-    Conversation::new(
-        "You are a helpful assistant.".to_owned(),
-        vec![ResponseItem::User {
-            text: "Ile to 17*23?".to_owned(),
-        }],
-    )
+pub const SYSTEM_PROMPT: &str = "You are a helpful assistant.";
+
+pub fn question() -> Vec<ResponseItem> {
+    vec![user("Ile to 17*23?")]
+}
+
+pub fn user(text: &str) -> ResponseItem {
+    ResponseItem::User {
+        text: text.to_owned(),
+    }
+}
+
+/// A request for `items` without a cursor.
+pub fn request(items: &[ResponseItem]) -> ModelRequest<'_> {
+    ModelRequest {
+        system_prompt: SYSTEM_PROMPT,
+        items,
+        cursor: None,
+    }
 }
 
 pub fn answer_with(steps: Vec<Step>) -> Script {
@@ -92,4 +105,43 @@ pub fn completed_response() -> Value {
             },
         },
     })
+}
+
+/// The items and the cursor a caller keeps between requests.
+pub struct History {
+    pub items: Vec<ResponseItem>,
+    pub cursor: Option<ProviderCursor>,
+}
+
+impl History {
+    pub fn of(items: Vec<ResponseItem>) -> Self {
+        Self {
+            items,
+            cursor: None,
+        }
+    }
+}
+
+/// What the agent does with one response: adds the completed items to the history and keeps
+/// the cursor from `Done`.
+pub async fn run_turn(
+    provider: &dyn Provider,
+    history: &mut History,
+) -> Result<(), Box<dyn Error>> {
+    let request = ModelRequest {
+        system_prompt: SYSTEM_PROMPT,
+        items: &history.items,
+        cursor: history.cursor.as_ref(),
+    };
+    let mut stream = provider.stream(request).await?;
+    while let Some(event) = stream.next().await {
+        match event? {
+            ModelEvent::TextChunk(_)
+            | ModelEvent::ReasoningPartStarted
+            | ModelEvent::ReasoningPartFinished(_) => {}
+            ModelEvent::ItemCompleted(item) => history.items.push(item),
+            ModelEvent::Done { cursor, .. } => history.cursor = cursor,
+        }
+    }
+    Ok(())
 }
