@@ -46,7 +46,6 @@ pub enum ResponseItem {
     },
 }
 
-/// What the model is told about a tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolSpec {
     pub name: &'static str,

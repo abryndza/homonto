@@ -75,7 +75,6 @@ impl Config {
         &self.system_prompt
     }
 
-    /// The specs of the built-in tools, which the requests offer to the model.
     pub fn tool_specs(&self) -> &[ToolSpec] {
         &self.tool_specs
     }
