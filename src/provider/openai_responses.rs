@@ -34,7 +34,7 @@ impl OpenAiResponsesProvider {
             .client
             .post(format!("{}/responses", self.config.base_url))
             .header("api-key", &self.config.api_key)
-            .json(&mapping::request(conversation))
+            .json(&mapping::request(conversation, &self.config))
             .send();
         let response = within_idle_timeout(self.config.idle_timeout, request)
             .await?
