@@ -1,7 +1,8 @@
 use harness::provider::ModelEvent;
 
 use crate::support::{
-    FakeProvider, TestResult, answer, cancel, cursor, events_of_turn, next_event, send, start_agent,
+    FakeProvider, TestResult, answer, assistant, cancel, cursor, events_of_turn, next_event, send,
+    start_agent, user,
 };
 
 #[tokio::test]
@@ -48,5 +49,14 @@ async fn after_a_cancelled_response_the_next_request_carries_the_cursor_of_the_l
 
     let third = &provider.requests()[2];
     assert_eq!(third.cursor, Some(cursor("resp_1")));
+    assert_eq!(
+        third.items,
+        [
+            user("Hi"),
+            assistant("Hello"),
+            user("Again"),
+            user("Once more")
+        ]
+    );
     Ok(())
 }

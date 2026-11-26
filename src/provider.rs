@@ -27,6 +27,24 @@ pub struct ModelRequest<'a> {
 
 /// What a provider carries from one response to the next. Only the provider can build or
 /// read it; a provider that can't use the cursor it gets sends the whole history.
+///
+/// Code outside the module can't build a cursor:
+///
+/// ```compile_fail,E0423
+/// use harness::provider::ProviderCursor;
+///
+/// let _ = ProviderCursor(todo!());
+/// ```
+///
+/// It can't read one either:
+///
+/// ```compile_fail,E0616
+/// use harness::provider::ProviderCursor;
+///
+/// fn read(cursor: ProviderCursor) {
+///     let _ = cursor.0;
+/// }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderCursor(Cursor);
 
