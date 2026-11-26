@@ -1,3 +1,5 @@
+use serde_json::Value;
+
 pub struct Conversation {
     pub system_prompt: String,
     pub items: Vec<ResponseItem>,
@@ -42,4 +44,13 @@ pub enum ResponseItem {
         text: String,
         is_error: bool,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// A JSON schema for the strict mode of the API: `additionalProperties` is `false`
+    /// and `required` lists every property.
+    pub parameters: Value,
 }
