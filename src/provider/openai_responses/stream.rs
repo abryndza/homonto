@@ -2,19 +2,63 @@ use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
 
-use super::{error_chain, mapping, within_idle_timeout};
+use super::{OpenAiResponsesConfig, cursor::NextCursor, mapping, wire};
 use crate::{
     provider::{ModelEvent, ModelEvents, ProviderError},
     sse::SseParser,
 };
 
+/// Sends the request and returns the events of the response, read only while the stream is
+/// polled.
+pub(super) async fn open(
+    client: &reqwest::Client,
+    config: &OpenAiResponsesConfig,
+    body: &wire::Request<'_>,
+    next_cursor: NextCursor,
+) -> Result<ModelEvents, ProviderError> {
+    let response = send(client, config, body).await?;
+    Ok(model_events(response, config.idle_timeout, next_cursor))
+}
+
+async fn send(
+    client: &reqwest::Client,
+    config: &OpenAiResponsesConfig,
+    body: &wire::Request<'_>,
+) -> Result<reqwest::Response, ProviderError> {
+    let request = client
+        .post(format!("{}/responses", config.base_url))
+        .header("api-key", &config.api_key)
+        .json(body)
+        .send();
+    let response = within_idle_timeout(config.idle_timeout, request)
+        .await?
+        .map_err(|error| send_error(&error))?;
+
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+
+    let body = match within_idle_timeout(config.idle_timeout, response.text()).await? {
+        Ok(body) => body,
+        // The status alone still classifies the error; the read error stands in for the body.
+        Err(error) => error.to_string(),
+    };
+    Err(mapping::http_error(status, &body))
+}
+
 /// Reads `response` only while the stream is polled. Dropping the stream drops the response,
 /// which closes the connection.
-pub(super) fn model_events(response: reqwest::Response, idle_timeout: Duration) -> ModelEvents {
+fn model_events(
+    response: reqwest::Response,
+    idle_timeout: Duration,
+    next_cursor: NextCursor,
+) -> ModelEvents {
     let state = ResponseStream {
         response,
         parser: SseParser::default(),
         idle_timeout,
+        next_cursor,
     };
 
     stream::unfold(Some(state), |state| async move {
@@ -34,6 +78,7 @@ struct ResponseStream {
     response: reqwest::Response,
     parser: SseParser,
     idle_timeout: Duration,
+    next_cursor: NextCursor,
 }
 
 impl ResponseStream {
@@ -41,7 +86,7 @@ impl ResponseStream {
     async fn next_event(&mut self) -> Result<ModelEvent, ProviderError> {
         loop {
             while let Some(sse_event) = self.parser.next_event() {
-                if let Some(event) = mapping::model_event(&sse_event.data)? {
+                if let Some(event) = mapping::model_event(&sse_event.data, &mut self.next_cursor)? {
                     return Ok(event);
                 }
             }
@@ -75,4 +120,35 @@ fn ends_the_stream(result: &Result<ModelEvent, ProviderError>) -> bool {
             | ModelEvent::ReasoningPartFinished(_),
         ) => false,
     }
+}
+
+/// A request that couldn't be built comes from a bad config (e.g. an API key that isn't a valid
+/// header value); any other failure means the API wasn't reachable.
+fn send_error(error: &reqwest::Error) -> ProviderError {
+    let message = error_chain(error);
+    if error.is_builder() {
+        ProviderError::Other(message)
+    } else {
+        ProviderError::Unavailable(message)
+    }
+}
+
+/// reqwest's own message hides the cause (e.g. "connection refused") in its source chain.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message = format!("{message}: {cause}");
+        source = cause.source();
+    }
+    message
+}
+
+async fn within_idle_timeout<T>(
+    idle_timeout: Duration,
+    future: impl Future<Output = T>,
+) -> Result<T, ProviderError> {
+    tokio::time::timeout(idle_timeout, future)
+        .await
+        .map_err(|_elapsed| ProviderError::Timeout)
 }

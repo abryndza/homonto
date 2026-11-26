@@ -3,14 +3,54 @@ pub mod openai_responses;
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
-use crate::conversation::{Conversation, ResponseItem};
+use crate::conversation::ResponseItem;
 
 #[async_trait]
 pub trait Provider: Send + Sync {
     /// Returns `Err` if the response fails before streaming starts.
     /// Later errors arrive in the stream, which ends after `Done` or after the first error.
     /// The response is read only while the stream is polled; dropping it cancels the response.
-    async fn stream(&self, conversation: &Conversation) -> Result<ModelEvents, ProviderError>;
+    ///
+    /// The cursor from `Done` is valid only for a history made of the request's items followed
+    /// by the response's completed items, in order, with new items appended after them. A
+    /// caller that changes the history in any other way passes no cursor.
+    async fn stream(&self, request: ModelRequest<'_>) -> Result<ModelEvents, ProviderError>;
+}
+
+/// Borrowed only until `stream` returns.
+#[derive(Clone, Copy)]
+pub struct ModelRequest<'a> {
+    pub system_prompt: &'a str,
+    pub items: &'a [ResponseItem],
+    pub cursor: Option<&'a ProviderCursor>,
+}
+
+/// What a provider carries from one response to the next. Only the provider can build or
+/// read it; a provider that can't use the cursor it gets sends the whole history.
+///
+/// Code outside the module can't build a cursor:
+///
+/// ```compile_fail,E0423
+/// use harness::provider::ProviderCursor;
+///
+/// let _ = ProviderCursor(todo!());
+/// ```
+///
+/// It can't read one either:
+///
+/// ```compile_fail,E0616
+/// use harness::provider::ProviderCursor;
+///
+/// fn read(cursor: ProviderCursor) {
+///     let _ = cursor.0;
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderCursor(Cursor);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Cursor {
+    OpenAiResponses(openai_responses::StoredResponse),
 }
 
 pub type ModelEvents = BoxStream<'static, Result<ModelEvent, ProviderError>>;
@@ -24,8 +64,9 @@ pub enum ModelEvent {
     ReasoningPartStarted,
     /// Carries the full text of the part that started last.
     ReasoningPartFinished(String),
+    /// `cursor` is `None` from a provider that keeps no history on the service side.
     Done {
-        response_id: String,
+        cursor: Option<ProviderCursor>,
         usage: Usage,
     },
 }

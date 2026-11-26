@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     config::Config,
     conversation::{Conversation, ResponseItem},
-    provider::Usage,
+    provider::{ProviderCursor, Usage},
 };
 pub use turn::TurnError;
 use turn::{Stop, Turn};
@@ -47,6 +47,8 @@ pub enum TurnOutcome {
 pub struct Agent {
     config: Arc<Config>,
     conversation: Conversation,
+    /// Belongs to `conversation`: dropped whenever its history changes other than by appending.
+    cursor: Option<ProviderCursor>,
     events: EventSender,
 }
 
@@ -68,6 +70,7 @@ impl Agent {
         Self {
             config,
             conversation,
+            cursor: None,
             events: EventSender(events),
         }
     }
@@ -90,6 +93,7 @@ impl Agent {
             provider: provider.as_ref(),
             config: &self.config,
             conversation: &mut self.conversation,
+            cursor: &mut self.cursor,
             cancel: &cancel,
             events: &self.events,
         };

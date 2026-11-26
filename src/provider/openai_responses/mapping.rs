@@ -1,12 +1,18 @@
-use super::{OpenAiResponsesConfig, wire};
+use super::{
+    OpenAiResponsesConfig,
+    cursor::{NextCursor, StoredResponse},
+    wire,
+};
 use crate::{
-    conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, ProviderError, Usage},
+    conversation::ResponseItem,
+    provider::{ModelEvent, ModelRequest, ProviderError, Usage},
     tool,
 };
 
+/// `stored` is the stored response to continue from, if the request's cursor is usable.
 pub(super) fn request<'a>(
-    conversation: &'a Conversation,
+    request: ModelRequest<'a>,
+    stored: Option<&'a StoredResponse>,
     config: &'a OpenAiResponsesConfig,
 ) -> wire::Request<'a> {
     wire::Request {
@@ -15,7 +21,7 @@ pub(super) fn request<'a>(
         // The API keeps the history, so later requests send only the new items and
         // `previous_response_id`. The API cannot continue from a response made with `store: false`.
         store: true,
-        previous_response_id: conversation.stored_response_id(),
+        previous_response_id: stored.map(|stored| stored.id.as_str()),
         // Without this, reasoning items arrive without `encrypted_content`, which `wire` requires.
         include: ["reasoning.encrypted_content"],
         reasoning: wire::ReasoningConfig {
@@ -25,7 +31,7 @@ pub(super) fn request<'a>(
         // Sent with every request, also with `previous_response_id`: it is not verified that the
         // API keeps the tools of the earlier response.
         tools: tools(),
-        input: input(conversation),
+        input: input(request, stored),
     }
 }
 
@@ -41,17 +47,22 @@ fn tools() -> Vec<wire::Tool> {
         .collect()
 }
 
-/// The first request sends the whole conversation. Later ones send only the new items: the API
-/// holds the rest, including the system prompt, as the history of `previous_response_id`.
-fn input(conversation: &Conversation) -> Vec<wire::InputItem<'_>> {
-    let items = conversation.unstored_items().map(input_item);
-
-    if conversation.stored_response_id().is_some() {
-        items.collect()
-    } else {
-        std::iter::once(developer_message(&conversation.system_prompt))
-            .chain(items)
-            .collect()
+/// Without a stored response, the request sends the whole conversation. With one, it sends only
+/// the newer items: the API holds the rest, including the system prompt, as its history.
+fn input<'a>(
+    request: ModelRequest<'a>,
+    stored: Option<&StoredResponse>,
+) -> Vec<wire::InputItem<'a>> {
+    match stored {
+        Some(stored) => request
+            .items
+            .iter()
+            .skip(stored.item_count)
+            .map(input_item)
+            .collect(),
+        None => std::iter::once(developer_message(request.system_prompt))
+            .chain(request.items.iter().map(input_item))
+            .collect(),
     }
 }
 
@@ -109,8 +120,11 @@ fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
 }
 
 /// Returns `None` for events the agent doesn't need, and `Err` for events that end the
-/// response with an error.
-pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderError> {
+/// response with an error. `next_cursor` counts the completed items for the cursor in `Done`.
+pub(super) fn model_event(
+    data: &str,
+    next_cursor: &mut NextCursor,
+) -> Result<Option<ModelEvent>, ProviderError> {
     let event = serde_json::from_str(data).map_err(|error| {
         ProviderError::InvalidResponse(format!("unparsable event {data}: {error}"))
     })?;
@@ -122,10 +136,14 @@ pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderErro
             Ok(Some(ModelEvent::ReasoningPartFinished(part.text)))
         }
         wire::StreamEvent::OutputItemDone { item } => {
-            Ok(completed_item(item).map(ModelEvent::ItemCompleted))
+            let item = completed_item(item);
+            if item.is_some() {
+                next_cursor.item_completed();
+            }
+            Ok(item.map(ModelEvent::ItemCompleted))
         }
         wire::StreamEvent::Completed { response } => Ok(Some(ModelEvent::Done {
-            response_id: response.id,
+            cursor: Some(next_cursor.at(response.id)),
             usage: usage(&response.usage),
         })),
         wire::StreamEvent::Failed { response } => Err(api_error(response.error)),

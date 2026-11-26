@@ -9,8 +9,8 @@ use futures_util::StreamExt;
 
 use harness::{
     config::Config,
-    conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, Usage},
+    conversation::ResponseItem,
+    provider::{ModelEvent, ModelRequest, Usage},
     tui,
 };
 
@@ -59,7 +59,15 @@ fn load_dotenv() -> Result<(), dotenvy::Error> {
 async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
     let config = Config::load()?;
     let provider = config.provider();
-    let mut events = provider.stream(&question(&config, prompt)).await?;
+    let question = [ResponseItem::User {
+        text: prompt.to_owned(),
+    }];
+    let request = ModelRequest {
+        system_prompt: config.system_prompt(),
+        items: &question,
+        cursor: None,
+    };
+    let mut events = provider.stream(request).await?;
     let mut stdout = io::stdout();
 
     while let Some(event) = events.next().await {
@@ -76,15 +84,6 @@ async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
     }
 
     Ok(())
-}
-
-fn question(config: &Config, prompt: &str) -> Conversation {
-    Conversation::new(
-        config.system_prompt().to_owned(),
-        vec![ResponseItem::User {
-            text: prompt.to_owned(),
-        }],
-    )
 }
 
 fn usage_line(usage: &Usage) -> String {
