@@ -32,25 +32,18 @@ pattern the surrounding code uses, say why in the commit message.
 
 ## Modules
 
-- Dependencies point one way. From the bottom up:
-  1. `conversation`, `sse`: use no other module of ours. `tool`: uses only `conversation`
-     (for `ToolSpec`).
-  2. `provider`: talks to model APIs, using the modules above.
-  3. `config`: loads settings and wires providers and tools together.
-  4. `agent`: runs turns using everything below it.
-  5. `tui` and `main.rs`: the user-facing shell.
-
-  A module never imports from a module above it. If it seems to need to,
-  pass the value in or move the shared item down.
+- Dependencies point one way: if one module uses another, the other never
+  uses it back. If it seems to need to, pass the value in or move the shared
+  item down.
 - Keep modules deep: a small interface in front of a lot of behaviour. Prefer
   adding behaviour behind an existing interface to widening it. A new `pub`
   item is a design decision; a new module or trait is one the spec should
   name.
-- A module doesn't depend on what uses it. `sse` and `provider` work like
+- A module doesn't depend on what uses it. Low-level modules work like
   libraries: data in, data out, and no knowledge of the agent loop or the
-  front end. A module gives a mechanism and the caller picks the policy: the
-  provider returns a stream, and the caller decides where and when to poll
-  it (see `docs/adr/0002-*`).
+  front end. A module gives a mechanism and the caller picks the policy: for
+  example, the provider returns a stream, and the caller decides where and
+  when to poll it.
 - Logic doesn't know about the runtime. Parsing, mapping and state changes are
   plain synchronous functions. Tokio is used only at the edges (I/O, timers,
   tasks, channels), directly, without our own wrapper around it.
@@ -59,8 +52,9 @@ pattern the surrounding code uses, say why in the commit message.
   the public types and traits callers use, with constructors and methods
   that only delegate. Behaviour goes into submodules named after what it
   does (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
-- Extend through the existing seams: a new model API is a `Provider`, a new
-  tool is a `ToolCall`. Don't build a parallel path next to them.
+- Extend through the existing mock points: new behaviour is another
+  implementation of the trait that is already there. Don't build a parallel
+  path next to it.
 - Types that mirror an external format (a provider's wire JSON, SSE frames)
   stay inside the module that speaks that format. The rest of the code sees
   our domain types (`ResponseItem`, `ModelEvent`), so a change in the
@@ -91,13 +85,13 @@ shows. The bar: no wasted work anywhere (no needless clones or
 allocations, no worse complexity than the task needs), and the strictest
 bar on the hot path.
 
-- The hot path is what each piece of a streamed response goes through: SSE
-  bytes → `ModelEvent` → `Event` → front end state → drawing. Work there is
+- The hot path is what each piece of a streamed response goes through, from
+  the bytes read from the network to drawing. Work there is
   proportional to the new piece, never to the length of the conversation:
   update what changed, keep what didn't.
 - Async code waits without blocking. Blocking I/O and CPU-heavy work go to
-  `spawn_blocking` or a thread of their own, like the terminal reader in
-  `tui/run.rs`: a blocked task stalls every other task on its thread,
+  `spawn_blocking` or a thread of their own, like a terminal reader: a
+  blocked task stalls every other task on its thread,
   drawing included.
 - A function borrows what it only reads and takes ownership of what it
   keeps, so the caller moves the value instead of cloning it. A `clone()`
@@ -129,7 +123,7 @@ bar on the hot path.
   than the code: a wrapper that just renames one line adds a layer for
   nothing.
 
-```
+```rust
 // Good
 handle_click(position):
     card = card_at(position)
@@ -151,7 +145,7 @@ handle_click(position):
 - One block is one step. If a block needs a comment to say what it does,
   consider extracting it into a named function instead.
 
-```
+```rust
 // Good
 start_run(epic):
     issues = ready_issues(epic)
@@ -186,7 +180,7 @@ start_run(epic):
   "fixed", "added for issue 12"): that belongs in the commit message.
 - Don't add or rewrite comments in code the task doesn't otherwise change.
 
-```
+```rust
 // Good: a fact about the outside world the code depends on
 /// The API rejects a reasoning item without `summary`, even an empty one.
 summary: Vec<SummaryPart<'a>>,
@@ -225,7 +219,7 @@ integration tests are expensive.
   process: no network, files or environment variables. Most tests are unit
   tests, so most logic must be testable without I/O (see Modules).
 - Integration tests live in `tests/`. They may use the network, files,
-  environment variables and the fake model server. Add one only for
+  environment variables and a fake model server. Add one only for
   behaviour a unit test can't check, such as how the agent, a provider and
   the server work together.
 
@@ -248,7 +242,7 @@ integration tests are expensive.
 - Don't add tests for constants, for cases that can't happen, or for code
   that was removed.
 
-```
+```rust
 // Good: the blocker that causes the tag is visible, the setup is not
 test blocked_issue_shows_blocked_tag:
     board = board_with(issue("A").blocked_by("B"))
