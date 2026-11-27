@@ -22,6 +22,10 @@ _Avoid_: Round, exchange, iteration
 One reply of the model to one request: text, reasoning and tool calls. A turn ends with a response that has no tool calls.
 _Avoid_: Completion, answer
 
+**Stored response**:
+A response the model service keeps on its side together with the conversation that led to it. The next request refers to it by id and sends only the items added since.
+_Avoid_: Cached response, saved response
+
 **Cancel**:
 The user stops the current turn before it ends. Work in progress is dropped and every tool call without an answer gets an aborted answer.
 _Avoid_: Interrupt, abort
@@ -35,6 +39,10 @@ _Avoid_: Thoughts, thinking text
 **Tool**:
 A capability the model can use, for example `read`. A tool has a name, a description and a schema of its arguments.
 _Avoid_: Function, action, command
+
+**Tool spec**:
+What the model is told about a tool: its name, its description and the schema of its arguments. The caller gives the tool specs to the provider with every request.
+_Avoid_: Tool definition, tool schema
 
 **Tool call**:
 The model's request to run a tool with given arguments. Each tool call has a call id, and its answer carries the same id.
@@ -69,6 +77,10 @@ _Avoid_: Controller, orchestrator
 **Provider**:
 The adapter that sends a conversation to a language model service and streams back what the model produces.
 _Avoid_: Backend, client
+
+**Provider cursor**:
+An opaque value the provider gives back at the end of a response and gets again with the next request, so that it sends only what the model service doesn't hold yet. For the Responses API it points to the stored response. Only the provider can read it; if it can't use it, it sends the whole conversation.
+_Avoid_: Previous response id, session, token
 
 **Front end**:
 The part that shows the conversation and sends the user's messages and cancels to the agent. Today it is the terminal UI.

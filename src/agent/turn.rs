@@ -1,19 +1,19 @@
-//! One turn: requests to the model and their responses, until a response without tool calls.
-
-use tokio::{sync::mpsc, task::JoinError};
+use futures_util::StreamExt;
+use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Event,
+    Event, EventSender,
     tool_queue::{self, ToolQueue, ToolResult},
 };
 use crate::{
     config::{Config, MAX_TURN_REQUESTS_VARIABLE},
     conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
+    provider::{
+        ModelEvent, ModelEvents, ModelRequest, Provider, ProviderCursor, ProviderError, Usage,
+    },
 };
 
-/// Why a turn failed.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TurnError {
     #[error("{0}")]
@@ -29,7 +29,6 @@ pub enum TurnError {
     TooManyRequests { limit: usize },
 }
 
-/// Why a turn stops before it is done.
 pub(super) enum Stop {
     Cancelled,
     Failed(TurnError),
@@ -47,13 +46,15 @@ impl From<ProviderError> for Stop {
     }
 }
 
-/// What one turn works with.
 pub(super) struct Turn<'a> {
     pub(super) provider: &'a dyn Provider,
     pub(super) config: &'a Config,
     pub(super) conversation: &'a mut Conversation,
+    /// Replaced only when a response completes, so a cancelled or failed response leaves the
+    /// cursor of the last completed one, whose items are still in the conversation unchanged.
+    pub(super) cursor: &'a mut Option<ProviderCursor>,
     pub(super) cancel: &'a CancellationToken,
-    pub(super) events: &'a mpsc::UnboundedSender<Event>,
+    pub(super) events: &'a EventSender,
 }
 
 impl Turn<'_> {
@@ -62,9 +63,16 @@ impl Turn<'_> {
         let mut usage = Usage::default();
 
         for _ in 1..=self.config.max_turn_requests() {
-            let mut stream = connect(self.provider, self.conversation, self.cancel).await?;
+            let request = ModelRequest {
+                system_prompt: &self.conversation.system_prompt,
+                items: &self.conversation.items,
+                tools: self.config.tool_specs(),
+                cursor: self.cursor.as_ref(),
+            };
+            let mut stream = connect(self.provider, request, self.cancel).await?;
             let mut response = StreamingResponse {
                 usage: Usage::default(),
+                cursor: None,
                 tool_queue: ToolQueue::new(self.config),
                 answers: Vec::new(),
                 done: false,
@@ -88,6 +96,7 @@ impl Turn<'_> {
                 outcome.is_err(),
             );
             outcome?;
+            *self.cursor = response.cursor;
             usage += response.usage;
 
             if !had_tool_calls {
@@ -102,32 +111,30 @@ impl Turn<'_> {
     }
 }
 
-/// The state of a response while it streams.
 struct StreamingResponse {
     usage: Usage,
+    cursor: Option<ProviderCursor>,
     tool_queue: ToolQueue,
-    /// The answers taken off the queue, in the order of the calls.
     answers: Vec<ResponseItem>,
     /// The model sent `Done`. The tool calls may still run.
     done: bool,
 }
 
-/// What the loop of a response reacts to. A cancel is not here: it ends the wait with a `Stop`.
+/// A cancel is not here: it ends the wait with a `Stop`.
 enum Input {
     Model(ModelEvent),
-    /// The first call in the queue has ended and left it.
     ToolAnswer(Result<(String, ToolResult), JoinError>),
 }
 
-/// Sends the request. A cancel while it connects ends the turn.
+/// A cancel while it connects ends the turn.
 async fn connect(
     provider: &dyn Provider,
-    conversation: &Conversation,
+    request: ModelRequest<'_>,
     cancel: &CancellationToken,
-) -> Result<ModelEventStream, Stop> {
+) -> Result<ModelEvents, Stop> {
     tokio::select! {
         () = cancel.cancelled() => Err(Stop::Cancelled),
-        stream = provider.stream(conversation) => Ok(stream?),
+        stream = provider.stream(request) => Ok(stream?),
     }
 }
 
@@ -166,22 +173,22 @@ fn keep_only_tool_calls(items: &mut Vec<ResponseItem>, first_item: usize) {
 /// It ends when the model is done and all its tool calls have left the queue. Tool events
 /// reach the front end only from here.
 async fn read_response(
-    stream: &mut ModelEventStream,
+    stream: &mut ModelEvents,
     response: &mut StreamingResponse,
     conversation: &mut Conversation,
     cancel: &CancellationToken,
-    events: &mpsc::UnboundedSender<Event>,
+    events: &EventSender,
 ) -> Result<(), Stop> {
     while !response.done || !response.tool_queue.is_empty() {
         match next_input(stream, response, cancel).await? {
             Input::Model(ModelEvent::TextChunk(text)) => {
-                let _ = events.send(Event::TextChunk(text));
+                events.emit(Event::TextChunk(text));
             }
-            Input::Model(ModelEvent::ReasoningStarted) => {
-                let _ = events.send(Event::ReasoningStarted);
+            Input::Model(ModelEvent::ReasoningPartStarted) => {
+                events.emit(Event::ReasoningPartStarted);
             }
-            Input::Model(ModelEvent::ReasoningFinished(text)) => {
-                let _ = events.send(Event::ReasoningFinished(text));
+            Input::Model(ModelEvent::ReasoningPartFinished(text)) => {
+                events.emit(Event::ReasoningPartFinished(text));
             }
             Input::Model(ModelEvent::ItemCompleted(item)) => {
                 if let ResponseItem::ToolCall {
@@ -195,8 +202,8 @@ async fn read_response(
                 }
                 conversation.items.push(item);
             }
-            Input::Model(ModelEvent::Done { response_id, usage }) => {
-                conversation.record_stored_response(response_id);
+            Input::Model(ModelEvent::Done { cursor, usage }) => {
+                response.cursor = cursor;
                 response.usage = usage;
                 response.done = true;
             }
@@ -212,26 +219,25 @@ async fn read_response(
 
 fn start_tool_call(
     tool_queue: &mut ToolQueue,
-    events: &mpsc::UnboundedSender<Event>,
+    events: &EventSender,
     call_id: &str,
     name: &str,
     arguments: &str,
 ) {
     let description = tool_queue.push(call_id.to_owned(), name, arguments);
-    let _ = events.send(Event::ToolStarted {
+    events.emit(Event::ToolStarted {
         call_id: call_id.to_owned(),
         description,
     });
 }
 
-/// Tells the front end that the call ended, and gives its answer for the conversation.
 fn finish_tool_call(
-    events: &mpsc::UnboundedSender<Event>,
+    events: &EventSender,
     answered: Result<(String, ToolResult), JoinError>,
 ) -> Result<ResponseItem, TurnError> {
     // Nothing aborts a call but dropping the queue, so a join error is a panic.
     let (call_id, result) = answered.map_err(|_| TurnError::ToolPanicked)?;
-    let _ = events.send(Event::ToolFinished {
+    events.emit(Event::ToolFinished {
         call_id: call_id.clone(),
         result: match &result {
             Ok(output) => Ok(output.text().to_owned()),
@@ -242,15 +248,15 @@ fn finish_tool_call(
     Ok(tool_queue::answer(call_id, &result))
 }
 
-/// Waits for the next thing to react to. The stream is not read after `Done`.
+/// The stream is not read after `Done`.
 async fn next_input(
-    stream: &mut ModelEventStream,
+    stream: &mut ModelEvents,
     response: &mut StreamingResponse,
     cancel: &CancellationToken,
 ) -> Result<Input, Stop> {
     tokio::select! {
         () = cancel.cancelled() => Err(Stop::Cancelled),
-        event = stream.recv(), if !response.done => {
+        event = stream.next(), if !response.done => {
             let event = event.ok_or(ProviderError::StreamClosed)??;
             Ok(Input::Model(event))
         }

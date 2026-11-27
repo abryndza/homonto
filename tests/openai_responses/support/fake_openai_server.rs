@@ -1,5 +1,3 @@
-//! A fake OpenAI HTTP server that answers every request with a scripted SSE response.
-
 use std::{
     collections::HashMap,
     io,
@@ -104,7 +102,6 @@ pub async fn unused_base_url() -> io::Result<String> {
     Ok(format!("http://{}", listener.local_addr()?))
 }
 
-/// Splits `bytes` into pieces of `size` bytes with `pause` between them.
 pub fn in_pieces(bytes: &[u8], size: usize, pause: Duration) -> Vec<Step> {
     bytes
         .chunks(size)

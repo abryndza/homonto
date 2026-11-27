@@ -1,17 +1,16 @@
-//! A `FakeProvider` and helpers for testing the agent without a terminal or HTTP.
-
 use std::{
     collections::{HashMap, VecDeque},
     error::Error,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
 
 use async_trait::async_trait;
+use futures_util::{Stream, StreamExt, stream};
 use serde_json::json;
 use tokio::{
     sync::{Notify, mpsc},
@@ -22,19 +21,28 @@ use tokio_util::sync::CancellationToken;
 use harness::{
     agent::{Agent, Event},
     config::Config,
-    conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
+    conversation::ResponseItem,
+    provider::{
+        ModelEvent, ModelEvents, ModelRequest, Provider, ProviderCursor, ProviderError, Usage,
+        openai_responses::{OpenAiResponsesConfig, OpenAiResponsesProvider},
+    },
     tool::{self, BuildTool, ToolCall, ToolError, ToolOutput},
 };
 
+#[path = "../../openai_responses/support/fake_openai_server.rs"]
+#[expect(
+    dead_code,
+    reason = "the agent tests use only the part of the fake server that answers with a cursor"
+)]
+mod fake_openai_server;
+
 pub type TestResult = Result<(), Box<dyn Error>>;
 
-/// What the provider received in one call.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Request {
     pub items: Vec<ResponseItem>,
-    pub unstored_items: Vec<ResponseItem>,
-    pub stored_response_id: Option<String>,
+    pub tool_names: Vec<String>,
+    pub cursor: Option<ProviderCursor>,
 }
 
 /// What one provider call gives: an error before streaming, or a stream of events and errors.
@@ -46,7 +54,8 @@ pub struct FakeProvider {
     replies: Mutex<VecDeque<Reply>>,
     requests: Mutex<Vec<Request>>,
     stalled: Mutex<Option<mpsc::Sender<Result<ModelEvent, ProviderError>>>>,
-    stalls_first_answer: bool,
+    /// The number of the request whose answer stalls, counting from 1.
+    stalled_answer: Option<usize>,
     never_connects: bool,
 }
 
@@ -68,13 +77,22 @@ impl FakeProvider {
 
     /// The first answer stops after its events and stays open until the agent drops the stream.
     pub fn stalling_first(answers: Vec<Vec<ModelEvent>>) -> Arc<Self> {
+        Self::stalling(1, answers)
+    }
+
+    /// Like [`Self::stalling_first`], for the second answer.
+    pub fn stalling_second(answers: Vec<Vec<ModelEvent>>) -> Arc<Self> {
+        Self::stalling(2, answers)
+    }
+
+    fn stalling(number: usize, answers: Vec<Vec<ModelEvent>>) -> Arc<Self> {
         let replies: Vec<Reply> = answers
             .into_iter()
             .map(|answer| Ok(answer.into_iter().map(Ok).collect()))
             .collect();
         Arc::new(Self {
             replies: Mutex::new(replies.into()),
-            stalls_first_answer: true,
+            stalled_answer: Some(number),
             ..Self::default()
         })
     }
@@ -87,14 +105,13 @@ impl FakeProvider {
         })
     }
 
-    /// Resolves when the agent has dropped the stalled stream.
     pub async fn stalled_stream_dropped(&self) {
         let sender = self
             .stalled
             .lock()
             .expect("stalled lock poisoned")
             .clone()
-            .expect("the first answer was requested");
+            .expect("the stalling answer was requested");
         sender.closed().await;
     }
 
@@ -105,11 +122,15 @@ impl FakeProvider {
 
 #[async_trait]
 impl Provider for FakeProvider {
-    async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError> {
+    async fn stream(&self, request: ModelRequest<'_>) -> Result<ModelEvents, ProviderError> {
         self.requests().push(Request {
-            items: conversation.items.clone(),
-            unstored_items: conversation.unstored_items().cloned().collect(),
-            stored_response_id: conversation.stored_response_id().map(str::to_owned),
+            items: request.items.to_vec(),
+            tool_names: request
+                .tools
+                .iter()
+                .map(|spec| spec.name.to_owned())
+                .collect(),
+            cursor: request.cursor.cloned(),
         });
         if self.never_connects {
             std::future::pending::<()>().await;
@@ -121,17 +142,25 @@ impl Provider for FakeProvider {
             .pop_front()
             .ok_or_else(|| ProviderError::Other("no prepared answer".to_owned()))??;
 
-        let (sender, receiver) = mpsc::channel(answer.len().max(1));
-        for event in answer {
-            sender
-                .try_send(event)
-                .expect("channel sized for the answer");
-        }
-        if self.stalls_first_answer && self.requests().len() == 1 {
+        let events = stream::iter(answer);
+        if self.stalled_answer == Some(self.requests().len()) {
+            let (sender, receiver) = mpsc::channel(1);
             *self.stalled.lock().expect("stalled lock poisoned") = Some(sender);
+            return Ok(events.chain(stalled(receiver)).boxed());
         }
-        Ok(receiver)
+        Ok(events.boxed())
     }
+}
+
+/// Never yields, and stays open until it is dropped; the drop closes `receiver`, which the
+/// test can wait for through its sender.
+fn stalled(
+    receiver: mpsc::Receiver<Result<ModelEvent, ProviderError>>,
+) -> impl Stream<Item = Result<ModelEvent, ProviderError>> {
+    stream::unfold(receiver, |mut receiver| async move {
+        let event = receiver.recv().await?;
+        Some((event, receiver))
+    })
 }
 
 // The default limits of the program.
@@ -239,7 +268,6 @@ impl WaitingTools {
         })
     }
 
-    /// The label of the next call that started running.
     pub async fn next_started(&mut self) -> String {
         tokio::time::timeout(Duration::from_secs(1), self.started.recv())
             .await
@@ -285,6 +313,10 @@ impl ToolCall for Waiting {
             .most_running
             .fetch_max(running, Ordering::SeqCst);
         if let Some(started) = &self.shared.started {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a test may drop `WaitingTools` while its calls still run"
+            )]
             let _ = started.send(self.label.clone());
         }
 
@@ -295,7 +327,6 @@ impl ToolCall for Waiting {
     }
 }
 
-/// The tool `panic`, which crashes when it runs.
 struct Panicking;
 
 #[async_trait]
@@ -450,7 +481,6 @@ pub fn tool_answer(call_id: &str, text: &str, is_error: bool) -> ResponseItem {
     }
 }
 
-/// A response that ends with the tool `calls`.
 pub fn calling(calls: Vec<ResponseItem>, response_id: &str) -> Vec<ModelEvent> {
     let mut events: Vec<ModelEvent> = calls.into_iter().map(ModelEvent::ItemCompleted).collect();
     events.push(done(response_id));
@@ -485,7 +515,78 @@ pub fn answer(chunks: &[&str], response_id: &str) -> Vec<ModelEvent> {
 
 pub fn done(response_id: &str) -> ModelEvent {
     ModelEvent::Done {
-        response_id: response_id.to_owned(),
+        cursor: Some(cursor(response_id)),
         usage: usage(),
+    }
+}
+
+/// A cursor that stands for the response `response_id`; the same id gives an equal cursor.
+/// Only a provider can build a cursor, so it comes from the OpenAI provider answering an empty
+/// request on a fake server, on a runtime of its own so that it can be called anywhere. The
+/// fake server's port is part of the cursor, so each id is made once and then reused.
+pub fn cursor(response_id: &str) -> ProviderCursor {
+    static CURSORS: LazyLock<Mutex<HashMap<String, ProviderCursor>>> =
+        LazyLock::new(Mutex::default);
+
+    let mut cursors = CURSORS.lock().expect("cursors lock poisoned");
+    cursors
+        .entry(response_id.to_owned())
+        .or_insert_with_key(|response_id| {
+            let response_id = response_id.clone();
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("a runtime")
+                    .block_on(cursor_from_fake_server(&response_id))
+            })
+            .join()
+            .expect("the cursor thread did not panic")
+        })
+        .clone()
+}
+
+async fn cursor_from_fake_server(response_id: &str) -> ProviderCursor {
+    let completed = json!({
+        "type": "response.completed",
+        "response": {
+            "id": response_id,
+            "usage": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "output_tokens_details": { "reasoning_tokens": 0 },
+            },
+        },
+    });
+    let server = fake_openai_server::FakeOpenAiServer::start(fake_openai_server::Script {
+        status: 200,
+        steps: vec![fake_openai_server::Step::Send(
+            format!("data: {completed}\n\n").into_bytes(),
+        )],
+    })
+    .await
+    .expect("the fake server started");
+    let provider = OpenAiResponsesProvider::new(OpenAiResponsesConfig {
+        base_url: server.base_url().to_owned(),
+        api_key: "test-key".to_owned(),
+        idle_timeout: Duration::from_secs(1),
+        model: "test-model".to_owned(),
+        reasoning_effort: "high".to_owned(),
+        reasoning_summary: "auto".to_owned(),
+    });
+    let request = ModelRequest {
+        system_prompt: "",
+        items: &[],
+        tools: &[],
+        cursor: None,
+    };
+
+    let mut events = provider.stream(request).await.expect("a stream");
+    match events.next().await {
+        Some(Ok(ModelEvent::Done {
+            cursor: Some(cursor),
+            ..
+        })) => cursor,
+        other => panic!("expected Done with a cursor, got {other:?}"),
     }
 }

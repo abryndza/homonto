@@ -15,7 +15,7 @@ pub(super) fn number_lines(
     limit: usize,
 ) -> Result<String, Utf8Error> {
     let cut_by_bytes = window.len() > BYTE_LIMIT;
-    let shown_bytes = &window[..window.len().min(BYTE_LIMIT)];
+    let shown_bytes = window.get(..BYTE_LIMIT).unwrap_or(window);
 
     let mut text = valid_text(shown_bytes, cut_by_bytes)?;
     if cut_by_bytes {
@@ -50,7 +50,12 @@ fn valid_text(bytes: &[u8], cut_by_bytes: bool) -> Result<&str, Utf8Error> {
     match str::from_utf8(bytes) {
         Ok(text) => Ok(text),
         Err(error) if cut_by_bytes && error.error_len().is_none() => {
-            str::from_utf8(&bytes[..error.valid_up_to()])
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "`valid_up_to` is at most the length of `bytes`"
+            )]
+            let valid = &bytes[..error.valid_up_to()];
+            str::from_utf8(valid)
         }
         Err(error) => Err(error),
     }
@@ -59,8 +64,8 @@ fn valid_text(bytes: &[u8], cut_by_bytes: bool) -> Result<&str, Utf8Error> {
 /// The last line may continue beyond the byte limit. If there is only one line, it is kept,
 /// otherwise the read would show nothing.
 fn without_partial_line(text: &str) -> &str {
-    match text.rfind('\n') {
-        Some(end) => &text[..=end],
-        None => text,
+    match text.trim_end_matches(|c| c != '\n') {
+        "" => text,
+        complete_lines => complete_lines,
     }
 }

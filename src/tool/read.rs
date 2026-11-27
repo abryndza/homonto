@@ -1,5 +1,3 @@
-//! The `read` tool: the lines of a text file, numbered.
-
 use std::io;
 
 use async_trait::async_trait;
@@ -10,8 +8,10 @@ use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, BufReader},
 };
 
+use crate::conversation::ToolSpec;
+
 use super::lines::{BYTE_LIMIT, number_lines};
-use super::{ToolCall, ToolError, ToolOutput, ToolSpec, parse_arguments};
+use super::{ToolCall, ToolError, ToolOutput, parse_arguments};
 
 pub(super) fn spec() -> ToolSpec {
     ToolSpec {
@@ -108,7 +108,6 @@ impl ToolCall for Read {
     }
 }
 
-/// The part of a file that can be shown.
 struct Window {
     /// How many lines were skipped, fewer than asked for when the file is shorter.
     skipped: usize,

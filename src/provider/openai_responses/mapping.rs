@@ -1,60 +1,67 @@
-//! Translation between domain types and the Responses API's JSON.
-
-use super::wire;
+use super::{
+    OpenAiResponsesConfig,
+    cursor::{NextCursor, StoredResponse},
+    wire,
+};
 use crate::{
-    conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, ProviderError, Usage},
-    tool,
+    conversation::{ResponseItem, ToolSpec},
+    provider::{ModelEvent, ModelRequest, ProviderError, Usage},
 };
 
-const MODEL: &str = "gpt-5-mini";
-const REASONING_EFFORT: &str = "low";
-const REASONING_SUMMARY: &str = "auto";
-
-pub(super) fn request(conversation: &Conversation) -> wire::Request<'_> {
+/// `stored` is the stored response to continue from, if the request's cursor is usable.
+pub(super) fn request<'a>(
+    request: ModelRequest<'a>,
+    stored: Option<&'a StoredResponse>,
+    config: &'a OpenAiResponsesConfig,
+) -> wire::Request<'a> {
     wire::Request {
-        model: MODEL,
+        model: &config.model,
         stream: true,
         // The API keeps the history, so later requests send only the new items and
         // `previous_response_id`. The API cannot continue from a response made with `store: false`.
         store: true,
-        previous_response_id: conversation.stored_response_id(),
+        previous_response_id: stored.map(|stored| stored.id.as_str()),
         // Without this, reasoning items arrive without `encrypted_content`, which `wire` requires.
         include: ["reasoning.encrypted_content"],
         reasoning: wire::ReasoningConfig {
-            effort: REASONING_EFFORT,
-            summary: REASONING_SUMMARY,
+            effort: &config.reasoning_effort,
+            summary: &config.reasoning_summary,
         },
         // Sent with every request, also with `previous_response_id`: it is not verified that the
         // API keeps the tools of the earlier response.
-        tools: tools(),
-        input: input(conversation),
+        tools: tools(request.tools),
+        input: input(request, stored),
     }
 }
 
-fn tools() -> Vec<wire::Tool> {
-    tool::specs()
-        .into_iter()
+fn tools(specs: &[ToolSpec]) -> Vec<wire::Tool<'_>> {
+    specs
+        .iter()
         .map(|spec| wire::Tool::Function {
             name: spec.name,
             description: spec.description,
-            parameters: spec.parameters,
+            parameters: &spec.parameters,
             strict: true,
         })
         .collect()
 }
 
-/// The first request sends the whole conversation. Later ones send only the new items: the API
-/// holds the rest, including the system prompt, as the history of `previous_response_id`.
-fn input(conversation: &Conversation) -> Vec<wire::InputItem<'_>> {
-    let items = conversation.unstored_items().map(input_item);
-
-    if conversation.stored_response_id().is_some() {
-        items.collect()
-    } else {
-        std::iter::once(developer_message(&conversation.system_prompt))
-            .chain(items)
-            .collect()
+/// Without a stored response, the request sends the whole conversation. With one, it sends only
+/// the newer items: the API holds the rest, including the system prompt, as its history.
+fn input<'a>(
+    request: ModelRequest<'a>,
+    stored: Option<&StoredResponse>,
+) -> Vec<wire::InputItem<'a>> {
+    match stored {
+        Some(stored) => request
+            .items
+            .iter()
+            .skip(stored.item_count)
+            .map(input_item)
+            .collect(),
+        None => std::iter::once(developer_message(request.system_prompt))
+            .chain(request.items.iter().map(input_item))
+            .collect(),
     }
 }
 
@@ -111,25 +118,32 @@ fn input_item(item: &ResponseItem) -> wire::InputItem<'_> {
     }
 }
 
-/// Maps the `data` of one SSE event. Returns `None` for events the agent doesn't need,
-/// and `Err` for events that end the response with an error.
-pub(super) fn model_event(data: &str) -> Result<Option<ModelEvent>, ProviderError> {
+/// Returns `None` for events the agent doesn't need, and `Err` for events that end the
+/// response with an error. `next_cursor` counts the completed items for the cursor in `Done`.
+pub(super) fn model_event(
+    data: &str,
+    next_cursor: &mut NextCursor,
+) -> Result<Option<ModelEvent>, ProviderError> {
     let event = serde_json::from_str(data).map_err(|error| {
         ProviderError::InvalidResponse(format!("unparsable event {data}: {error}"))
     })?;
 
     match event {
         wire::StreamEvent::OutputTextDelta { delta } => Ok(Some(ModelEvent::TextChunk(delta))),
-        wire::StreamEvent::ReasoningSummaryPartAdded => Ok(Some(ModelEvent::ReasoningStarted)),
+        wire::StreamEvent::ReasoningSummaryPartAdded => Ok(Some(ModelEvent::ReasoningPartStarted)),
         wire::StreamEvent::ReasoningSummaryPartDone { part } => {
-            Ok(Some(ModelEvent::ReasoningFinished(part.text)))
+            Ok(Some(ModelEvent::ReasoningPartFinished(part.text)))
         }
         wire::StreamEvent::OutputItemDone { item } => {
-            Ok(completed_item(item).map(ModelEvent::ItemCompleted))
+            let item = completed_item(item);
+            if item.is_some() {
+                next_cursor.item_completed();
+            }
+            Ok(item.map(ModelEvent::ItemCompleted))
         }
         wire::StreamEvent::Completed { response } => Ok(Some(ModelEvent::Done {
-            response_id: response.id,
-            usage: usage(response.usage),
+            cursor: Some(next_cursor.at(response.id)),
+            usage: usage(&response.usage),
         })),
         wire::StreamEvent::Failed { response } => Err(api_error(response.error)),
         wire::StreamEvent::Incomplete { response } => Err(ProviderError::Incomplete {
@@ -169,7 +183,6 @@ fn completed_item(item: wire::OutputItem) -> Option<ResponseItem> {
     }
 }
 
-/// Joins the `output_text` parts, or returns `None` if there are none.
 fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String> {
     let texts: Vec<String> = content
         .into_iter()
@@ -182,7 +195,7 @@ fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String> {
     (!texts.is_empty()).then(|| texts.concat())
 }
 
-fn usage(usage: wire::Usage) -> Usage {
+fn usage(usage: &wire::Usage) -> Usage {
     Usage {
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
@@ -190,7 +203,7 @@ fn usage(usage: wire::Usage) -> Usage {
     }
 }
 
-/// Classifies a response with an error status. Only this provider sees HTTP status codes.
+/// Only this provider sees HTTP status codes.
 pub(super) fn http_error(status: reqwest::StatusCode, body: &str) -> ProviderError {
     // A body that isn't the API's error JSON (e.g. from a proxy) is shown as it is.
     let (code, message) = match serde_json::from_str::<wire::ErrorResponse>(body) {
@@ -220,7 +233,7 @@ fn api_error(error: wire::ApiError) -> ProviderError {
     variant(error.message)
 }
 
-/// The variant for an `error.code` of the API, or `None` if the code says nothing the agent can act on.
+/// `None` if the code says nothing the agent can act on.
 fn variant_for_code(code: Option<&str>) -> Option<fn(String) -> ProviderError> {
     match code? {
         "rate_limit_exceeded" => Some(ProviderError::RateLimited),
