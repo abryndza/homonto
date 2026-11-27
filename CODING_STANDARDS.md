@@ -47,8 +47,8 @@ pattern the surrounding code uses, say why in the commit message.
 - Logic doesn't know about the runtime. Parsing, mapping and state changes are
   plain synchronous functions. Tokio is used only at the edges (I/O, timers,
   tasks, channels), directly, without our own wrapper around it.
-- A module with submodules keeps its root file (`foo.rs`, never
-  `foo/mod.rs`) to the interface: submodule declarations, re-exports, and
+- A module with submodules keeps its root file (`foo.rs`) to the
+  interface: submodule declarations, re-exports, and
   the public types and traits callers use, with constructors and methods
   that only delegate. Behaviour goes into submodules named after what it
   does (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
@@ -260,8 +260,6 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
   type, `let [a, b] = … else`, `if let`) or return an error. `unreachable!`,
   indexing or `unwrap_or_default()` on a value that must exist only hide the
   same bug.
-- Handle every `Result` with `?` or a `match`. `let _ =` drops the error
-  without a trace; keep it for best-effort cleanup.
 - In a `match` on our own enums, list every variant, so adding a variant
   breaks the build at each place that must handle it. A `_` arm is fine for
   other crates' enums and for strings.
@@ -279,7 +277,7 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
   one item, put `#[expect(lint, reason = "...")]` on that item, not on the
   module or crate. The exception: an integration test crate in `tests/` may
   allow `unwrap_used`, `expect_used` and `panic` at its root, because its
-  helpers fail the test by panicking. Delete code that clippy reports as dead or unused.
+  helpers fail the test by panicking.
 - Change `Cargo.lock` only for the crate you add or update (`cargo add`,
   `cargo update -p <crate>`), so the reviewer sees just that crate and what it
   pulls in. A bare `cargo update` bumps every dependency.
