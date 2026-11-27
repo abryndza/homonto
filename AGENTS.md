@@ -3,8 +3,7 @@
 homonto is a graded Rust course project: it has to show a solid grasp of
 Rust. That puts idiomatic, high-quality code and performance on par with
 working features (see Performance in `CODING_STANDARDS.md`). The
-architecture follows other coding agents, and the front end stays
-responsive whatever the agent is doing (see `docs/adr/0001-*`).
+architecture follows other coding agents.
 
 ## Agent skills
 
