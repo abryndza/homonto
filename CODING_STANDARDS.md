@@ -72,6 +72,9 @@ pattern the surrounding code uses, say why in the commit message.
 
 ## Types
 
+- Let the compiler catch as many mistakes as it can. Design types and
+  interfaces so that wrong use doesn't compile, instead of relying on a
+  runtime check, a test or a comment. The rules below are ways to do that.
 - Give domain concepts their own types instead of bare `String`s, numbers and
   `bool`s. Two `bool` or two `String` parameters invite swapped arguments; an
   enum or a newtype doesn't.
@@ -213,6 +216,18 @@ fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String>
 
 ## Tests
 
+There are two kinds of tests. Prefer unit tests: they are cheap, and
+integration tests are expensive.
+
+- Unit tests sit at the bottom of the file they test, in a
+  `#[cfg(test)] mod tests`. They are fast and depend on nothing outside the
+  process: no network, files or environment variables. Most tests are unit
+  tests, so most logic must be testable without I/O (see Modules).
+- Integration tests live in `tests/`. They may use the network, files,
+  environment variables and the fake model server. Add one only for
+  behaviour a unit test can't check, such as how the agent, a provider and
+  the server work together.
+
 - A test reads like a short scenario in domain words. Setup, building data and
   finding things go into helpers, so the reviewer sees what is tested without
   reading how.
@@ -221,8 +236,8 @@ fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String>
   the expected outcome. A helper that hides those makes the test harder to
   read, not easier.
 - When a test shows details the reader doesn't need, add or extend a helper.
-- Test behaviour through the public interface, not private functions or
-  internal state. A test fails when behaviour breaks, not when code is
+- Test behaviour, not implementation: call the module's functions and check
+  what they return or do, not its internal state. A test fails when behaviour breaks, not when code is
   refactored.
 - One behaviour per test; the test name states it.
 - Make the code pass the test, not the test pass the code. Don't weaken,
