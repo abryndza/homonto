@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+
+use crate::conversation::ToolSpec;
 
 /// A tool call from the model whose arguments are already parsed.
 #[async_trait]
@@ -20,14 +21,6 @@ pub trait ToolCall: Send {
     fn describe(&self) -> String;
 
     async fn run(self: Box<Self>) -> Result<ToolOutput, ToolError>;
-}
-
-pub struct ToolSpec {
-    pub name: &'static str,
-    pub description: &'static str,
-    /// A JSON schema for the strict mode of the API: `additionalProperties` is `false`
-    /// and `required` lists every property.
-    pub parameters: Value,
 }
 
 pub fn specs() -> Vec<ToolSpec> {

@@ -33,7 +33,8 @@ pattern the surrounding code uses, say why in the commit message.
 ## Modules
 
 - Dependencies point one way. From the bottom up:
-  1. `conversation`, `sse`, `tool`: use no other module of ours.
+  1. `conversation`, `sse`: use no other module of ours. `tool`: uses only `conversation`
+     (for `ToolSpec`).
   2. `provider`: talks to model APIs, using the modules above.
   3. `config`: loads settings and wires providers and tools together.
   4. `agent`: runs turns using everything below it.

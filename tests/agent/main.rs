@@ -6,7 +6,9 @@
     reason = "test helpers fail the test by panicking"
 )]
 
+mod cursor;
 mod support;
+mod tools;
 
 use std::time::Duration;
 
@@ -18,7 +20,7 @@ use harness::{
     provider::{ModelEvent, ProviderError, Usage},
 };
 use support::{
-    FakeProvider, TestResult, WaitingTools, answer, assistant, calling, cancel, done,
+    FakeProvider, TestResult, WaitingTools, answer, assistant, calling, cancel, cursor, done,
     events_of_turn, file_with, new_agent, next_event, panic_call, read_call, reasoning, send,
     start_agent, start_agent_with_request_limit, start_agent_with_waiting_tools, tool_answer,
     tool_call, usage, user, wait_alone_call, wait_call,
@@ -70,8 +72,7 @@ async fn second_message_sends_the_earlier_items_and_continues_from_the_stored_re
             user("How are you?"),
         ]
     );
-    assert_eq!(second.stored_response_id.as_deref(), Some("resp_1"));
-    assert_eq!(second.unstored_items, vec![user("How are you?")]);
+    assert_eq!(second.cursor, Some(cursor("resp_1")));
     Ok(())
 }
 
@@ -89,7 +90,7 @@ async fn the_stored_response_moves_only_when_the_response_completes() -> TestRes
     events_of_turn(&mut agent).await;
 
     let requests = provider.requests();
-    assert_eq!(requests[1].stored_response_id, None);
+    assert_eq!(requests[1].cursor, None);
     Ok(())
 }
 
@@ -131,17 +132,15 @@ async fn read_call_runs_and_the_next_request_carries_the_call_and_its_answer() -
     assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
     let requests = provider.requests();
     let second = &requests[1];
-    let answer = tool_answer("call_1", "1\thello\n2\tworld", false);
     assert_eq!(
         second.items,
         vec![
             user("What is in the file?"),
             read_call("call_1", &path),
-            answer.clone()
+            tool_answer("call_1", "1\thello\n2\tworld", false),
         ]
     );
-    assert_eq!(second.stored_response_id.as_deref(), Some("resp_1"));
-    assert_eq!(second.unstored_items, vec![answer]);
+    assert_eq!(second.cursor, Some(cursor("resp_1")));
     Ok(())
 }
 
@@ -266,8 +265,11 @@ async fn answers_are_appended_in_the_order_of_the_calls() -> TestResult {
     events_of_turn(&mut agent).await;
 
     assert_eq!(
-        provider.requests()[1].unstored_items,
+        provider.requests()[1].items,
         vec![
+            user("Read both"),
+            read_call("call_1", &first),
+            read_call("call_2", &second),
             tool_answer("call_1", "1\tone", false),
             tool_answer("call_2", "1\ttwo", false),
         ]
@@ -288,8 +290,12 @@ async fn unknown_tool_gets_an_error_answer_and_the_turn_continues() -> TestResul
 
     assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
     assert_eq!(
-        provider.requests()[1].unstored_items,
-        vec![tool_answer("call_1", "unknown tool: grep", true)]
+        provider.requests()[1].items,
+        vec![
+            user("Search"),
+            tool_call("call_1", "grep", "{}"),
+            tool_answer("call_1", "unknown tool: grep", true),
+        ]
     );
     Ok(())
 }
@@ -306,10 +312,9 @@ async fn invalid_arguments_get_an_error_answer_and_the_turn_continues() -> TestR
     let events = events_of_turn(&mut agent).await;
 
     assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
-    let [ResponseItem::ToolAnswer { text, is_error, .. }] =
-        &provider.requests()[1].unstored_items[..]
+    let [.., ResponseItem::ToolAnswer { text, is_error, .. }] = &provider.requests()[1].items[..]
     else {
-        panic!("expected one tool answer");
+        panic!("expected a tool answer last");
     };
     assert!(*is_error);
     assert!(text.starts_with("invalid arguments: "), "{text}");
@@ -331,8 +336,12 @@ async fn failed_read_gets_an_error_answer_and_the_turn_continues() -> TestResult
     assert!(matches!(events.last(), Some(Event::TurnDone { .. })));
     let error = format!("file not found: {}", missing.display());
     assert_eq!(
-        provider.requests()[1].unstored_items,
-        vec![tool_answer("call_1", &error, true)]
+        provider.requests()[1].items,
+        vec![
+            user("Read it"),
+            read_call("call_1", &missing),
+            tool_answer("call_1", &error, true),
+        ]
     );
     Ok(())
 }
@@ -357,18 +366,16 @@ async fn failed_second_response_leaves_a_valid_conversation_for_the_next_message
 
     assert!(matches!(failed.last(), Some(Event::TurnFailed(_))));
     let requests = provider.requests();
-    let answer = tool_answer("call_1", "1\ttext", false);
     assert_eq!(
         requests[2].items,
         vec![
             user("Hi"),
             read_call("call_1", &path),
-            answer.clone(),
+            tool_answer("call_1", "1\ttext", false),
             user("Again")
         ]
     );
-    assert_eq!(requests[2].stored_response_id.as_deref(), Some("resp_1"));
-    assert_eq!(requests[2].unstored_items, vec![answer, user("Again")]);
+    assert_eq!(requests[2].cursor, Some(cursor("resp_1")));
     Ok(())
 }
 
@@ -451,7 +458,7 @@ async fn failed_turn_leaves_no_partial_answer_and_keeps_the_cursor_of_the_last_r
             user("Once more"),
         ]
     );
-    assert_eq!(third.stored_response_id.as_deref(), Some("resp_1"));
+    assert_eq!(third.cursor, Some(cursor("resp_1")));
     Ok(())
 }
 
@@ -629,8 +636,11 @@ async fn answers_are_in_the_order_of_the_calls_when_the_second_call_finishes_fir
     events_of_turn(&mut agent).await;
 
     assert_eq!(
-        provider.requests()[1].unstored_items,
+        provider.requests()[1].items,
         vec![
+            user("Wait twice"),
+            wait_call("call_1", "a"),
+            wait_call("call_2", "b"),
             tool_answer("call_1", "a", false),
             tool_answer("call_2", "b", false),
         ]
@@ -892,7 +902,7 @@ async fn cancel_while_the_model_streams_aborts_the_calls_started_so_far() -> Tes
             user("Again")
         ]
     );
-    assert_eq!(second.stored_response_id, None);
+    assert_eq!(second.cursor, None);
     Ok(())
 }
 
@@ -923,11 +933,6 @@ async fn cancel_during_tool_work_gives_the_running_call_an_aborted_answer() -> T
             aborted("call_1"),
             user("Again")
         ]
-    );
-    assert!(
-        second
-            .unstored_items
-            .ends_with(&[aborted("call_1"), user("Again")])
     );
     Ok(())
 }

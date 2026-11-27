@@ -1,3 +1,4 @@
+use futures_util::StreamExt;
 use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
@@ -8,7 +9,9 @@ use super::{
 use crate::{
     config::{Config, MAX_TURN_REQUESTS_VARIABLE},
     conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, ModelEventStream, Provider, ProviderError, Usage},
+    provider::{
+        ModelEvent, ModelEvents, ModelRequest, Provider, ProviderCursor, ProviderError, Usage,
+    },
 };
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -47,6 +50,9 @@ pub(super) struct Turn<'a> {
     pub(super) provider: &'a dyn Provider,
     pub(super) config: &'a Config,
     pub(super) conversation: &'a mut Conversation,
+    /// Replaced only when a response completes, so a cancelled or failed response leaves the
+    /// cursor of the last completed one, whose items are still in the conversation unchanged.
+    pub(super) cursor: &'a mut Option<ProviderCursor>,
     pub(super) cancel: &'a CancellationToken,
     pub(super) events: &'a EventSender,
 }
@@ -57,9 +63,16 @@ impl Turn<'_> {
         let mut usage = Usage::default();
 
         for _ in 1..=self.config.max_turn_requests() {
-            let mut stream = connect(self.provider, self.conversation, self.cancel).await?;
+            let request = ModelRequest {
+                system_prompt: &self.conversation.system_prompt,
+                items: &self.conversation.items,
+                tools: self.config.tool_specs(),
+                cursor: self.cursor.as_ref(),
+            };
+            let mut stream = connect(self.provider, request, self.cancel).await?;
             let mut response = StreamingResponse {
                 usage: Usage::default(),
+                cursor: None,
                 tool_queue: ToolQueue::new(self.config),
                 answers: Vec::new(),
                 done: false,
@@ -83,6 +96,7 @@ impl Turn<'_> {
                 outcome.is_err(),
             );
             outcome?;
+            *self.cursor = response.cursor;
             usage += response.usage;
 
             if !had_tool_calls {
@@ -99,6 +113,7 @@ impl Turn<'_> {
 
 struct StreamingResponse {
     usage: Usage,
+    cursor: Option<ProviderCursor>,
     tool_queue: ToolQueue,
     answers: Vec<ResponseItem>,
     /// The model sent `Done`. The tool calls may still run.
@@ -114,12 +129,12 @@ enum Input {
 /// A cancel while it connects ends the turn.
 async fn connect(
     provider: &dyn Provider,
-    conversation: &Conversation,
+    request: ModelRequest<'_>,
     cancel: &CancellationToken,
-) -> Result<ModelEventStream, Stop> {
+) -> Result<ModelEvents, Stop> {
     tokio::select! {
         () = cancel.cancelled() => Err(Stop::Cancelled),
-        stream = provider.stream(conversation) => Ok(stream?),
+        stream = provider.stream(request) => Ok(stream?),
     }
 }
 
@@ -158,7 +173,7 @@ fn keep_only_tool_calls(items: &mut Vec<ResponseItem>, first_item: usize) {
 /// It ends when the model is done and all its tool calls have left the queue. Tool events
 /// reach the front end only from here.
 async fn read_response(
-    stream: &mut ModelEventStream,
+    stream: &mut ModelEvents,
     response: &mut StreamingResponse,
     conversation: &mut Conversation,
     cancel: &CancellationToken,
@@ -187,8 +202,8 @@ async fn read_response(
                 }
                 conversation.items.push(item);
             }
-            Input::Model(ModelEvent::Done { response_id, usage }) => {
-                conversation.record_stored_response(response_id);
+            Input::Model(ModelEvent::Done { cursor, usage }) => {
+                response.cursor = cursor;
                 response.usage = usage;
                 response.done = true;
             }
@@ -235,13 +250,13 @@ fn finish_tool_call(
 
 /// The stream is not read after `Done`.
 async fn next_input(
-    stream: &mut ModelEventStream,
+    stream: &mut ModelEvents,
     response: &mut StreamingResponse,
     cancel: &CancellationToken,
 ) -> Result<Input, Stop> {
     tokio::select! {
         () = cancel.cancelled() => Err(Stop::Cancelled),
-        event = stream.recv(), if !response.done => {
+        event = stream.next(), if !response.done => {
             let event = event.ok_or(ProviderError::StreamClosed)??;
             Ok(Input::Model(event))
         }

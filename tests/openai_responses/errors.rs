@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use harness::{
@@ -10,7 +11,7 @@ use harness::{
 use crate::support::{
     IDLE_TIMEOUT, STREAMED_ANSWER, TestResult, answer_with, answer_with_events, completed_response,
     fake_openai_server::{self, FakeOpenAiServer, Script, Step, in_pieces},
-    message_done, provider, provider_with_idle_timeout, question, sse,
+    message_done, provider, provider_with_idle_timeout, question, request, sse,
 };
 
 #[tokio::test]
@@ -83,11 +84,11 @@ async fn http_500_is_unavailable_error_returned_from_stream() -> TestResult {
 async fn connection_failure_is_unavailable_error_returned_from_stream() -> TestResult {
     let base_url = fake_openai_server::unused_base_url().await?;
 
-    let result = provider(&base_url).stream(&question()).await;
+    let error = provider(&base_url).stream(request(&question())).await.err();
 
     assert!(
-        matches!(result, Err(ProviderError::Unavailable(_))),
-        "{result:?}"
+        matches!(error, Some(ProviderError::Unavailable(_))),
+        "{error:?}"
     );
     Ok(())
 }
@@ -414,15 +415,38 @@ async fn dropping_the_stream_mid_response_closes_the_connection() -> TestResult 
     .await?;
     // Long enough that only the drop, not the idle timeout, can close the connection.
     let provider = provider_with_idle_timeout(server.base_url(), Duration::from_secs(60));
-    let mut stream = provider.stream(&question()).await?;
+    let mut stream = provider.stream(request(&question())).await?;
     assert_eq!(
-        stream.recv().await,
+        stream.next().await,
         Some(Ok(ModelEvent::TextChunk("Hello".to_owned())))
     );
 
     drop(stream);
 
     tokio::time::timeout(Duration::from_secs(5), server.client_closed()).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn stream_ends_right_after_done_while_the_connection_stays_open() -> TestResult {
+    let server = FakeOpenAiServer::start(answer_with(vec![
+        Step::Send(sse(&[text_delta("Hello"), completed_response()])),
+        Step::WaitForClientClose,
+    ]))
+    .await?;
+    // Long enough that only the end after `Done`, not the idle timeout, can end the stream.
+    let provider = provider_with_idle_timeout(server.base_url(), Duration::from_secs(60));
+    let mut stream = provider.stream(request(&question())).await?;
+
+    let mut results = Vec::new();
+    while let Some(result) = tokio::time::timeout(Duration::from_secs(5), stream.next()).await? {
+        results.push(result);
+    }
+
+    let [Ok(chunk), Ok(ModelEvent::Done { .. })] = results.as_slice() else {
+        panic!("expected a chunk and then Done, got {results:?}");
+    };
+    assert_eq!(chunk, &ModelEvent::TextChunk("Hello".to_owned()));
     Ok(())
 }
 
@@ -458,9 +482,11 @@ fn failed_response(code: &str, message: &str) -> Value {
 async fn stream_results(
     server: &FakeOpenAiServer,
 ) -> Result<Vec<Result<ModelEvent, ProviderError>>, ProviderError> {
-    let mut stream = provider(server.base_url()).stream(&question()).await?;
+    let mut stream = provider(server.base_url())
+        .stream(request(&question()))
+        .await?;
     let mut results = Vec::new();
-    while let Some(result) = stream.recv().await {
+    while let Some(result) = stream.next().await {
         results.push(result);
     }
     Ok(results)
@@ -475,7 +501,10 @@ fn http_error(status: u16, body: &str) -> Script {
 
 /// The error that `stream` itself returns.
 async fn stream_error(server: &FakeOpenAiServer) -> ProviderError {
-    match provider(server.base_url()).stream(&question()).await {
+    match provider(server.base_url())
+        .stream(request(&question()))
+        .await
+    {
         Ok(_) => panic!("expected stream to fail before streaming"),
         Err(error) => error,
     }

@@ -1,13 +1,8 @@
+use serde_json::Value;
+
 pub struct Conversation {
     pub system_prompt: String,
     pub items: Vec<ResponseItem>,
-    stored: Option<StoredResponse>,
-}
-
-/// The latest response the provider holds the history up to, so it needs only the later items.
-struct StoredResponse {
-    id: String,
-    item_count: usize,
 }
 
 impl Conversation {
@@ -15,27 +10,7 @@ impl Conversation {
         Self {
             system_prompt,
             items,
-            stored: None,
         }
-    }
-
-    /// Records that the provider now holds all current `items` and the system prompt,
-    /// as the history of the response `id`. The cursor moves only when a response completes.
-    pub fn record_stored_response(&mut self, id: String) {
-        self.stored = Some(StoredResponse {
-            id,
-            item_count: self.items.len(),
-        });
-    }
-
-    pub fn stored_response_id(&self) -> Option<&str> {
-        self.stored.as_ref().map(|stored| stored.id.as_str())
-    }
-
-    /// All items if no response is recorded.
-    pub fn unstored_items(&self) -> impl Iterator<Item = &ResponseItem> {
-        let stored_count = self.stored.as_ref().map_or(0, |stored| stored.item_count);
-        self.items.iter().skip(stored_count)
     }
 }
 
@@ -69,4 +44,13 @@ pub enum ResponseItem {
         text: String,
         is_error: bool,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// A JSON schema for the strict mode of the API: `additionalProperties` is `false`
+    /// and `required` lists every property.
+    pub parameters: Value,
 }
