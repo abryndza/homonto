@@ -30,4 +30,13 @@ The previous version of homonto lives on the `legacy` branch of this repo. Readi
 
 ### Commit messages
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) and are written in English.
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
+and are written in English.
+
+- Type: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `ci`, `build`
+  or `chore`.
+- Scope: optional, the module the change is in, e.g. `feat(provider): …`.
+- Body: why the change is made, not what it does; the diff shows what.
+  This is where a departure from the surrounding code's pattern is
+  explained (see `CODING_STANDARDS.md`).
+- Footer: `Closes #<n>` when the commit finishes an issue.
