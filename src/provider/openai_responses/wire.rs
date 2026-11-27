@@ -1,36 +1,37 @@
-//! JSON shapes of the Responses API. Only the fields the provider uses are listed.
+//! Only the fields of the Responses API that the provider uses are listed.
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
 pub(super) struct Request<'a> {
-    pub model: &'static str,
+    pub model: &'a str,
     pub stream: bool,
     pub store: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_response_id: Option<&'a str>,
     pub include: [&'static str; 1],
-    pub reasoning: ReasoningConfig,
-    pub tools: Vec<Tool>,
+    pub reasoning: ReasoningConfig<'a>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub tools: Vec<Tool<'a>>,
     pub input: Vec<InputItem<'a>>,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub(super) enum Tool {
+pub(super) enum Tool<'a> {
     Function {
-        name: &'static str,
-        description: &'static str,
-        parameters: serde_json::Value,
+        name: &'a str,
+        description: &'a str,
+        parameters: &'a serde_json::Value,
         /// The API then rejects arguments that don't follow `parameters`.
         strict: bool,
     },
 }
 
 #[derive(Serialize)]
-pub(super) struct ReasoningConfig {
-    pub effort: &'static str,
-    pub summary: &'static str,
+pub(super) struct ReasoningConfig<'a> {
+    pub effort: &'a str,
+    pub summary: &'a str,
 }
 
 #[derive(Serialize)]
@@ -106,7 +107,7 @@ pub(super) enum StreamEvent {
     Ignored,
 }
 
-/// A part of a reasoning summary; the API has only `summary_text` parts.
+/// The API has only `summary_text` parts.
 #[derive(Deserialize)]
 pub(super) struct SummaryText {
     pub text: String,
@@ -182,7 +183,6 @@ pub(super) struct IncompleteDetails {
     pub reason: String,
 }
 
-/// The body of a response with an error status.
 #[derive(Deserialize)]
 pub(super) struct ErrorResponse {
     pub error: ApiError,

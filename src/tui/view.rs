@@ -1,4 +1,4 @@
-//! Draws the `App`. Only reads the state.
+//! Only reads the `App`.
 
 use std::ops::Range;
 
@@ -29,7 +29,6 @@ struct ToolCallLines {
     wrapped: Range<usize>,
 }
 
-/// The chat lines, the wrapped lines each tool call takes, and the number of wrapped lines.
 struct ChatText {
     text: Text<'static>,
     tool_calls: Vec<ToolCallLines>,
@@ -37,7 +36,6 @@ struct ChatText {
 }
 
 impl ChatLayout {
-    /// How many lines back from the bottom the chat was drawn.
     pub(super) fn scroll_back(&self) -> u16 {
         self.max_scroll_back - self.top
     }
@@ -78,7 +76,7 @@ pub fn draw(frame: &mut Frame, app: &App) -> ChatLayout {
     let top = app
         .anchor()
         .and_then(|anchor| anchored_top(anchor, &tool_calls, max_scroll_back))
-        .unwrap_or(max_scroll_back - app.scroll_back().min(max_scroll_back));
+        .unwrap_or_else(|| max_scroll_back - app.scroll_back().min(max_scroll_back));
 
     let history = Paragraph::new(text).wrap(CHAT_WRAP);
     frame.render_widget(history.scroll((top, 0)), chat);
@@ -99,7 +97,6 @@ fn anchored_top(anchor: Anchor, tool_calls: &[ToolCallLines], max_scroll_back: u
     Some(u16::try_from(top).unwrap_or(u16::MAX).min(max_scroll_back))
 }
 
-/// The wrapped line a tool call's header starts on.
 fn header_line(tool_calls: &[ToolCallLines], message: usize) -> Option<usize> {
     tool_calls
         .iter()
@@ -113,7 +110,6 @@ fn signed(line: usize) -> isize {
 
 const CHAT_WRAP: Wrap = Wrap { trim: false };
 
-/// How many screen lines one line takes once the chat wraps it.
 fn wrapped_height(line: &Line, width: u16) -> usize {
     Paragraph::new(line.clone())
         .wrap(CHAT_WRAP)

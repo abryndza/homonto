@@ -1,5 +1,3 @@
-//! The TUI event loop: keys, agent events and the end of a turn in, a redraw after each.
-
 use std::{future::Future, io, panic, pin::Pin, sync::Arc, thread, time::Duration};
 
 use crossterm::{
@@ -41,7 +39,7 @@ async fn event_loop_with_mouse_capture(
 
     let result = event_loop(terminal, config).await;
 
-    let _ = execute!(io::stdout(), DisableMouseCapture);
+    disable_mouse_capture();
     result
 }
 
@@ -49,12 +47,19 @@ async fn event_loop_with_mouse_capture(
 fn install_mouse_capture_panic_hook() {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
-        let _ = execute!(io::stdout(), DisableMouseCapture);
+        disable_mouse_capture();
         previous(info);
     }));
 }
 
-/// How often the spinner of an in-progress reasoning entry moves.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "best-effort cleanup while the terminal is restored; there is nothing to do if it fails"
+)]
+fn disable_mouse_capture() {
+    let _ = execute!(io::stdout(), DisableMouseCapture);
+}
+
 const SPINNER_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The agent between turns, or its running turn, which holds it and gives it back at the end.
@@ -79,7 +84,7 @@ async fn event_loop(terminal: &mut DefaultTerminal, config: Arc<Config>) -> io::
 
         tokio::select! {
             Some(terminal_event) = terminal_events.recv() => {
-                handle_terminal_event(&mut app, &mut agent, terminal_event?);
+                handle_terminal_event(&mut app, &mut agent, &terminal_event?);
             }
             Some(agent_event) = events.recv() => app.apply_event(agent_event),
             Some(idle) = turn_end(&mut agent) => agent = Some(AgentState::Idle(idle)),
@@ -102,11 +107,11 @@ fn spinner_interval() -> Interval {
 fn handle_terminal_event(
     app: &mut App,
     agent: &mut Option<AgentState>,
-    terminal_event: TerminalEvent,
+    terminal_event: &TerminalEvent,
 ) {
     match terminal_event {
-        TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => handle_key(app, agent, key),
-        TerminalEvent::Mouse(mouse) => app.handle_mouse(mouse),
+        TerminalEvent::Key(key) if key.kind == KeyEventKind::Press => handle_key(app, agent, *key),
+        TerminalEvent::Mouse(mouse) => app.handle_mouse(*mouse),
         _ => {}
     }
 }
@@ -133,7 +138,7 @@ fn start_turn(state: AgentState, new_turn: NewTurn) -> AgentState {
     })
 }
 
-/// Waits for the running turn to end and gives back the agent. `None` at once if no turn runs.
+/// `None` at once if no turn runs.
 async fn turn_end(agent: &mut Option<AgentState>) -> Option<Agent> {
     match agent {
         Some(AgentState::Running(turn)) => Some(turn.as_mut().await),

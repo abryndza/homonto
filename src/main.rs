@@ -5,10 +5,12 @@ use std::{
     sync::Arc,
 };
 
+use futures_util::StreamExt;
+
 use harness::{
     config::Config,
-    conversation::{Conversation, ResponseItem},
-    provider::{ModelEvent, Usage},
+    conversation::ResponseItem,
+    provider::{ModelEvent, ModelRequest, Usage},
     tui,
 };
 
@@ -42,8 +44,8 @@ async fn chat() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Loads `.env` into the environment, if the file exists. Must run before the
-/// runtime starts its threads, because changing the environment is not thread-safe.
+/// Must run before the runtime starts its threads, because changing the environment is not
+/// thread-safe.
 fn load_dotenv() -> Result<(), dotenvy::Error> {
     match dotenvy::dotenv() {
         Ok(_) => Ok(()),
@@ -57,32 +59,32 @@ fn load_dotenv() -> Result<(), dotenvy::Error> {
 async fn print_answer(prompt: &str) -> Result<(), Box<dyn Error>> {
     let config = Config::load()?;
     let provider = config.provider();
-    let mut events = provider.stream(&question(&config, prompt)).await?;
+    let question = [ResponseItem::User {
+        text: prompt.to_owned(),
+    }];
+    let request = ModelRequest {
+        system_prompt: config.system_prompt(),
+        items: &question,
+        tools: config.tool_specs(),
+        cursor: None,
+    };
+    let mut events = provider.stream(request).await?;
     let mut stdout = io::stdout();
 
-    while let Some(event) = events.recv().await {
+    while let Some(event) = events.next().await {
         match event? {
             ModelEvent::TextChunk(text) => {
                 stdout.write_all(text.as_bytes())?;
                 stdout.flush()?;
             }
             ModelEvent::ItemCompleted(_)
-            | ModelEvent::ReasoningStarted
-            | ModelEvent::ReasoningFinished(_) => {}
+            | ModelEvent::ReasoningPartStarted
+            | ModelEvent::ReasoningPartFinished(_) => {}
             ModelEvent::Done { usage, .. } => eprintln!("\n{}", usage_line(&usage)),
         }
     }
 
     Ok(())
-}
-
-fn question(config: &Config, prompt: &str) -> Conversation {
-    Conversation::new(
-        config.system_prompt().to_owned(),
-        vec![ResponseItem::User {
-            text: prompt.to_owned(),
-        }],
-    )
 }
 
 fn usage_line(usage: &Usage) -> String {
