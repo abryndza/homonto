@@ -19,8 +19,8 @@ pattern the surrounding code uses, say why in the commit message.
 
 ## Simplicity
 
-- Solve the current problem. Don't add abstractions, options or extension
-  points "for later": each one is code the reviewer must understand and
+- Solve the current problem. Don't add abstractions, options or hooks
+  "for later": each one is code the reviewer must understand and
   nobody uses yet.
 - Reuse what the codebase and the standard library already have before
   writing something new or adding a dependency.
