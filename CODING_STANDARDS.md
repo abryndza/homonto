@@ -261,9 +261,9 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
   function. A `match` arm calls that function and does not hold another
   `match`. Clippy's `excessive_nesting` skips code inside `select!`, so the
   reviewer checks this by reading.
-- Once a file is past ~800 lines, put new functionality in a new module next
-  to it: long files are hard to review. This includes test files: split
-  them by the area of behaviour they cover.
+- Keep files small: one file, one responsibility. Split a file when it does
+  more than one thing, not only when it gets long. Long files are hard to
+  review. Test files too: split them by the area of behaviour they cover.
 - Give new items the narrowest visibility that works: private, `pub(crate)`
   across modules, `pub` only for what other crates, `tests/` or `examples/` use.
   Every `pub` item is more to read and keep stable.
