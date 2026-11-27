@@ -572,6 +572,10 @@ async fn glob_respects_git_info_exclude() {
 async fn glob_does_not_apply_gitignore_outside_a_git_repository() {
     // The scratch dir is inside this repository, so use a directory outside any.
     let root = std::env::temp_dir().join("harness_glob_no_repo");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "best-effort cleanup: the directory may not exist yet"
+    )]
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("dir");
     fs::write(root.join(".gitignore"), "*.log\n").expect("gitignore");
@@ -694,6 +698,10 @@ struct Tree {
 impl Tree {
     fn new(test: &str) -> Self {
         let root = scratch_dir().join(test);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best-effort cleanup: the directory may not exist yet"
+        )]
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join(".git")).expect("writable scratch dir");
         Self { root }
@@ -703,6 +711,10 @@ impl Tree {
     /// paths are shown as absolute.
     fn outside(test: &str) -> Self {
         let root = std::env::temp_dir().join(format!("harness_{test}"));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best-effort cleanup: the directory may not exist yet"
+        )]
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("writable temp dir");
         Self { root }
