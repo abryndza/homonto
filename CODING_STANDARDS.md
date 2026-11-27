@@ -19,8 +19,8 @@ pattern the surrounding code uses, say why in the commit message.
 
 ## Simplicity
 
-- Solve the current problem. Don't add abstractions, options or extension
-  points "for later": each one is code the reviewer must understand and
+- Solve the current problem. Don't add abstractions, options or hooks
+  "for later": each one is code the reviewer must understand and
   nobody uses yet.
 - Reuse what the codebase and the standard library already have before
   writing something new or adding a dependency.
@@ -32,35 +32,26 @@ pattern the surrounding code uses, say why in the commit message.
 
 ## Modules
 
-- Dependencies point one way. From the bottom up:
-  1. `conversation`, `sse`: use no other module of ours. `tool`: uses only `conversation`
-     (for `ToolSpec`).
-  2. `provider`: talks to model APIs, using the modules above.
-  3. `config`: loads settings and wires providers and tools together.
-  4. `agent`: runs turns using everything below it.
-  5. `tui` and `main.rs`: the user-facing shell.
-
-  A module never imports from a module above it. If it seems to need to,
-  pass the value in or move the shared item down.
-- Keep modules deep: a small interface in front of a lot of behaviour. Prefer
-  adding behaviour behind an existing interface to widening it. A new `pub`
+- Dependencies point one way: a module doesn't depend on what uses it. If it
+  seems to need to, pass the value in or move the shared item down.
+  Low-level modules work like libraries: data in, data out, and no knowledge
+  of the agent loop or the front end. A module gives a mechanism and the
+  caller picks the policy: for example, the provider returns a stream, and
+  the caller decides where and when to poll it.
+- Keep modules deep: a small interface in front of a lot of behaviour. Add
+  behaviour behind an existing interface, for example as another
+  implementation of a mock point's trait, instead of widening it or
+  building a parallel path next to it. A new `pub`
   item is a design decision; a new module or trait is one the spec should
   name.
-- A module doesn't depend on what uses it. `sse` and `provider` work like
-  libraries: data in, data out, and no knowledge of the agent loop or the
-  front end. A module gives a mechanism and the caller picks the policy: the
-  provider returns a stream, and the caller decides where and when to poll
-  it (see `docs/adr/0002-*`).
 - Logic doesn't know about the runtime. Parsing, mapping and state changes are
   plain synchronous functions. Tokio is used only at the edges (I/O, timers,
   tasks, channels), directly, without our own wrapper around it.
-- A module with submodules keeps its root file (`foo.rs`, never
-  `foo/mod.rs`) to the interface: submodule declarations, re-exports, and
+- A module with submodules keeps its root file (`foo.rs`) to the
+  interface: submodule declarations, re-exports, and
   the public types and traits callers use, with constructors and methods
   that only delegate. Behaviour goes into submodules named after what it
   does (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
-- Extend through the existing seams: a new model API is a `Provider`, a new
-  tool is a `ToolCall`. Don't build a parallel path next to them.
 - Types that mirror an external format (a provider's wire JSON, SSE frames)
   stay inside the module that speaks that format. The rest of the code sees
   our domain types (`ResponseItem`, `ModelEvent`), so a change in the
@@ -76,13 +67,18 @@ pattern the surrounding code uses, say why in the commit message.
 - Let the compiler catch as many mistakes as it can. Design types and
   interfaces so that wrong use doesn't compile, instead of relying on a
   runtime check, a test or a comment. The rules below are ways to do that.
-- Give domain concepts their own types instead of bare `String`s, numbers and
-  `bool`s. Two `bool` or two `String` parameters invite swapped arguments; an
-  enum or a newtype doesn't.
+- Give domain concepts their own types instead of bare `String`s and
+  numbers. Two `String` parameters invite swapped arguments; a newtype
+  doesn't.
 - Make invalid states unrepresentable: an enum with data per variant beats a
   struct of `Option`s that are only valid in some combinations.
 - Parse at the edge: turn input into a typed value where it enters the
-  program and pass the typed value inward.
+  program (user input, files, network, other processes) and pass the typed
+  value inward.
+- A field with no invariant is `pub`. A field with an invariant is private,
+  set by the constructor and read through a getter named after the field
+  (`items()`, not `get_items()`) that returns borrowed data. No setters: a
+  change that must keep the invariant is a method named after what it does.
 
 ## Performance
 
@@ -91,13 +87,13 @@ shows. The bar: no wasted work anywhere (no needless clones or
 allocations, no worse complexity than the task needs), and the strictest
 bar on the hot path.
 
-- The hot path is what each piece of a streamed response goes through: SSE
-  bytes → `ModelEvent` → `Event` → front end state → drawing. Work there is
+- The hot path is what each piece of a streamed response goes through, from
+  the bytes read from the network to drawing. Work there is
   proportional to the new piece, never to the length of the conversation:
   update what changed, keep what didn't.
 - Async code waits without blocking. Blocking I/O and CPU-heavy work go to
-  `spawn_blocking` or a thread of their own, like the terminal reader in
-  `tui/run.rs`: a blocked task stalls every other task on its thread,
+  `spawn_blocking` or a thread of their own, like a terminal reader: a
+  blocked task stalls every other task on its thread,
   drawing included.
 - A function borrows what it only reads and takes ownership of what it
   keeps, so the caller moves the value instead of cloning it. A `clone()`
@@ -105,31 +101,30 @@ bar on the hot path.
   tasks with an `Arc`.
 - Pick the data structure and algorithm for the operations the code does:
   a map or a set for lookups by key, binary search on sorted data, one
-  pass instead of nested loops over the same data. A worse complexity
-  class is a defect, on or off the hot path.
+  pass instead of nested loops over the same data.
 - Allocate once: build into one buffer, reserve capacity when the size is
   known, reuse a buffer across loop iterations, and iterate instead of
   collecting into a temporary `Vec`.
-- Give a channel a bound when its sender can outrun its receiver. An
-  unbounded channel needs a comment saying why the sender can't.
 - Off the hot path, readability wins over a micro-optimisation that reads
-  worse. A needless clone or a worse complexity class is waste, not a
-  readability trade-off.
-  A change that trades readability for speed comes with a measurement (a
+  worse. A change that trades readability for speed comes with a measurement (a
   benchmark or a timing), not a guess.
 
 ## Levels of abstraction
 
-- Code reads top-down like prose. A high-level function says what happens by
-  calling well-named steps; details live one level below. The reader goes
-  deeper only where they need to.
-- Keep one level of abstraction per function.
+- Code reads top-down like prose, with one level of abstraction per
+  function. A high-level function says what happens by calling well-named
+  steps; details live one level below. The reader goes deeper only where
+  they need to.
 - Prefer small functions. A named step used only once is fine when it lets
   the caller read as a list of steps. Extract only when the name says more
   than the code: a wrapper that just renames one line adds a layer for
   nothing.
+- Push `if` up and `for` down. The caller decides whether to call a
+  function, so a function doesn't open with a check that makes it do
+  nothing. A loop over many items goes into the function that handles the
+  batch, not around a call per item.
 
-```
+```rust
 // Good
 handle_click(position):
     card = card_at(position)
@@ -151,7 +146,7 @@ handle_click(position):
 - One block is one step. If a block needs a comment to say what it does,
   consider extracting it into a named function instead.
 
-```
+```rust
 // Good
 start_run(epic):
     issues = ready_issues(epic)
@@ -168,6 +163,10 @@ start_run(epic):
 
 - Use the project's domain words from `GLOSSARY.md`, one word per concept,
   no synonyms. A synonym makes the reader wonder whether two things differ.
+- Write full words, not abbreviations: `tool_call`, not `tc`.
+- Conversion methods follow the standard library: `as_` borrows cheaply,
+  `to_` copies or allocates, `into_` consumes `self`. The name tells the
+  reviewer the cost.
 
 ## Comments
 
@@ -181,12 +180,10 @@ start_run(epic):
   contract the signature doesn't show: when it returns `Err` or `None`, what
   dropping or cancelling does, ordering, blocking. Only what a caller could
   get wrong.
-- If a comment would explain what the code does, rename or extract instead.
 - Don't write comments about the change or to the reviewer ("now uses X",
   "fixed", "added for issue 12"): that belongs in the commit message.
-- Don't add or rewrite comments in code the task doesn't otherwise change.
 
-```
+```rust
 // Good: a fact about the outside world the code depends on
 /// The API rejects a reasoning item without `summary`, even an empty one.
 summary: Vec<SummaryPart<'a>>,
@@ -209,11 +206,12 @@ fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String>
   retry. If a fallback is the right behaviour, make it visible in the code
   and comment why.
 - Don't add handling or validation for cases that can't happen. Check data
-  where it enters the program (user input, files, network, other processes)
-  and trust the code inside.
+  at the edge (see Types) and trust the code inside.
 - Each module reports failures through its own error type (`ProviderError`,
   `ToolError`). Convert to the caller's error at the module boundary and keep
   the cause. Don't pass errors around as `String`s.
+- Error messages are short and lowercase, with no trailing period, so
+  nested messages read as one line: `request failed: connection refused`.
 
 ## Tests
 
@@ -225,7 +223,7 @@ integration tests are expensive.
   process: no network, files or environment variables. Most tests are unit
   tests, so most logic must be testable without I/O (see Modules).
 - Integration tests live in `tests/`. They may use the network, files,
-  environment variables and the fake model server. Add one only for
+  environment variables and a fake model server. Add one only for
   behaviour a unit test can't check, such as how the agent, a provider and
   the server work together.
 
@@ -236,7 +234,6 @@ integration tests are expensive.
   a reader needs to see why the result follows: the inputs that drive it and
   the expected outcome. A helper that hides those makes the test harder to
   read, not easier.
-- When a test shows details the reader doesn't need, add or extend a helper.
 - Test behaviour, not implementation: call the module's functions and check
   what they return or do, not its internal state. A test fails when behaviour breaks, not when code is
   refactored.
@@ -245,10 +242,14 @@ integration tests are expensive.
   skip or rewrite an existing test to get it green, and don't special-case
   test inputs in the code. If a test looks wrong, say so instead of working
   around it.
+- Check `None` or `Err` with an assertion, not with `#[should_panic]`: it
+  passes on any panic, including one from another bug. Don't use
+  `#[ignore]`: if a test can't pass yet, assert today's behaviour and say
+  in a comment why it is wrong.
 - Don't add tests for constants, for cases that can't happen, or for code
   that was removed.
 
-```
+```rust
 // Good: the blocker that causes the tag is visible, the setup is not
 test blocked_issue_shows_blocked_tag:
     board = board_with(issue("A").blocked_by("B"))
@@ -263,32 +264,30 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
 
 - When clippy denies `unwrap()`, `expect()` or `panic!`, remove the case that
   would panic instead of moving the panic: restructure so it can't happen (a
-  type, `let [a, b] = … else`, `if let`) or return an error. `unreachable!`,
-  indexing or `unwrap_or_default()` on a value that must exist only hide the
-  same bug.
-- Handle every `Result` with `?` or a `match`. `let _ =` drops the error
-  without a trace; keep it for best-effort cleanup.
-- In a `match` on our own enums, list every variant, so adding a variant
-  breaks the build at each place that must handle it. A `_` arm is fine for
-  other crates' enums and for strings.
+  type, `let [a, b] = … else`, `if let`) or return an error. Indexing or
+  `unwrap_or_default()` on a value that must exist only hide the same bug.
 - Give each branch of a `select!` and each kind of event its own named
   function. A `match` arm calls that function and does not hold another
   `match`. Clippy's `excessive_nesting` skips code inside `select!`, so the
   reviewer checks this by reading.
-- Once a file is past ~800 lines, put new functionality in a new module next
-  to it: long files are hard to review. This includes test files: split
-  them by the area of behaviour they cover.
+- Keep files small: one file, one responsibility. Split a file when it does
+  more than one thing, not only when it gets long. Long files are hard to
+  review. Test files too: split them by the area of behaviour they cover.
 - Give new items the narrowest visibility that works: private, `pub(crate)`
   across modules, `pub` only for what other crates, `tests/` or `examples/` use.
   Every `pub` item is more to read and keep stable.
 - Fix what clippy reports instead of silencing it. When a lint is wrong for
   one item, put `#[expect(lint, reason = "...")]` on that item, not on the
-  module or crate. The exception: an integration test crate in `tests/` may
-  allow `unwrap_used`, `expect_used` and `panic` at its root, because its
-  helpers fail the test by panicking. Delete code that clippy reports as dead or unused.
+  module or crate.
+- Put `use` items at the top of the file instead of writing long paths in
+  the code. Outside test modules, import with `crate::` paths, not
+  `super::`.
 - Change `Cargo.lock` only for the crate you add or update (`cargo add`,
   `cargo update -p <crate>`), so the reviewer sees just that crate and what it
   pulls in. A bare `cargo update` bumps every dependency.
+- Before adding a crate, check what it pulls into `Cargo.lock` and turn
+  off the default features you don't use. Say in the commit message why
+  the crate is worth what it adds.
 
 ## Changing this file
 

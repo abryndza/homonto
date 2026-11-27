@@ -1,5 +1,5 @@
 [package]
-name = "harness"
+name = "homonto"
 version = "0.1.0"
 edition = "2024"
 
@@ -22,6 +22,18 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time"] }
 
 [lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that ruff and uv both allow as too noisy.
+if_not_else = "allow"
+implicit_hasher = "allow"
+map_unwrap_or = "allow"
+match_same_arms = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+
 unwrap_used = "warn"
 expect_used = "warn"
 panic = "warn"
@@ -42,3 +54,18 @@ trivially_copy_pass_by_ref = "warn"
 indexing_slicing = "warn"
 string_slice = "warn"
 let_underscore_must_use = "warn"
+unreachable = "warn"
+map_err_ignore = "warn"
+fn_params_excessive_bools = "warn"
+allow_attributes = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
+iter_over_hash_type = "warn"
+rc_buffer = "warn"
+wildcard_enum_match_arm = "warn"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "warn"
+unreachable_pub = "warn"

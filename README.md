@@ -23,7 +23,7 @@ and no "ą") to make it easier to type in a terminal.
 
 A course project, work in progress. Works: <fill in, e.g. chat,
 streaming, scrolling>. Planned: <fill in, e.g. tools, permissions>.
-Details in [docs/plan.md](docs/plan.md).
+Scope in [docs/plan.md](docs/plan.md).
 
 ## 🚀 Running
 

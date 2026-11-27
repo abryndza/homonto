@@ -82,6 +82,10 @@ _Avoid_: Backend, client
 An opaque value the provider gives back at the end of a response and gets again with the next request, so that it sends only what the model service doesn't hold yet. For the Responses API it points to the stored response. Only the provider can read it; if it can't use it, it sends the whole conversation.
 _Avoid_: Previous response id, session, token
 
+**Mock point**:
+A place where the code takes its collaborator through a trait, so a test can put a mock there and new behaviour can be added as another implementation. In Polish: punkt mockowania.
+_Avoid_: Seam, extension point
+
 **Front end**:
 The part that shows the conversation and sends the user's messages and cancels to the agent. Today it is the terminal UI.
 _Avoid_: UI layer, view

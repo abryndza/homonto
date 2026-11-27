@@ -6,6 +6,11 @@
 #![allow(
     clippy::nonminimal_bool,
     clippy::let_underscore_must_use,
+    clippy::map_err_ignore,
+    clippy::print_stderr,
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    clippy::single_match_else,
     reason = "code copied unchanged from the course template"
 )]
 
