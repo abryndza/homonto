@@ -402,3 +402,457 @@ fn file_with(name: &str, content: &str) -> PathBuf {
     fs::write(&path, content).expect("writable scratch dir");
     path
 }
+
+// glob
+
+#[tokio::test]
+async fn glob_star_stays_inside_one_directory() {
+    let tree = Tree::new("glob_star");
+    tree.file("a.rs");
+    tree.file("src/b.rs");
+
+    assert_eq!(tree.glob("*.rs").await, tree.lines(&["a.rs"]));
+}
+
+#[tokio::test]
+async fn glob_double_star_matches_at_any_depth() {
+    let tree = Tree::new("glob_double_star");
+    tree.file("a.rs");
+    tree.file("src/deep/b.rs");
+    tree.file("src/c.txt");
+    tree.mtime("a.rs", 1);
+    tree.mtime("src/deep/b.rs", 2);
+
+    assert_eq!(
+        tree.glob("**/*.rs").await,
+        tree.lines(&["src/deep/b.rs", "a.rs"])
+    );
+}
+
+#[tokio::test]
+async fn glob_matches_the_path_relative_to_the_searched_directory() {
+    let tree = Tree::new("glob_relative");
+    tree.file("src/x/mod.rs");
+    tree.file("other/mod.rs");
+
+    assert_eq!(
+        tree.glob("src/**/mod.rs").await,
+        tree.lines(&["src/x/mod.rs"])
+    );
+}
+
+#[tokio::test]
+async fn glob_is_case_sensitive() {
+    let tree = Tree::new("glob_case");
+    tree.file("README.md");
+
+    assert_eq!(
+        tree.glob("readme.md").await,
+        Ok(ToolOutput::new("No files found"))
+    );
+}
+
+#[tokio::test]
+async fn glob_lists_directories_with_a_trailing_slash_and_never_the_root() {
+    let tree = Tree::new("glob_dirs");
+    tree.file("tests/a.rs");
+    tree.mtime("tests", 2);
+    tree.mtime("tests/a.rs", 1);
+
+    assert_eq!(tree.glob("**/tests").await, tree.lines(&["tests/"]));
+    assert_eq!(tree.glob("**").await, tree.lines(&["tests/", "tests/a.rs"]));
+}
+
+#[tokio::test]
+async fn glob_lists_newest_first_and_equal_times_by_path() {
+    let tree = Tree::new("glob_order");
+    tree.file("old.txt");
+    tree.file("b.txt");
+    tree.file("a.txt");
+    tree.file("new.txt");
+    tree.mtime("old.txt", 10);
+    tree.mtime("b.txt", 20);
+    tree.mtime("a.txt", 20);
+    tree.mtime("new.txt", 30);
+
+    assert_eq!(
+        tree.glob("*.txt").await,
+        tree.lines(&["new.txt", "a.txt", "b.txt", "old.txt"])
+    );
+}
+
+#[tokio::test]
+async fn glob_sorts_files_and_directories_together() {
+    let tree = Tree::new("glob_mixed");
+    tree.file("dir/x");
+    tree.file("file");
+    tree.mtime("file", 5);
+    tree.mtime("dir", 9);
+
+    assert_eq!(tree.glob("*").await, tree.lines(&["dir/", "file"]));
+}
+
+#[tokio::test]
+async fn glob_with_a_null_path_searches_the_working_directory() {
+    let output = glob_call("Cargo.toml", json!(null))
+        .await
+        .expect("glob works");
+
+    // The walk may stop early in a big working directory, so only the first line is checked.
+    assert_eq!(output.text().lines().next(), Some("Cargo.toml"));
+}
+
+#[tokio::test]
+async fn glob_shows_paths_outside_the_working_directory_as_absolute() {
+    let tree = Tree::outside("glob_absolute");
+    tree.file("a.txt");
+
+    assert_eq!(tree.glob("*.txt").await, tree.lines(&["a.txt"]));
+}
+
+#[tokio::test]
+async fn glob_normalizes_dot_dot_in_a_relative_path() {
+    let tree = Tree::new("glob_dot_dot");
+    tree.file("one/a.txt");
+    tree.file("two/b.txt");
+
+    let output = glob_call("*.txt", json!(tree.shown("one/../two"))).await;
+
+    assert_eq!(output, tree.lines(&["two/b.txt"]));
+}
+
+#[tokio::test]
+async fn glob_includes_hidden_entries() {
+    let tree = Tree::new("glob_hidden");
+    tree.file(".env.example");
+
+    assert_eq!(tree.glob(".*").await, tree.lines(&[".env.example"]));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn glob_does_not_follow_symlinks() {
+    let tree = Tree::new("glob_symlink");
+    tree.file("real/inner.txt");
+    std::os::unix::fs::symlink(tree.root.join("real"), tree.root.join("link")).expect("symlink");
+
+    let output = tree.glob("link/**").await;
+
+    assert_eq!(output, Ok(ToolOutput::new("No files found")));
+}
+
+#[tokio::test]
+async fn glob_respects_gitignore_inside_a_git_repository() {
+    let tree = Tree::new("glob_gitignore");
+    tree.write(".gitignore", "target/\n*.log\n");
+    tree.file("target/out.o");
+    tree.file("debug.log");
+    tree.file("src/main.rs");
+
+    tree.mtime(".gitignore", 1);
+    tree.mtime("src/main.rs", 2);
+
+    assert_eq!(
+        tree.glob("**/*.*").await,
+        tree.lines(&["src/main.rs", ".gitignore"])
+    );
+}
+
+#[tokio::test]
+async fn glob_respects_git_info_exclude() {
+    let tree = Tree::new("glob_exclude");
+    tree.write(".git/info/exclude", "secret.txt\n");
+    tree.file("secret.txt");
+    tree.file("open.txt");
+
+    assert_eq!(tree.glob("*.txt").await, tree.lines(&["open.txt"]));
+}
+
+#[tokio::test]
+async fn glob_does_not_apply_gitignore_outside_a_git_repository() {
+    // The scratch dir is inside this repository, so use a directory outside any.
+    let root = std::env::temp_dir().join("harness_glob_no_repo");
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "best-effort cleanup: the directory may not exist yet"
+    )]
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("dir");
+    fs::write(root.join(".gitignore"), "*.log\n").expect("gitignore");
+    fs::write(root.join("debug.log"), "").expect("file");
+
+    let output = glob_call("*.log", json!(root)).await;
+
+    assert_eq!(
+        output,
+        Ok(ToolOutput::new(
+            root.join("debug.log").display().to_string()
+        ))
+    );
+}
+
+#[tokio::test]
+async fn glob_respects_ignore_files() {
+    let tree = Tree::new("glob_ignore_file");
+    tree.write(".ignore", "*.tmp\n");
+    tree.file("a.tmp");
+    tree.file("a.txt");
+
+    assert_eq!(tree.glob("a.*").await, tree.lines(&["a.txt"]));
+}
+
+#[tokio::test]
+async fn glob_never_lists_the_git_directory() {
+    let tree = Tree::new("glob_git_dir");
+    tree.file(".git/HEAD");
+    tree.file(".github/ci.yml");
+
+    assert_eq!(tree.glob(".git*/**").await, tree.lines(&[".github/ci.yml"]));
+    assert_eq!(tree.glob(".git*").await, tree.lines(&[".github/"]));
+}
+
+#[tokio::test]
+async fn glob_without_matches_is_a_normal_output() {
+    let tree = Tree::new("glob_none");
+
+    assert_eq!(
+        tree.glob("*.rs").await,
+        Ok(ToolOutput::new("No files found"))
+    );
+}
+
+#[tokio::test]
+async fn glob_with_an_invalid_pattern_fails() {
+    let tree = Tree::new("glob_invalid");
+
+    let output = tree.glob("[").await;
+
+    assert!(matches!(output, Err(ToolError::Failed(m)) if m.starts_with("invalid pattern: ")));
+}
+
+#[tokio::test]
+async fn glob_in_a_missing_directory_fails_with_the_path_as_given() {
+    let tree = Tree::new("glob_missing");
+    let path = tree.root.join("nope");
+
+    assert_eq!(
+        glob_call("*", json!(path)).await,
+        Err(ToolError::Failed(format!(
+            "directory not found: {}",
+            path.display()
+        )))
+    );
+}
+
+#[tokio::test]
+async fn glob_in_a_file_fails_because_it_is_not_a_directory() {
+    let tree = Tree::new("glob_file");
+    tree.file("a.txt");
+    let path = tree.root.join("a.txt");
+
+    assert_eq!(
+        glob_call("*", json!(path)).await,
+        Err(ToolError::Failed(format!(
+            "not a directory: {}",
+            path.display()
+        )))
+    );
+}
+
+#[test]
+fn glob_arguments_without_the_pattern_or_with_unknown_fields_are_invalid() {
+    assert!(matches!(
+        build_error("glob", r#"{"path":null}"#),
+        ToolError::InvalidArguments(m) if m.contains("pattern")
+    ));
+    assert!(matches!(
+        build_error("glob", r#"{"pattern":"a","path":null,"x":1}"#),
+        ToolError::InvalidArguments(m) if m.contains("unknown field")
+    ));
+    assert!(matches!(
+        build_error("glob", r#"{"pattern":"a"}"#),
+        ToolError::InvalidArguments(m) if m.contains("path")
+    ));
+}
+
+#[test]
+fn glob_describes_itself_with_and_without_a_path_and_is_concurrency_safe() {
+    let Ok(plain) = tool::build("glob", r#"{"pattern":"**/*.rs","path":null}"#) else {
+        panic!("valid arguments");
+    };
+    let Ok(narrowed) = tool::build("glob", r#"{"pattern":"**/*.rs","path":"src"}"#) else {
+        panic!("valid arguments");
+    };
+
+    assert_eq!(plain.describe(), "glob **/*.rs");
+    assert_eq!(narrowed.describe(), "glob **/*.rs in src");
+    assert!(plain.is_concurrency_safe());
+}
+
+/// A directory of one test, its own git repository, so the harness's `.gitignore` is out of
+/// the results.
+struct Tree {
+    root: PathBuf,
+}
+
+impl Tree {
+    fn new(test: &str) -> Self {
+        let root = scratch_dir().join(test);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best-effort cleanup: the directory may not exist yet"
+        )]
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".git")).expect("writable scratch dir");
+        Self { root }
+    }
+
+    /// A directory outside the working directory (and outside any git repository), so its
+    /// paths are shown as absolute.
+    fn outside(test: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("harness_{test}"));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best-effort cleanup: the directory may not exist yet"
+        )]
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("writable temp dir");
+        Self { root }
+    }
+
+    /// Creates an empty file and the directories above it.
+    fn file(&self, relative: &str) {
+        let path = self.root.join(relative);
+        fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        fs::write(path, "").expect("file");
+    }
+
+    /// Creates a file with the given content and the directories above it.
+    fn write(&self, relative: &str, content: &str) {
+        let path = self.root.join(relative);
+        fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
+        fs::write(path, content).expect("file");
+    }
+
+    fn mtime(&self, relative: &str, seconds: u64) {
+        let file = fs::File::open(self.root.join(relative)).expect("open");
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .expect("set mtime");
+    }
+
+    /// How a path inside the tree is shown: relative to the working directory.
+    /// A tree outside the working directory shows absolute paths.
+    fn shown(&self, relative: &str) -> String {
+        let base = self
+            .root
+            .strip_prefix(env!("CARGO_MANIFEST_DIR"))
+            .unwrap_or(&self.root);
+        base.join(relative).display().to_string()
+    }
+
+    fn lines(&self, relative: &[&str]) -> Result<ToolOutput, ToolError> {
+        let lines: Vec<String> = relative.iter().map(|path| self.shown(path)).collect();
+        Ok(ToolOutput::new(lines.join("\n")))
+    }
+
+    async fn glob(&self, pattern: &str) -> Result<ToolOutput, ToolError> {
+        glob_call(pattern, json!(self.root)).await
+    }
+}
+
+async fn glob_call(pattern: &str, path: Value) -> Result<ToolOutput, ToolError> {
+    let arguments = json!({ "pattern": pattern, "path": path });
+    match tool::build("glob", &arguments.to_string()) {
+        Ok(call) => call.run().await,
+        Err(error) => Err(error),
+    }
+}
+
+const CUT_NOTICE: &str = "[Cut at the limit of 100 files. Use a narrower pattern or path.]";
+const STOPPED_NOTICE: &str =
+    "[Stopped after 1000 entries; the result is incomplete. Use a narrower path.]";
+
+/// `count` files named `f0000.txt`, `f0001.txt`, ..., the higher the number the newer.
+fn numbered_files(tree: &Tree, count: u64) -> Vec<String> {
+    (0..count)
+        .map(|number| {
+            let name = format!("f{number:04}.txt");
+            tree.file(&name);
+            tree.mtime(&name, number + 1);
+            name
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn glob_cuts_at_100_results_after_sorting_all_matches_and_says_so() {
+    let tree = Tree::new("glob_cut");
+    let names = numbered_files(&tree, 150);
+
+    let newest: Vec<&str> = names.iter().rev().take(100).map(String::as_str).collect();
+    let expected = format!("{}\n{CUT_NOTICE}", tree.lines(&newest).unwrap().text());
+    assert_eq!(tree.glob("*.txt").await, Ok(ToolOutput::new(expected)));
+}
+
+#[tokio::test]
+async fn glob_with_exactly_100_matches_has_no_notice() {
+    let tree = Tree::new("glob_exact_limit");
+    let names = numbered_files(&tree, 100);
+
+    let newest: Vec<&str> = names.iter().rev().map(String::as_str).collect();
+    assert_eq!(tree.glob("*.txt").await, tree.lines(&newest));
+}
+
+#[tokio::test]
+async fn glob_stops_the_walk_after_1000_entries_and_says_so() {
+    let tree = Tree::new("glob_walk_limit");
+    tree.file("a.md");
+    for number in 0..1005 {
+        tree.file(&format!("big/{number:04}.txt"));
+    }
+
+    let expected = format!("{}\n{STOPPED_NOTICE}", tree.shown("a.md"));
+    assert_eq!(tree.glob("*.md").await, Ok(ToolOutput::new(expected)));
+}
+
+#[tokio::test]
+async fn glob_visiting_exactly_1000_entries_has_no_notice() {
+    let tree = Tree::new("glob_walk_exact_limit");
+    numbered_files(&tree, 1000);
+
+    assert_eq!(
+        tree.glob("*.md").await,
+        Ok(ToolOutput::new("No files found"))
+    );
+}
+
+#[tokio::test]
+async fn glob_shows_both_notices_when_both_limits_apply() {
+    let tree = Tree::new("glob_both_limits");
+    let names = numbered_files(&tree, 1100);
+
+    // The walk is in name order, so it collects the 1000 oldest files.
+    let newest: Vec<&str> = names[..1000]
+        .iter()
+        .rev()
+        .take(100)
+        .map(String::as_str)
+        .collect();
+    let expected = format!(
+        "{}\n{CUT_NOTICE}\n{STOPPED_NOTICE}",
+        tree.lines(&newest).unwrap().text()
+    );
+    assert_eq!(tree.glob("*.txt").await, Ok(ToolOutput::new(expected)));
+}
+
+#[tokio::test]
+async fn glob_does_not_visit_or_count_ignored_entries() {
+    let tree = Tree::new("glob_ignored_not_counted");
+    tree.write(".gitignore", "*.log\n");
+    tree.file("a.md");
+    for number in 0..1100 {
+        tree.file(&format!("{number:04}.log"));
+    }
+
+    assert_eq!(tree.glob("*.md").await, tree.lines(&["a.md"]));
+}

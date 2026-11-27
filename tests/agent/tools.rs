@@ -16,7 +16,7 @@ async fn every_request_offers_the_specs_of_the_built_in_tools() -> TestResult {
     let requests = provider.requests();
     assert_eq!(requests.len(), 2);
     for request in requests.iter() {
-        assert_eq!(request.tool_names, ["read"]);
+        assert_eq!(request.tool_names, ["read", "glob"]);
     }
     Ok(())
 }
