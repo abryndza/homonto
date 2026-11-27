@@ -75,6 +75,10 @@ pattern the surrounding code uses, say why in the commit message.
 - Parse at the edge: turn input into a typed value where it enters the
   program (user input, files, network, other processes) and pass the typed
   value inward.
+- A field with no invariant is `pub`. A field with an invariant is private,
+  set by the constructor and read through a getter named after the field
+  (`items()`, not `get_items()`) that returns borrowed data. No setters: a
+  change that must keep the invariant is a method named after what it does.
 
 ## Performance
 
@@ -115,6 +119,10 @@ bar on the hot path.
   the caller read as a list of steps. Extract only when the name says more
   than the code: a wrapper that just renames one line adds a layer for
   nothing.
+- Push `if` up and `for` down. The caller decides whether to call a
+  function, so a function doesn't open with a check that makes it do
+  nothing. A loop over many items goes into the function that handles the
+  batch, not around a call per item.
 
 ```rust
 // Good
@@ -155,6 +163,10 @@ start_run(epic):
 
 - Use the project's domain words from `GLOSSARY.md`, one word per concept,
   no synonyms. A synonym makes the reader wonder whether two things differ.
+- Write full words, not abbreviations: `tool_call`, not `tc`.
+- Conversion methods follow the standard library: `as_` borrows cheaply,
+  `to_` copies or allocates, `into_` consumes `self`. The name tells the
+  reviewer the cost.
 
 ## Comments
 
@@ -198,6 +210,8 @@ fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String>
 - Each module reports failures through its own error type (`ProviderError`,
   `ToolError`). Convert to the caller's error at the module boundary and keep
   the cause. Don't pass errors around as `String`s.
+- Error messages are short and lowercase, with no trailing period, so
+  nested messages read as one line: `request failed: connection refused`.
 
 ## Tests
 
@@ -228,6 +242,10 @@ integration tests are expensive.
   skip or rewrite an existing test to get it green, and don't special-case
   test inputs in the code. If a test looks wrong, say so instead of working
   around it.
+- Check `None` or `Err` with an assertion, not with `#[should_panic]`: it
+  passes on any panic, including one from another bug. Don't use
+  `#[ignore]`: if a test can't pass yet, assert today's behaviour and say
+  in a comment why it is wrong.
 - Don't add tests for constants, for cases that can't happen, or for code
   that was removed.
 
@@ -261,9 +279,15 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
 - Fix what clippy reports instead of silencing it. When a lint is wrong for
   one item, put `#[expect(lint, reason = "...")]` on that item, not on the
   module or crate.
+- Put `use` items at the top of the file instead of writing long paths in
+  the code. Outside test modules, import with `crate::` paths, not
+  `super::`.
 - Change `Cargo.lock` only for the crate you add or update (`cargo add`,
   `cargo update -p <crate>`), so the reviewer sees just that crate and what it
   pulls in. A bare `cargo update` bumps every dependency.
+- Before adding a crate, check what it pulls into `Cargo.lock` and turn
+  off the default features you don't use. Say in the commit message why
+  the crate is worth what it adds.
 
 ## Changing this file
 
