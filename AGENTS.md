@@ -24,6 +24,10 @@ Single-context: one `GLOSSARY.md` + `docs/adr/` in the root. See `docs/agents/do
 
 Codex source in `.reference/codex` (shallow clone of `openai/codex`, gitignored; the Rust code is in `codex-rs/`). Reading it needs the user's explicit consent: ask first, read after a clear yes. Then use `grep` and partial reads when a design question asks how Codex does something. It is a reference for understanding how such an agent should work, not a source for development: write the harness's own code from its spec and design, never copy or adapt code from the clone. Not part of this project: never edit it or build it.
 
+### Reference code: legacy
+
+The previous version of homonto lives on the `legacy` branch of this repo. Reading it needs the user's explicit consent: ask first, read after a clear yes. Then read it in place with `git show origin/legacy:<path>` and `git grep <pattern> origin/legacy`, without checking the branch out. It is a reference for how the old version solved a problem, not a source for development: write the new code from its spec and design, never copy or adapt code from `legacy`. Never commit to, merge or rebase onto `legacy`.
+
 ### Commit messages
 
-Commit messages are written in English.
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) and are written in English.
