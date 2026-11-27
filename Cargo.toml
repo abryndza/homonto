@@ -45,6 +45,8 @@ let_underscore_must_use = "warn"
 unreachable = "warn"
 map_err_ignore = "warn"
 fn_params_excessive_bools = "warn"
+allow_attributes = "warn"
+wildcard_enum_match_arm = "warn"
 
 [lints.rust]
 unreachable_pub = "warn"

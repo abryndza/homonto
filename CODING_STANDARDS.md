@@ -257,9 +257,6 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
   would panic instead of moving the panic: restructure so it can't happen (a
   type, `let [a, b] = … else`, `if let`) or return an error. Indexing or
   `unwrap_or_default()` on a value that must exist only hide the same bug.
-- In a `match` on our own enums, list every variant, so adding a variant
-  breaks the build at each place that must handle it. A `_` arm is fine for
-  other crates' enums and for strings.
 - Give each branch of a `select!` and each kind of event its own named
   function. A `match` arm calls that function and does not hold another
   `match`. Clippy's `excessive_nesting` skips code inside `select!`, so the
@@ -272,9 +269,7 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
   Every `pub` item is more to read and keep stable.
 - Fix what clippy reports instead of silencing it. When a lint is wrong for
   one item, put `#[expect(lint, reason = "...")]` on that item, not on the
-  module or crate. The exception: an integration test crate in `tests/` may
-  allow `unwrap_used`, `expect_used` and `panic` at its root, because its
-  helpers fail the test by panicking.
+  module or crate.
 - Change `Cargo.lock` only for the crate you add or update (`cargo add`,
   `cargo update -p <crate>`), so the reviewer sees just that crate and what it
   pulls in. A bare `cargo update` bumps every dependency.
