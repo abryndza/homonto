@@ -32,18 +32,18 @@ pattern the surrounding code uses, say why in the commit message.
 
 ## Modules
 
-- Dependencies point one way: if one module uses another, the other never
-  uses it back. If it seems to need to, pass the value in or move the shared
-  item down.
-- Keep modules deep: a small interface in front of a lot of behaviour. Prefer
-  adding behaviour behind an existing interface to widening it. A new `pub`
+- Dependencies point one way: a module doesn't depend on what uses it. If it
+  seems to need to, pass the value in or move the shared item down.
+  Low-level modules work like libraries: data in, data out, and no knowledge
+  of the agent loop or the front end. A module gives a mechanism and the
+  caller picks the policy: for example, the provider returns a stream, and
+  the caller decides where and when to poll it.
+- Keep modules deep: a small interface in front of a lot of behaviour. Add
+  behaviour behind an existing interface, for example as another
+  implementation of a mock point's trait, instead of widening it or
+  building a parallel path next to it. A new `pub`
   item is a design decision; a new module or trait is one the spec should
   name.
-- A module doesn't depend on what uses it. Low-level modules work like
-  libraries: data in, data out, and no knowledge of the agent loop or the
-  front end. A module gives a mechanism and the caller picks the policy: for
-  example, the provider returns a stream, and the caller decides where and
-  when to poll it.
 - Logic doesn't know about the runtime. Parsing, mapping and state changes are
   plain synchronous functions. Tokio is used only at the edges (I/O, timers,
   tasks, channels), directly, without our own wrapper around it.
@@ -52,9 +52,6 @@ pattern the surrounding code uses, say why in the commit message.
   the public types and traits callers use, with constructors and methods
   that only delegate. Behaviour goes into submodules named after what it
   does (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
-- Extend through the existing mock points: new behaviour is another
-  implementation of the trait that is already there. Don't build a parallel
-  path next to it.
 - Types that mirror an external format (a provider's wire JSON, SSE frames)
   stay inside the module that speaks that format. The rest of the code sees
   our domain types (`ResponseItem`, `ModelEvent`), so a change in the
@@ -76,7 +73,8 @@ pattern the surrounding code uses, say why in the commit message.
 - Make invalid states unrepresentable: an enum with data per variant beats a
   struct of `Option`s that are only valid in some combinations.
 - Parse at the edge: turn input into a typed value where it enters the
-  program and pass the typed value inward.
+  program (user input, files, network, other processes) and pass the typed
+  value inward.
 
 ## Performance
 
@@ -99,23 +97,20 @@ bar on the hot path.
   tasks with an `Arc`.
 - Pick the data structure and algorithm for the operations the code does:
   a map or a set for lookups by key, binary search on sorted data, one
-  pass instead of nested loops over the same data. A worse complexity
-  class is a defect, on or off the hot path.
+  pass instead of nested loops over the same data.
 - Allocate once: build into one buffer, reserve capacity when the size is
   known, reuse a buffer across loop iterations, and iterate instead of
   collecting into a temporary `Vec`.
 - Off the hot path, readability wins over a micro-optimisation that reads
-  worse. A needless clone or a worse complexity class is waste, not a
-  readability trade-off.
-  A change that trades readability for speed comes with a measurement (a
+  worse. A change that trades readability for speed comes with a measurement (a
   benchmark or a timing), not a guess.
 
 ## Levels of abstraction
 
-- Code reads top-down like prose. A high-level function says what happens by
-  calling well-named steps; details live one level below. The reader goes
-  deeper only where they need to.
-- Keep one level of abstraction per function.
+- Code reads top-down like prose, with one level of abstraction per
+  function. A high-level function says what happens by calling well-named
+  steps; details live one level below. The reader goes deeper only where
+  they need to.
 - Prefer small functions. A named step used only once is fine when it lets
   the caller read as a list of steps. Extract only when the name says more
   than the code: a wrapper that just renames one line adds a layer for
@@ -173,10 +168,8 @@ start_run(epic):
   contract the signature doesn't show: when it returns `Err` or `None`, what
   dropping or cancelling does, ordering, blocking. Only what a caller could
   get wrong.
-- If a comment would explain what the code does, rename or extract instead.
 - Don't write comments about the change or to the reviewer ("now uses X",
   "fixed", "added for issue 12"): that belongs in the commit message.
-- Don't add or rewrite comments in code the task doesn't otherwise change.
 
 ```rust
 // Good: a fact about the outside world the code depends on
@@ -201,8 +194,7 @@ fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String>
   retry. If a fallback is the right behaviour, make it visible in the code
   and comment why.
 - Don't add handling or validation for cases that can't happen. Check data
-  where it enters the program (user input, files, network, other processes)
-  and trust the code inside.
+  at the edge (see Types) and trust the code inside.
 - Each module reports failures through its own error type (`ProviderError`,
   `ToolError`). Convert to the caller's error at the module boundary and keep
   the cause. Don't pass errors around as `String`s.
@@ -228,7 +220,6 @@ integration tests are expensive.
   a reader needs to see why the result follows: the inputs that drive it and
   the expected outcome. A helper that hides those makes the test harder to
   read, not easier.
-- When a test shows details the reader doesn't need, add or extend a helper.
 - Test behaviour, not implementation: call the module's functions and check
   what they return or do, not its internal state. A test fails when behaviour breaks, not when code is
   refactored.
