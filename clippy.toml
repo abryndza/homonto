@@ -4,3 +4,7 @@ allow-panic-in-tests = true
 excessive-nesting-threshold = 5
 too-many-lines-threshold = 50
 too-many-arguments-threshold = 5
+max-fn-params-bools = 1
+disallowed-methods = [
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "give the channel a bound; if the sender can't outrun the receiver, say why in #[expect(clippy::disallowed_methods, reason = \"...\")]" },
+]

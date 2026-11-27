@@ -70,9 +70,9 @@ pattern the surrounding code uses, say why in the commit message.
 - Let the compiler catch as many mistakes as it can. Design types and
   interfaces so that wrong use doesn't compile, instead of relying on a
   runtime check, a test or a comment. The rules below are ways to do that.
-- Give domain concepts their own types instead of bare `String`s, numbers and
-  `bool`s. Two `bool` or two `String` parameters invite swapped arguments; an
-  enum or a newtype doesn't.
+- Give domain concepts their own types instead of bare `String`s and
+  numbers. Two `String` parameters invite swapped arguments; a newtype
+  doesn't.
 - Make invalid states unrepresentable: an enum with data per variant beats a
   struct of `Option`s that are only valid in some combinations.
 - Parse at the edge: turn input into a typed value where it enters the
@@ -104,8 +104,6 @@ bar on the hot path.
 - Allocate once: build into one buffer, reserve capacity when the size is
   known, reuse a buffer across loop iterations, and iterate instead of
   collecting into a temporary `Vec`.
-- Give a channel a bound when its sender can outrun its receiver. An
-  unbounded channel needs a comment saying why the sender can't.
 - Off the hot path, readability wins over a micro-optimisation that reads
   worse. A needless clone or a worse complexity class is waste, not a
   readability trade-off.
@@ -257,9 +255,8 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
 
 - When clippy denies `unwrap()`, `expect()` or `panic!`, remove the case that
   would panic instead of moving the panic: restructure so it can't happen (a
-  type, `let [a, b] = … else`, `if let`) or return an error. `unreachable!`,
-  indexing or `unwrap_or_default()` on a value that must exist only hide the
-  same bug.
+  type, `let [a, b] = … else`, `if let`) or return an error. Indexing or
+  `unwrap_or_default()` on a value that must exist only hide the same bug.
 - In a `match` on our own enums, list every variant, so adding a variant
   breaks the build at each place that must handle it. A `_` arm is fine for
   other crates' enums and for strings.

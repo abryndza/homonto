@@ -42,3 +42,9 @@ trivially_copy_pass_by_ref = "warn"
 indexing_slicing = "warn"
 string_slice = "warn"
 let_underscore_must_use = "warn"
+unreachable = "warn"
+map_err_ignore = "warn"
+fn_params_excessive_bools = "warn"
+
+[lints.rust]
+unreachable_pub = "warn"
