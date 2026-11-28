@@ -53,7 +53,9 @@ mod tests {
     fn chat_input_sits_below_history() {
         let screen = render(&App::default());
 
-        let history = screen.find("History").expect("no history on screen");
+        let history = screen
+            .find("No messages yet")
+            .expect("no history on screen");
         let chat_input = screen
             .find("Type a message")
             .expect("no chat input on screen");
