@@ -39,8 +39,18 @@ impl SseParser {
         loop {
             self.skip_lf_after_cr();
 
-            let end = self.find_line_end()?;
-            let event = self.parse_line(end);
+            let (_, unread) = self.input.split_at(self.position);
+            let Some(end) = unread.iter().position(|&byte| is_line_terminator(byte)) else {
+                self.line.extend_from_slice(unread);
+                self.position = self.input.len();
+                return None;
+            };
+
+            let (content, terminator) = unread.split_at(end);
+            self.after_cr = terminator.first() == Some(&b'\r');
+            self.position += end + 1;
+
+            let event = self.fields.process_line(&mut self.line, content);
             if event.is_some() {
                 return event;
             }
@@ -56,40 +66,25 @@ impl SseParser {
             }
         }
     }
+}
 
-    /// Returns the offset of the next line terminator in the unread bytes. Without one,
-    /// the unread bytes are the start of a line cut off by the chunk end: move them to `line`.
-    fn find_line_end(&mut self) -> Option<usize> {
-        let unread = self.input.get(self.position..)?;
-        let end = unread
-            .iter()
-            .position(|&byte| byte == b'\n' || byte == b'\r');
-        if end.is_none() {
-            self.line.extend_from_slice(unread);
-            self.position = self.input.len();
-        }
-        end
-    }
-
-    /// Parses the line that ends at `end` in the unread bytes and moves past its terminator.
-    fn parse_line(&mut self, end: usize) -> Option<SseEvent> {
-        let unread = self.input.get(self.position..)?;
-        let (content, rest) = unread.split_at(end);
-        self.after_cr = rest.first() == Some(&b'\r');
-        self.position += end + 1;
-
-        if self.line.is_empty() {
-            return self.fields.process_line(content);
-        }
-        self.line.extend_from_slice(content);
-        let event = self.fields.process_line(&self.line);
-        self.line.clear();
-        event
-    }
+fn is_line_terminator(byte: u8) -> bool {
+    byte == b'\n' || byte == b'\r'
 }
 
 impl EventFields {
-    fn process_line(&mut self, line: &[u8]) -> Option<SseEvent> {
+    /// `cut_off` holds the start of the line when a chunk end split it; `content` is the rest.
+    fn process_line(&mut self, cut_off: &mut Vec<u8>, content: &[u8]) -> Option<SseEvent> {
+        if cut_off.is_empty() {
+            return self.process_whole_line(content);
+        }
+        cut_off.extend_from_slice(content);
+        let event = self.process_whole_line(cut_off);
+        cut_off.clear();
+        event
+    }
+
+    fn process_whole_line(&mut self, line: &[u8]) -> Option<SseEvent> {
         if line.is_empty() {
             return self.dispatch();
         }
