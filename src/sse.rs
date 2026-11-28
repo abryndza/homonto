@@ -1,5 +1,7 @@
 use std::mem;
 
+const BOM: &[u8] = b"\xEF\xBB\xBF";
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct SseEvent {
     pub event: Option<String>,
@@ -14,6 +16,7 @@ pub struct SseParser {
     /// The start of a line cut off by the end of the pushed bytes.
     line: Vec<u8>,
     after_cr: bool,
+    bom_checked: bool,
     fields: EventFields,
 }
 
@@ -40,6 +43,10 @@ impl SseParser {
     /// Returns `None` when the pushed bytes hold no more complete events. An unfinished
     /// event waits for more bytes; dropping the parser discards it.
     pub fn next_event(&mut self) -> Option<SseEvent> {
+        if !self.bom_checked && !self.skip_bom() {
+            return None;
+        }
+
         loop {
             self.skip_lf_after_cr();
 
@@ -59,6 +66,21 @@ impl SseParser {
                 return event;
             }
         }
+    }
+
+    /// The SSE spec drops one U+FEFF at the start of the stream, and its bytes may arrive in
+    /// separate chunks. Returns `false` while the pushed bytes are too few to tell.
+    fn skip_bom(&mut self) -> bool {
+        let (_, unread) = self.input.split_at(self.position);
+        if unread.len() < BOM.len() && BOM.starts_with(unread) {
+            return false;
+        }
+
+        if unread.starts_with(BOM) {
+            self.position += BOM.len();
+        }
+        self.bom_checked = true;
+        true
     }
 
     /// A CR may end a line before the chunk boundary and its LF start the next chunk.
