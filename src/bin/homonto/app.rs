@@ -64,7 +64,7 @@ mod tests {
     fn typing_goes_to_chat_input() {
         let mut app = App::default();
 
-        type_text(|key| drop(app.handle_key(key)), "Hello");
+        type_text(|key| assert_eq!(app.handle_key(key), None), "Hello");
 
         assert!(render(&app).contains("Hello"));
     }
