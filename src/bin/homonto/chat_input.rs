@@ -2,7 +2,7 @@ use crossterm::event::KeyEvent;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
-    style::{Style, Stylize},
+    style::Style,
     widgets::{Block, Borders, Widget},
 };
 use ratatui_textarea::TextArea;
