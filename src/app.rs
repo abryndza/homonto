@@ -93,7 +93,7 @@ fn render_framed(component: impl Widget, title: &str, focused: bool, area: Rect,
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::KeyEvent;
+    use ratatui::buffer::Cell;
 
     use super::*;
 
@@ -147,7 +147,7 @@ mod tests {
             .expect("no frame has the focus color");
         (area.left()..area.right())
             .filter_map(|x| buf.cell((x, row)))
-            .map(|cell| cell.symbol())
+            .map(Cell::symbol)
             .collect()
     }
 }
