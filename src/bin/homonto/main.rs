@@ -2,6 +2,7 @@ mod app;
 mod chat_input;
 mod event_loop;
 mod history;
+mod keymap;
 #[cfg(test)]
 mod test_support;
 
