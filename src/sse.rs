@@ -105,7 +105,7 @@ impl EventFields {
         // comment: its field is empty.
         match field {
             // An empty event type means the default type, like no `event` line.
-            "event" => self.event = Some(value.to_owned()),
+            "event" => self.event = (!value.is_empty()).then(|| value.to_owned()),
             "data" => {
                 self.data.push_str(value);
                 self.data.push('\n');
@@ -186,7 +186,9 @@ mod tests {
     fn utf8_character_split_between_chunks_is_kept() {
         let prefix = "data: ".len();
         let cut_inside_first_character = prefix + 1;
-        let (first, second) = "data: żółw\n\n".as_bytes().split_at(cut_inside_first_character);
+        let (first, second) = "data: żółw\n\n"
+            .as_bytes()
+            .split_at(cut_inside_first_character);
 
         let events = parse(&[first, second]);
 
