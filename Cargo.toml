@@ -21,6 +21,7 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time"] }
+tui-test-rs = "0.1.1"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
