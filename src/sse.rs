@@ -250,6 +250,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn bom_at_stream_start_is_skipped() {
+        let events = parse(&[b"\xEF\xBB\xBFevent: delta\ndata: hello\n\n"]);
+
+        assert_eq!(events, [event(Some("delta"), "hello")]);
+    }
+
+    #[test]
+    fn bom_split_between_chunks_is_skipped() {
+        let events = parse(&[b"\xEF", b"\xBB", b"\xBFevent: delta\ndata: hello\n\n"]);
+
+        assert_eq!(events, [event(Some("delta"), "hello")]);
+    }
+
     fn parse(chunks: &[&[u8]]) -> Vec<SseEvent> {
         let mut parser = SseParser::new();
         let mut events = Vec::new();
