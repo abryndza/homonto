@@ -15,7 +15,9 @@ impl KeyboardEnhancement {
     /// `None` if the terminal doesn't support it; then Shift+Enter arrives as Enter.
     /// Blocks while it asks the terminal, so call it before the event loop reads events.
     pub(crate) fn enable() -> io::Result<Option<Self>> {
-        if !supports_keyboard_enhancement()? {
+        // A terminal that doesn't answer the query in time (crossterm gives up after a
+        // moment) is treated as one without support: Ctrl+J still inserts a newline there.
+        if !supports_keyboard_enhancement().unwrap_or(false) {
             return Ok(None);
         }
 
