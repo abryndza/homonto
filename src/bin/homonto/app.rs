@@ -20,6 +20,10 @@ pub(crate) struct App {
 }
 
 impl App {
+    #[expect(
+        clippy::unused_self,
+        reason = "the keys that are not shortcuts will go to the chat input once it takes text"
+    )]
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
         is_ctrl_c(key).then_some(Effect::Quit)
     }
