@@ -28,6 +28,28 @@ Two references:
 
 Reading either needs the user's explicit consent: ask first, read after a clear yes. Both show how a problem was solved; they are not a source for development. Write the new code from its spec and design, never copy or adapt code from them.
 
+### Seeing the terminal UI
+
+Check a UI change in the running app, not only in unit tests. The [`tui-test`](https://github.com/microsoft/tui-test) CLI runs the app in a real PTY and keeps the session between commands:
+
+```sh
+cargo build
+tui-test --session <name> run --cols 80 --rows 24 ./target/debug/homonto
+tui-test --session <name> expect text "Type a message"   # wait for the first draw
+tui-test --session <name> type "Hello"
+tui-test --session <name> key press Shift+Enter          # named keys: Enter, Ctrl+C, Shift+Left…
+tui-test --session <name> text                           # the screen as text
+tui-test --session <name> cells 0 0 10 1                 # colors and styles of cells
+tui-test --session <name> screenshot -o shot.png         # read the PNG to see it
+tui-test --session <name> close
+```
+
+- Give every session its own name.
+- Wait with `expect text` or `wait idle`, never with `sleep`: the screen changes a moment after the input.
+- If `tui-test` is missing, ask the user to install it; don't write a replacement.
+
+The integration tests in `tests/tui/` drive the binary the same way through the `tui-test-rs` library.
+
 ### Commit messages
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
