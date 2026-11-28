@@ -2,6 +2,8 @@ mod app;
 mod chat_input;
 mod event_loop;
 mod history;
+#[cfg(test)]
+mod test_support;
 
 use std::process::ExitCode;
 
