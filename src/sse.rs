@@ -24,6 +24,10 @@ struct EventFields {
 }
 
 impl SseParser {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     /// A chunk may end anywhere, even inside a line or a UTF-8 character.
     pub fn push(&mut self, bytes: &[u8]) {
         if self.position == self.input.len() {
@@ -206,7 +210,7 @@ mod tests {
 
     #[test]
     fn unfinished_event_waits_for_the_blank_line() {
-        let mut parser = SseParser::default();
+        let mut parser = SseParser::new();
 
         parser.push(b"data: hello\n");
         assert_eq!(parser.next_event(), None);
@@ -247,7 +251,7 @@ mod tests {
     }
 
     fn parse(chunks: &[&[u8]]) -> Vec<SseEvent> {
-        let mut parser = SseParser::default();
+        let mut parser = SseParser::new();
         let mut events = Vec::new();
         for chunk in chunks {
             parser.push(chunk);
