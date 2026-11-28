@@ -73,7 +73,7 @@ fn is_line_terminator(byte: u8) -> bool {
 }
 
 impl EventFields {
-    /// Processes the line that ends the `content`, prefixed by `cut_off` when a chunk end split it.
+    /// `cut_off` holds the start of the line when a chunk end split it; `content` is the rest.
     fn process_line(&mut self, cut_off: &mut Vec<u8>, content: &[u8]) -> Option<SseEvent> {
         if cut_off.is_empty() {
             return self.process_whole_line(content);
