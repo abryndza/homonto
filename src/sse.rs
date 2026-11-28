@@ -36,40 +36,55 @@ impl SseParser {
     /// Returns `None` when the pushed bytes hold no more complete events. An unfinished
     /// event waits for more bytes; dropping the parser discards it.
     pub fn next_event(&mut self) -> Option<SseEvent> {
-        while let Some(unread) = self.input.get(self.position..) {
-            if self.after_cr && !unread.is_empty() {
-                self.after_cr = false;
-                if unread.first() == Some(&b'\n') {
-                    self.position += 1;
-                    continue;
-                }
-            }
+        loop {
+            self.skip_lf_after_cr();
 
-            let Some(end) = unread
-                .iter()
-                .position(|&byte| byte == b'\n' || byte == b'\r')
-            else {
-                self.line.extend_from_slice(unread);
-                self.position = self.input.len();
-                return None;
-            };
-            let (line_end, terminator) = unread.split_at(end);
-            self.after_cr = terminator.first() == Some(&b'\r');
-            self.position += end + 1;
-
-            let event = if self.line.is_empty() {
-                self.fields.process_line(line_end)
-            } else {
-                self.line.extend_from_slice(line_end);
-                let event = self.fields.process_line(&self.line);
-                self.line.clear();
-                event
-            };
+            let end = self.find_line_end()?;
+            let event = self.parse_line(end);
             if event.is_some() {
                 return event;
             }
         }
-        None
+    }
+
+    /// A CR may end a line before the chunk boundary and its LF start the next chunk.
+    fn skip_lf_after_cr(&mut self) {
+        if self.after_cr && self.position < self.input.len() {
+            self.after_cr = false;
+            if self.input.get(self.position) == Some(&b'\n') {
+                self.position += 1;
+            }
+        }
+    }
+
+    /// Returns the offset of the next line terminator in the unread bytes. Without one,
+    /// the unread bytes are the start of a line cut off by the chunk end: move them to `line`.
+    fn find_line_end(&mut self) -> Option<usize> {
+        let unread = self.input.get(self.position..)?;
+        let end = unread
+            .iter()
+            .position(|&byte| byte == b'\n' || byte == b'\r');
+        if end.is_none() {
+            self.line.extend_from_slice(unread);
+            self.position = self.input.len();
+        }
+        end
+    }
+
+    /// Parses the line that ends at `end` in the unread bytes and moves past its terminator.
+    fn parse_line(&mut self, end: usize) -> Option<SseEvent> {
+        let unread = self.input.get(self.position..)?;
+        let (content, rest) = unread.split_at(end);
+        self.after_cr = rest.first() == Some(&b'\r');
+        self.position += end + 1;
+
+        if self.line.is_empty() {
+            return self.fields.process_line(content);
+        }
+        self.line.extend_from_slice(content);
+        let event = self.fields.process_line(&self.line);
+        self.line.clear();
+        event
     }
 }
 
@@ -81,14 +96,16 @@ impl EventFields {
 
         // The SSE spec decodes the stream as UTF-8 and replaces invalid bytes with U+FFFD.
         let line = String::from_utf8_lossy(line);
-        // A line without a colon is a field with an empty value.
+        // SSE spec: a line without a colon is a field name with an empty value.
         let (field, value) = line.split_once(':').unwrap_or((&line, ""));
         let value = value.strip_prefix(' ').unwrap_or(value);
 
-        // The Responses API sends no `id` or `retry`, so they are ignored like any
-        // unknown field. A line starting with `:` is a comment: its field is empty.
+        // The Responses API sends only `event` and `data` lines (docs/api-transcripts.md), so
+        // `id` and `retry` are ignored like any unknown field. A line starting with `:` is a
+        // comment: its field is empty.
         match field {
-            "event" => self.event = Some(value.to_owned()),
+            // An empty event type means the default type, like no `event` line.
+            "event" => self.event = (!value.is_empty()).then(|| value.to_owned()),
             "data" => {
                 self.data.push_str(value);
                 self.data.push('\n');
@@ -167,7 +184,11 @@ mod tests {
 
     #[test]
     fn utf8_character_split_between_chunks_is_kept() {
-        let (first, second) = "data: żółw\n\n".as_bytes().split_at(7);
+        let prefix = "data: ".len();
+        let cut_inside_first_character = prefix + 1;
+        let (first, second) = "data: żółw\n\n"
+            .as_bytes()
+            .split_at(cut_inside_first_character);
 
         let events = parse(&[first, second]);
 
@@ -197,6 +218,37 @@ mod tests {
 
         parser.push(b"\n");
         assert_eq!(parser.next_event(), Some(event(None, "hello")));
+    }
+
+    #[test]
+    fn empty_event_type_is_the_default_type() {
+        let events = parse(&[b"event:\ndata: hello\n\n"]);
+
+        assert_eq!(events, [event(None, "hello")]);
+    }
+
+    #[test]
+    fn several_events_in_one_chunk_are_all_returned() {
+        let events = parse(&[b"data: first\n\nevent: delta\ndata: second\n\ndata: third\n\n"]);
+
+        assert_eq!(
+            events,
+            [
+                event(None, "first"),
+                event(Some("delta"), "second"),
+                event(None, "third"),
+            ]
+        );
+    }
+
+    #[test]
+    fn event_type_does_not_carry_over_to_the_next_event() {
+        let events = parse(&[b"event: delta\ndata: first\n\ndata: second\n\n"]);
+
+        assert_eq!(
+            events,
+            [event(Some("delta"), "first"), event(None, "second")]
+        );
     }
 
     fn parse(chunks: &[&[u8]]) -> Vec<SseEvent> {
