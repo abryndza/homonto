@@ -5,9 +5,14 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::Style,
-    widgets::{Block, Borders, Widget},
+    text::Text,
+    widgets::{Block, Borders, Paragraph, Widget, Wrap},
 };
-use ratatui_textarea::TextArea;
+use ratatui_textarea::{TextArea, WrapMode};
+
+/// The input grows with its text up to this many rows; past that it scrolls to the cursor.
+const MAX_TEXT_ROWS: u16 = 8;
+const BORDER_ROWS: u16 = 2;
 
 pub(crate) struct ChatInput {
     textarea: TextArea<'static>,
@@ -26,8 +31,9 @@ fn empty_textarea() -> TextArea<'static> {
     textarea.set_block(Block::new().borders(Borders::TOP | Borders::BOTTOM));
     textarea.set_placeholder_text("Type a message");
     textarea.set_placeholder_style(Style::new().dark_gray());
-    // The default underlines the line with the cursor, which looks odd in a one-line input.
+    // The default underlines the line with the cursor, which looks odd in a chat input.
     textarea.set_cursor_line_style(Style::new());
+    textarea.set_wrap_mode(WrapMode::WordOrGlyph);
     textarea
 }
 
@@ -38,6 +44,29 @@ impl ChatInput {
 
     pub(crate) fn insert_newline(&mut self) {
         self.textarea.insert_newline();
+    }
+
+    /// Terminals paste line breaks as `\r`, which the textarea doesn't take as one.
+    pub(crate) fn insert_text(&mut self, text: &str) {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        self.textarea.insert_str(text);
+    }
+
+    /// Rows the input needs at this width, borders included.
+    pub(crate) fn height(&self, width: u16) -> u16 {
+        // Borrowing through a shorter lifetime: `lines` ties its borrow to the textarea's own.
+        let textarea: &TextArea<'_> = &self.textarea;
+        let text = Text::from_iter(textarea.lines().iter().map(String::as_str));
+
+        // The textarea doesn't expose its wrapped row count, so ratatui's word wrap stands in.
+        // Where the two differ by a row, the textarea scrolls to the cursor and nothing is lost.
+        let rows = Paragraph::new(text)
+            .wrap(Wrap { trim: false })
+            .line_count(width);
+        u16::try_from(rows)
+            .unwrap_or(u16::MAX)
+            .clamp(1, MAX_TEXT_ROWS)
+            + BORDER_ROWS
     }
 
     /// Empties the input. `None` if it held only whitespace, which is dropped.
@@ -148,6 +177,51 @@ mod tests {
         input.handle_key(key(KeyCode::Left));
 
         assert!(!input.has_selection());
+    }
+
+    #[test]
+    fn pasted_text_keeps_every_line() {
+        let mut input = ChatInput::default();
+
+        input.insert_text("first\r\nsecond\rthird");
+
+        assert_eq!(input.take_text().as_deref(), Some("first\nsecond\nthird"));
+    }
+
+    #[test]
+    fn empty_input_takes_one_row_of_text() {
+        assert_eq!(ChatInput::default().height(30), 3);
+    }
+
+    #[test]
+    fn grows_with_each_line() {
+        let mut input = ChatInput::default();
+
+        input.insert_text("one\ntwo\nthree");
+
+        assert_eq!(input.height(30), 5);
+    }
+
+    #[test]
+    fn wraps_a_long_line_instead_of_scrolling_sideways() {
+        let mut input = ChatInput::default();
+        input.insert_text("a message longer than the input");
+
+        let height = input.height(20);
+
+        assert_eq!(height, 4);
+        let screen = render_to_text(&input, 20, height);
+        assert!(screen.contains("a message longer"));
+        assert!(screen.contains("than the input"));
+    }
+
+    #[test]
+    fn stops_growing_at_the_limit() {
+        let mut input = ChatInput::default();
+
+        input.insert_text(&"line\n".repeat(20));
+
+        assert_eq!(input.height(30), MAX_TEXT_ROWS + BORDER_ROWS);
     }
 
     fn render(input: &ChatInput) -> String {

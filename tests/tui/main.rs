@@ -50,6 +50,34 @@ fn ctrl_j_breaks_the_line() {
 }
 
 #[test]
+fn pasted_lines_stay_in_the_chat_input() {
+    let tui = Tui::start(40, 12);
+
+    tui.paste("first\nsecond");
+
+    tui.wait_for("second");
+    let screen = tui.screen();
+    assert_line_after(&screen, "first", "second");
+    assert!(screen.contains("No messages yet"));
+}
+
+#[test]
+fn chat_input_grows_to_show_every_line() {
+    let tui = Tui::start(40, 12);
+
+    tui.type_text("one");
+    tui.press(&["Ctrl+J"]);
+    tui.type_text("two");
+    tui.press(&["Ctrl+J"]);
+    tui.type_text("three");
+
+    tui.wait_for("three");
+    let screen = tui.screen();
+    assert_line_after(&screen, "one", "two");
+    assert_line_after(&screen, "two", "three");
+}
+
+#[test]
 fn ctrl_c_quits_when_nothing_is_selected() {
     let tui = Tui::start(40, 10);
 

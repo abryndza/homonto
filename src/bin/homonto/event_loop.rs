@@ -54,18 +54,24 @@ enum Flow {
     Quit,
 }
 
-/// Only key presses reach the app: a resize needs no more than the redraw that follows every event.
+/// Key presses and pastes reach the app; a resize needs no more than the redraw that follows
+/// every event.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the other terminal events need nothing from the app"
+)]
 fn on_terminal_event(
     terminal: &mut DefaultTerminal,
     app: &mut App,
     event: &Event,
 ) -> io::Result<Flow> {
-    let effect = if let Event::Key(key) = event
-        && key.kind == KeyEventKind::Press
-    {
-        app.handle_key(*key)
-    } else {
-        None
+    let effect = match event {
+        Event::Key(key) if key.kind == KeyEventKind::Press => app.handle_key(*key),
+        Event::Paste(text) => {
+            app.handle_paste(text);
+            None
+        }
+        _ => None,
     };
 
     effect.map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))

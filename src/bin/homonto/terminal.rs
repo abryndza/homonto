@@ -3,7 +3,10 @@
 use std::io::{self, stdout};
 
 use crossterm::{
-    event::{KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags},
+    event::{
+        DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags,
+        PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    },
     execute,
     terminal::supports_keyboard_enhancement,
 };
@@ -34,5 +37,26 @@ impl Drop for KeyboardEnhancement {
     )]
     fn drop(&mut self) {
         let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
+    }
+}
+
+/// Makes the terminal deliver a paste as one event. Without it a pasted newline arrives as
+/// Enter and sends the message halfway through. Dropping it turns that off again.
+pub(crate) struct BracketedPaste;
+
+impl BracketedPaste {
+    pub(crate) fn enable() -> io::Result<Self> {
+        execute!(stdout(), EnableBracketedPaste)?;
+        Ok(Self)
+    }
+}
+
+impl Drop for BracketedPaste {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "best-effort cleanup on the way out; there is nothing to do if it fails"
+    )]
+    fn drop(&mut self) {
+        let _ = execute!(stdout(), DisableBracketedPaste);
     }
 }

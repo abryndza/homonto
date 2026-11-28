@@ -54,6 +54,15 @@ impl Tui {
         });
     }
 
+    /// Pastes like a terminal with bracketed paste: the text between the paste markers, with
+    /// line breaks as `\r`.
+    pub(crate) fn paste(&self, text: &str) {
+        let text = text.replace('\n', "\r");
+        self.execute(Operation::Write {
+            data: format!("\x1b[200~{text}\x1b[201~"),
+        });
+    }
+
     /// Key names as `tui-test` reads them, e.g. `Enter`, `Shift+Enter`, `Ctrl+C`.
     pub(crate) fn press(&self, keys: &[&str]) {
         self.execute(Operation::Key {
