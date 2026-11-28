@@ -2,7 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    widgets::{Block, Widget},
+    widgets::Widget,
 };
 
 use crate::{chat_input::ChatInput, history::History};
@@ -38,16 +38,9 @@ impl Widget for &App {
         let [history, chat_input] =
             Layout::vertical([Constraint::Fill(1), Constraint::Length(3)]).areas(area);
 
-        render_framed(&self.history, "History", history, buf);
-        render_framed(&self.chat_input, "Message", chat_input, buf);
+        self.history.render(history, buf);
+        self.chat_input.render(chat_input, buf);
     }
-}
-
-fn render_framed(component: impl Widget, title: &str, area: Rect, buf: &mut Buffer) {
-    let block = Block::bordered().title(title);
-
-    component.render(block.inner(area), buf);
-    block.render(area, buf);
 }
 
 #[cfg(test)]
