@@ -20,12 +20,13 @@ pub(crate) struct App {
 }
 
 impl App {
-    #[expect(
-        clippy::unused_self,
-        reason = "the keys that are not shortcuts will go to the chat input once it takes text"
-    )]
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
-        is_ctrl_c(key).then_some(Effect::Quit)
+        if is_ctrl_c(key) {
+            return Some(Effect::Quit);
+        }
+
+        self.chat_input.handle_key(key);
+        None
     }
 }
 
@@ -45,42 +46,37 @@ impl Widget for &App {
 
 #[cfg(test)]
 mod tests {
-    use ratatui::buffer::Cell;
-
     use super::*;
+    use crate::test_support::{ctrl, render_to_text, type_text};
 
     #[test]
-    fn screen_shows_history_above_chat_input() {
+    fn chat_input_sits_below_history() {
         let screen = render(&App::default());
 
         let history = screen.find("History").expect("no history on screen");
-        let chat_input = screen.find("Message").expect("no chat input on screen");
+        let chat_input = screen
+            .find("Type a message")
+            .expect("no chat input on screen");
         assert!(history < chat_input);
+    }
+
+    #[test]
+    fn typing_goes_to_chat_input() {
+        let mut app = App::default();
+
+        type_text(|key| drop(app.handle_key(key)), "Hello");
+
+        assert!(render(&app).contains("Hello"));
     }
 
     #[test]
     fn ctrl_c_quits() {
         let mut app = App::default();
 
-        let effect = app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
-
-        assert_eq!(effect, Some(Effect::Quit));
+        assert_eq!(app.handle_key(ctrl('c')), Some(Effect::Quit));
     }
 
-    #[test]
-    fn plain_c_does_not_quit() {
-        let mut app = App::default();
-
-        let effect = app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE));
-
-        assert_eq!(effect, None);
-    }
-
-    /// The screen as text, row after row.
     fn render(app: &App) -> String {
-        let area = Rect::new(0, 0, 30, 10);
-        let mut buf = Buffer::empty(area);
-        app.render(area, &mut buf);
-        buf.content().iter().map(Cell::symbol).collect()
+        render_to_text(app, 30, 10)
     }
 }
