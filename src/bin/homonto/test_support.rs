@@ -13,6 +13,10 @@ pub(crate) fn ctrl(character: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(character), KeyModifiers::CONTROL)
 }
 
+pub(crate) fn shift(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::SHIFT)
+}
+
 pub(crate) fn type_text(mut handle_key: impl FnMut(KeyEvent), text: &str) {
     for character in text.chars() {
         handle_key(key(KeyCode::Char(character)));

@@ -1,6 +1,10 @@
 use std::{io, time::Duration};
 
-use crossterm::event::{Event, EventStream, KeyEventKind};
+use crossterm::{
+    clipboard::CopyToClipboard,
+    event::{Event, EventStream, KeyEventKind},
+    execute,
+};
 use futures_util::StreamExt;
 use ratatui::DefaultTerminal;
 use tokio::time::{self, Interval, MissedTickBehavior};
@@ -21,7 +25,7 @@ pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     loop {
         tokio::select! {
             Some(event) = terminal_events.next() => {
-                if on_terminal_event(&mut app, &event?) == Some(Effect::Quit) {
+                if on_terminal_event(terminal, &mut app, &event?)? == Flow::Quit {
                     return Ok(());
                 }
                 dirty = true;
@@ -44,12 +48,39 @@ fn frame_interval() -> Interval {
     frames
 }
 
+#[derive(PartialEq, Eq)]
+enum Flow {
+    Continue,
+    Quit,
+}
+
 /// Only key presses reach the app: a resize needs no more than the redraw that follows every event.
-fn on_terminal_event(app: &mut App, event: &Event) -> Option<Effect> {
-    if let Event::Key(key) = event
+fn on_terminal_event(
+    terminal: &mut DefaultTerminal,
+    app: &mut App,
+    event: &Event,
+) -> io::Result<Flow> {
+    let effect = if let Event::Key(key) = event
         && key.kind == KeyEventKind::Press
     {
-        return app.handle_key(*key);
+        app.handle_key(*key)
+    } else {
+        None
+    };
+
+    effect.map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
+}
+
+fn apply(terminal: &mut DefaultTerminal, effect: Effect) -> io::Result<Flow> {
+    match effect {
+        Effect::Quit => Ok(Flow::Quit),
+        Effect::CopyToClipboard(text) => {
+            // OSC 52: the terminal puts the text on the system clipboard, also over SSH.
+            execute!(
+                terminal.backend_mut(),
+                CopyToClipboard::to_clipboard_from(text)
+            )?;
+            Ok(Flow::Continue)
+        }
     }
-    None
 }
