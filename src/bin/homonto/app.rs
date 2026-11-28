@@ -1,11 +1,15 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
     widgets::Widget,
 };
 
-use crate::{chat_input::ChatInput, history::History};
+use crate::{
+    chat_input::ChatInput,
+    history::History,
+    keymap::{self, Command},
+};
 
 /// What the event loop has to do after the app handled an event.
 #[derive(Debug, PartialEq, Eq)]
@@ -21,17 +25,14 @@ pub(crate) struct App {
 
 impl App {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
-        if is_ctrl_c(key) {
-            return Some(Effect::Quit);
+        match keymap::command(key) {
+            Some(Command::Quit) => Some(Effect::Quit),
+            None => {
+                self.chat_input.handle_key(key);
+                None
+            }
         }
-
-        self.chat_input.handle_key(key);
-        None
     }
-}
-
-fn is_ctrl_c(key: KeyEvent) -> bool {
-    key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)
 }
 
 impl Widget for &App {
