@@ -1,0 +1,125 @@
+//! Drives the real homonto binary in a terminal emulator, so a test reads as what the user
+//! types and sees.
+
+use std::{
+    process,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+use tui_test::{
+    AutomaticRecording, AutomaticRecordingMode, Backend, KeyAction, OpenOptions, Operation,
+    OperationResult, RunOptions, Session,
+};
+
+const TIMEOUT_MS: u64 = 5_000;
+
+pub(crate) struct Tui {
+    session: Session,
+}
+
+impl Tui {
+    /// Starts homonto and waits until it has drawn the chat input.
+    pub(crate) fn start(cols: u16, rows: u16) -> Self {
+        let session = Session::new(unique_session_name());
+        let defaults = OpenOptions::default();
+        session
+            .run(RunOptions {
+                backend: Backend::Alacritty,
+                program: env!("CARGO_BIN_EXE_homonto").to_owned(),
+                args: Vec::new(),
+                profile: defaults.profile,
+                cols,
+                rows,
+                cwd: None,
+                env: Vec::new(),
+                wait_ready: Some(false),
+                restart: true,
+                timeouts: defaults.timeouts,
+                recording: AutomaticRecording {
+                    mode: AutomaticRecordingMode::Disabled,
+                    directory: None,
+                },
+                style: defaults.style,
+            })
+            .expect("homonto did not start");
+
+        let tui = Self { session };
+        tui.wait_for("Type a message");
+        tui
+    }
+
+    pub(crate) fn type_text(&self, text: &str) {
+        self.execute(Operation::Write {
+            data: text.to_owned(),
+        });
+    }
+
+    /// Key names as `tui-test` reads them, e.g. `Enter`, `Shift+Enter`, `Ctrl+C`.
+    pub(crate) fn press(&self, keys: &[&str]) {
+        self.execute(Operation::Key {
+            keys: keys.iter().map(|&key| key.to_owned()).collect(),
+            action: KeyAction::Press,
+        });
+    }
+
+    /// The screen changes a moment after the input, so check for text with this, not `screen`.
+    pub(crate) fn wait_for(&self, text: &str) {
+        self.session
+            .get_by_text(text)
+            .wait_with_timeout(Some(TIMEOUT_MS))
+            .unwrap_or_else(|error| panic!("{text:?} never showed up: {error}\n{}", self.screen()));
+    }
+
+    /// The visible rows, one line each.
+    pub(crate) fn screen(&self) -> String {
+        let OperationResult::Text(text) = self.execute(Operation::Text { full: false }) else {
+            panic!("expected the screen text");
+        };
+        text
+    }
+
+    /// Waits for the program to put something on the clipboard.
+    pub(crate) fn clipboard(&self) -> String {
+        self.execute(Operation::WaitClipboard {
+            timeout_ms: Some(TIMEOUT_MS),
+        });
+        let OperationResult::Clipboard(text) = self.execute(Operation::GetClipboard) else {
+            panic!("expected the clipboard");
+        };
+        text
+    }
+
+    /// Returns once the program has redrawn for the new size.
+    pub(crate) fn resize(&self, cols: u16, rows: u16) {
+        self.execute(Operation::Resize { cols, rows });
+        self.execute(Operation::WaitIdle {
+            timeout_ms: Some(TIMEOUT_MS),
+        });
+    }
+
+    pub(crate) fn wait_for_exit(&self) {
+        self.execute(Operation::WaitExit {
+            timeout_ms: Some(TIMEOUT_MS),
+        });
+    }
+
+    fn execute(&self, operation: Operation) -> OperationResult {
+        self.session
+            .execute(operation)
+            .unwrap_or_else(|error| panic!("terminal operation failed: {error}"))
+    }
+}
+
+impl Drop for Tui {
+    fn drop(&mut self) {
+        // The session may already be gone after the program quit; nothing is left to close then.
+        drop(self.session.execute(Operation::Close));
+    }
+}
+
+/// Sessions share one daemon by name, so tests running in parallel need names of their own.
+fn unique_session_name() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("homonto-test-{}-{number}", process::id())
+}
