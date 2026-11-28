@@ -1,4 +1,7 @@
+mod app;
+mod chat_input;
 mod event_loop;
+mod history;
 
 use std::process::ExitCode;
 
