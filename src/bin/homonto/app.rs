@@ -43,6 +43,10 @@ impl App {
         }
     }
 
+    pub(crate) fn handle_paste(&mut self, text: &str) {
+        self.chat_input.insert_text(text);
+    }
+
     fn interrupt(&mut self) -> Effect {
         if self.chat_input.has_selection() {
             Effect::CopyToClipboard(self.chat_input.copy_selection())
@@ -60,8 +64,10 @@ impl App {
 
 impl Widget for &App {
     fn render(self, area: Rect, buf: &mut Buffer) {
+        let chat_input_height = self.chat_input.height(area.width);
         let [history, chat_input] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(3)]).areas(area);
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(chat_input_height)])
+                .areas(area);
 
         self.history.render(history, buf);
         self.chat_input.render(chat_input, buf);
@@ -127,6 +133,18 @@ mod tests {
         let effect = app.handle_key(ctrl('c'));
 
         assert_eq!(effect, Some(Effect::CopyToClipboard("lo".to_owned())));
+    }
+
+    #[test]
+    fn pasted_newlines_stay_in_the_chat_input() {
+        let mut app = App::default();
+
+        app.handle_paste("first\rsecond");
+
+        let screen = render(&app);
+        assert!(screen.contains("first"));
+        assert!(screen.contains("second"));
+        assert!(screen.contains("No messages yet"));
     }
 
     fn drop_effect(app: &mut App, key: KeyEvent) {

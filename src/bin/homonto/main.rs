@@ -11,7 +11,7 @@ use std::{io, process::ExitCode};
 
 use ratatui::DefaultTerminal;
 
-use crate::terminal::KeyboardEnhancement;
+use crate::terminal::{BracketedPaste, KeyboardEnhancement};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -27,6 +27,7 @@ async fn main() -> ExitCode {
 
 async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let _keyboard_enhancement = KeyboardEnhancement::enable()?;
+    let _bracketed_paste = BracketedPaste::enable()?;
     event_loop::run(terminal).await
 }
 
