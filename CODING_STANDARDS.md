@@ -47,17 +47,16 @@ pattern the surrounding code uses, say why in the commit message.
 - Logic doesn't know about the runtime. Parsing, mapping and state changes are
   plain synchronous functions. Tokio is used only at the edges (I/O, timers,
   tasks, channels), directly, without our own wrapper around it.
-- A module with submodules keeps its root file (`foo.rs`) to the
-  interface: submodule declarations, re-exports, and
-  the public types and traits callers use, with constructors and methods
-  that only delegate. Behaviour goes into submodules named after what it
-  does (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
-- Types that mirror an external format (a provider's wire JSON, SSE frames)
+- A module with submodules is a folder whose `mod.rs` holds only
+  submodule declarations and re-exports. The public types and traits
+  callers use go into a submodule next to it (`interface.rs`).
+  Behaviour goes into submodules named after what it does
+  (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
+- Types that mirror an external format (a provider's API types, SSE frames)
   stay inside the module that speaks that format. The rest of the code sees
-  our domain types (`ResponseItem`, `ModelEvent`), so a change in the
+  our domain types (`ConversationItem`, `ModelEvent`), so a change in the
   external API touches one module. State that only one external API needs
-  stays in its module too. If the caller must carry it between calls, it
-  gets an opaque value it can't read, like the provider cursor.
+  stays in its module too.
 - Put code next to the data it works on and with the code that changes for
   the same reason. If a change forces edits across many modules, the boundary
   is in the wrong place: say so instead of spreading the edit.
@@ -191,11 +190,11 @@ summary: Vec<SummaryPart<'a>>,
 // Good: a contract the caller can't see in the signature
 /// Returns `Err` if the response fails before streaming starts.
 /// Later errors arrive in the stream. Dropping the stream cancels the response.
-async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError>;
+async fn stream<'a>(&'a mut self, model: &str, effort: Effort) -> Result<ModelEvents<'a>, ProviderError>;
 
 // Bad: the name and the types already say this
 /// Joins the `output_text` parts, or returns `None` if there are none.
-fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String>
+fn assistant_text(content: Vec<api::OutputContent>) -> Option<String>
 ```
 
 ## Errors

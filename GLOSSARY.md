@@ -7,16 +7,24 @@ A terminal chat in which a language model works on the user's files by calling t
 ### Conversation
 
 **Conversation**:
-The whole history of one run of the program: the system prompt and every response item exchanged so far.
+The whole history of one run of the program: the system prompt and every conversation item exchanged so far.
 _Avoid_: Chat, thread, session
 
-**Response item**:
-One piece of the conversation: a user message, an assistant message, the model's reasoning, a tool call, or the answer to a tool call.
-_Avoid_: Item, message (reasoning and tool calls are not messages)
+**Conversation item**:
+One piece of the conversation that any provider understands: a user message, an assistant message, a tool call, or the answer to a tool call. Encrypted reasoning is not one.
+_Avoid_: Item, message (tool calls are not messages)
+
+**Conversation log**:
+A copy of the conversation as conversation items, kept apart from the provider. A new provider is built from it when the provider changes, a session resumes or the conversation is compacted.
+_Avoid_: History, transcript
 
 **Turn**:
 Everything that happens between one user message and the final assistant answer. It is made of one or more responses, with tool calls between them.
 _Avoid_: Round, exchange, iteration
+
+**Request**:
+One call to the model service with the whole conversation. A turn makes one or more requests.
+_Avoid_: Call, query
 
 **Response**:
 One reply of the model to one request: text, reasoning and tool calls. A turn ends with a response that has no tool calls.
@@ -27,12 +35,28 @@ A response the model service keeps on its side together with the conversation th
 _Avoid_: Cached response, saved response
 
 **Cancel**:
-The user stops the current turn before it ends. Work in progress is dropped and every tool call without an answer gets an aborted answer.
+The user stops the current response before it ends. Items the model completed stay in the conversation, the unfinished text is dropped, and every tool call without an answer gets an aborted answer.
 _Avoid_: Interrupt, abort
 
+**Queued message**:
+A user message sent while a turn runs. It joins the conversation at the next request of that turn, after the answers to the tool calls.
+_Avoid_: Pending message, buffered input
+
+**Steer**:
+A cancel while a queued message waits. The turn goes on with a new request that includes the queued message.
+_Avoid_: Interrupt, redirect
+
 **Reasoning summary**:
-A short readable text from the model that sums up its reasoning, which is itself encrypted. It comes in parts. Today it is shown only as titles in the chat.
+A short readable text from the model that sums up its encrypted reasoning. It comes in parts. Today it is shown only as titles in the chat.
 _Avoid_: Thoughts, thinking text
+
+**Encrypted reasoning**:
+The model's reasoning in a form only the model service that produced it can read. The provider sends it back with later requests, so the model keeps its line of thought; it never leaves the provider.
+_Avoid_: Reasoning item, thinking
+
+**Effort**:
+How much the model reasons before it answers: low, medium or high. It is chosen for each request.
+_Avoid_: Reasoning level, thinking budget
 
 ### Tools
 
@@ -41,7 +65,7 @@ A capability the model can use, for example `read`. A tool has a name, a descrip
 _Avoid_: Function, action, command
 
 **Tool spec**:
-What the model is told about a tool: its name, its description and the schema of its arguments. The caller gives the tool specs to the provider with every request.
+What the model is told about a tool: its name, its description and the schema of its arguments.
 _Avoid_: Tool definition, tool schema
 
 **Tool call**:
@@ -70,22 +94,26 @@ _Avoid_: Block, group, wave
 
 ### Program parts
 
-**Agent**:
-The part of the program that runs turns: it talks to the model, runs tools and reports to the front end.
-_Avoid_: Controller, orchestrator
+**Agent loop**:
+The part of the program that runs turns: it talks to the provider, runs tools, keeps the queued messages and the conversation log, and reports to the front end.
+_Avoid_: Agent, controller, orchestrator
 
 **Provider**:
-The adapter that sends a conversation to a language model service and streams back what the model produces.
+The part that talks to one language model service: it keeps the conversation in the form that service needs and streams back what the model produces. The caller adds only user messages and tool answers; the provider records the model's items itself.
 _Avoid_: Backend, client
 
-**Provider cursor**:
-An opaque value the provider gives back at the end of a response and gets again with the next request, so that it sends only what the model service doesn't hold yet. For the Responses API it points to the stored response. Only the provider can read it; if it can't use it, it sends the whole conversation.
-_Avoid_: Previous response id, session, token
+**API types**:
+The types that mirror the JSON format of one model service's API, field for field. They stay inside that service's provider; the rest of the program sees conversation items and model events.
+_Avoid_: Wire types, DTO, payload
+
+**Config key**:
+The snake case name of one configuration value, such as `azure_openai_endpoint`. The same name is used whatever the value is read from.
+_Avoid_: Setting name, variable name
 
 **Mock point**:
 A place where the code takes its collaborator through a trait, so a test can put a mock there and new behaviour can be added as another implementation. In Polish: punkt mockowania.
 _Avoid_: Seam, extension point
 
 **Front end**:
-The part that shows the conversation and sends the user's messages and cancels to the agent. Today it is the terminal UI.
+The part that shows the conversation and sends the user's messages and cancels to the agent loop. Today it is the terminal UI.
 _Avoid_: UI layer, view

@@ -1,0 +1,97 @@
+use async_trait::async_trait;
+use futures_util::stream::BoxStream;
+
+/// Keeps the conversation in the form its model service needs, so each request adds only
+/// what is new since the last one. The conversation is append-only.
+#[async_trait]
+pub trait Provider: Send {
+    fn push(&mut self, input: Input);
+
+    /// Sends the conversation with the model and effort given for this request only. `model`
+    /// is a name only the provider understands, e.g. an Azure deployment.
+    /// Returns `Err` if the response fails before streaming starts.
+    /// Later errors arrive in the stream, which ends after `Completed` or after the first error.
+    /// Each completed item is in the conversation before its `ItemCompleted` arrives. Dropping
+    /// the stream cancels the response and keeps the items completed so far.
+    async fn stream<'a>(
+        &'a mut self,
+        model: &str,
+        effort: Effort,
+    ) -> Result<ModelEvents<'a>, ProviderError>;
+}
+
+/// What the caller adds to the conversation. The model's own items come from `stream`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Input {
+    UserMessage(String),
+    ToolAnswer { call_id: String, text: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+}
+
+pub type ModelEvents<'a> = BoxStream<'a, Result<ModelEvent, ProviderError>>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ModelEvent {
+    /// A piece of text for live display. The full text also arrives in `ItemCompleted`.
+    TextChunk(String),
+    /// A piece of a reasoning summary for live display.
+    ReasoningSummaryChunk(String),
+    ItemCompleted(ConversationItem),
+    Completed {
+        usage: Usage,
+    },
+}
+
+/// A piece of the conversation that any provider understands. Data that only one model
+/// service can read, such as encrypted reasoning, stays inside its provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConversationItem {
+    User {
+        text: String,
+    },
+    Assistant {
+        text: String,
+    },
+    ToolCall {
+        call_id: String,
+        name: String,
+        /// The arguments as the model wrote them: a JSON string, not yet parsed.
+        arguments: String,
+    },
+    ToolAnswer {
+        call_id: String,
+        text: String,
+    },
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub input_tokens: u64,
+    pub cached_input_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ProviderError {
+    #[error("authentication failed: {0}")]
+    Auth(String),
+
+    #[error("rate limited: {0}")]
+    RateLimited(String),
+
+    #[error("context too long: {0}")]
+    ContextTooLong(String),
+
+    #[error("network error: {0}")]
+    Network(String),
+
+    #[error("invalid response: {0}")]
+    InvalidResponse(String),
+}
