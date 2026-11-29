@@ -2,18 +2,24 @@ use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
 /// Keeps the conversation in the form its model service needs, so each request adds only
-/// the items pushed since the last one.
+/// what is new since the last one. The conversation is append-only.
 #[async_trait]
 pub trait Provider: Send {
-    /// The conversation is append-only: items are pushed in order and never changed. The
-    /// caller pushes every `ItemCompleted` item of a response back, before the next `stream`.
-    fn push(&mut self, item: &ConversationItem);
+    fn push(&mut self, input: Input);
 
     /// Sends the conversation with the settings given for this request only.
     /// Returns `Err` if the response fails before streaming starts.
     /// Later errors arrive in the stream, which ends after `Completed` or after the first error.
-    /// Dropping the stream cancels the response; the items completed so far stay valid.
-    async fn stream(&mut self, settings: &Settings<'_>) -> Result<ModelEvents, ProviderError>;
+    /// Each completed item is in the conversation before its `ItemCompleted` arrives. Dropping
+    /// the stream cancels the response and keeps the items completed so far.
+    async fn stream(&mut self, settings: &Settings<'_>) -> Result<ModelEvents<'_>, ProviderError>;
+}
+
+/// What the caller adds to the conversation. The model's own items come from `stream`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Input {
+    UserMessage(String),
+    ToolAnswer { call_id: String, text: String },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -21,7 +27,6 @@ pub struct Settings<'a> {
     /// A name only the provider understands, e.g. an Azure deployment.
     pub model: &'a str,
     pub effort: Effort,
-    pub tools: &'a [&'a ToolSpec],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +36,7 @@ pub enum Effort {
     High,
 }
 
-pub type ModelEvents = BoxStream<'static, Result<ModelEvent, ProviderError>>;
+pub type ModelEvents<'a> = BoxStream<'a, Result<ModelEvent, ProviderError>>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ModelEvent {
@@ -45,6 +50,8 @@ pub enum ModelEvent {
     },
 }
 
+/// A piece of the conversation that any provider understands. Data that only one model
+/// service can read, such as encrypted reasoning, stays inside its provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConversationItem {
     User {
@@ -52,10 +59,6 @@ pub enum ConversationItem {
     },
     Assistant {
         text: String,
-    },
-    Reasoning {
-        encrypted: String,
-        summary: Vec<String>,
     },
     ToolCall {
         call_id: String,
@@ -67,13 +70,6 @@ pub enum ConversationItem {
         call_id: String,
         text: String,
     },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolSpec {
-    pub name: &'static str,
-    pub description: &'static str,
-    pub parameters: serde_json::Value,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
