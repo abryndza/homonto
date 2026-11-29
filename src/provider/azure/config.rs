@@ -7,21 +7,21 @@ use crate::config::{self, ValueError};
 const ENDPOINT_SETTING: &str = "azure_openai_endpoint";
 const API_KEY_SETTING: &str = "azure_openai_key";
 
-pub struct AzureConfig {
+pub(crate) struct AzureConfig {
     endpoint: Url,
     api_key: String,
 }
 
 impl AzureConfig {
     /// `endpoint` is the resource URL, e.g. `https://example.openai.azure.com`.
-    pub fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
+    pub(crate) fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
         Ok(Self {
             endpoint: http_url(endpoint)?,
             api_key,
         })
     }
 
-    pub fn load() -> Result<Self, AzureConfigError> {
+    pub(crate) fn load() -> Result<Self, AzureConfigError> {
         let endpoint = config::value(ENDPOINT_SETTING)?;
         let api_key = config::value(API_KEY_SETTING)?;
 
@@ -31,11 +31,16 @@ impl AzureConfig {
         })
     }
 
-    pub fn endpoint(&self) -> &Url {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "AzureProvider reads it once stream is implemented")
+    )]
+    pub(crate) fn endpoint(&self) -> &Url {
         &self.endpoint
     }
 
-    pub fn api_key(&self) -> &str {
+    #[expect(dead_code, reason = "AzureProvider reads it once stream is implemented")]
+    pub(crate) fn api_key(&self) -> &str {
         &self.api_key
     }
 }
@@ -59,13 +64,13 @@ fn http_url(value: &str) -> Result<Url, EndpointError> {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum EndpointError {
+pub(crate) enum EndpointError {
     #[error("not an http(s) URL: {0}")]
     NotHttpUrl(String),
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum AzureConfigError {
+pub(crate) enum AzureConfigError {
     #[error(transparent)]
     Value(#[from] ValueError),
 

@@ -13,11 +13,11 @@ pub trait Provider: Send {
     /// Later errors arrive in the stream, which ends after `Completed` or after the first error.
     /// Each completed item is in the conversation before its `ItemCompleted` arrives. Dropping
     /// the stream cancels the response and keeps the items completed so far.
-    async fn stream(
-        &mut self,
+    async fn stream<'a>(
+        &'a mut self,
         model: &str,
         effort: Effort,
-    ) -> Result<ModelEvents<'_>, ProviderError>;
+    ) -> Result<ModelEvents<'a>, ProviderError>;
 }
 
 /// What the caller adds to the conversation. The model's own items come from `stream`.
