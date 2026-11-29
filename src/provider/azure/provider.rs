@@ -8,7 +8,7 @@ use crate::provider::{
     dead_code,
     reason = "the fields are read once push and stream are implemented"
 )]
-pub struct AzureProvider {
+pub(crate) struct AzureProvider {
     client: reqwest::Client,
     config: AzureConfig,
     system_prompt: &'static str,
@@ -16,7 +16,7 @@ pub struct AzureProvider {
 
 impl AzureProvider {
     /// `client` is shared by every provider, so they reuse its open connections.
-    pub fn new(
+    pub(crate) fn new(
         client: reqwest::Client,
         config: AzureConfig,
         system_prompt: &'static str,
@@ -38,11 +38,11 @@ impl Provider for AzureProvider {
         unimplemented!("push to the Azure conversation")
     }
 
-    async fn stream(
-        &mut self,
+    async fn stream<'a>(
+        &'a mut self,
         model: &str,
         effort: Effort,
-    ) -> Result<ModelEvents<'_>, ProviderError> {
+    ) -> Result<ModelEvents<'a>, ProviderError> {
         let _ = (model, effort);
         unimplemented!("stream a response from Azure")
     }

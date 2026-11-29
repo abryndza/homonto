@@ -1,4 +1,6 @@
-use crate::provider::azure::{AzureConfig, AzureConfigError, AzureProvider};
+use std::error::Error;
+
+use crate::provider::azure::{AzureConfig, AzureProvider};
 use crate::provider::{ConversationItem, Provider};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,7 +18,7 @@ pub fn create_provider(
 ) -> Result<Box<dyn Provider>, ConfigError> {
     match kind {
         ProviderKind::Azure => {
-            let config = AzureConfig::load()?;
+            let config = AzureConfig::load().map_err(|source| ConfigError::new(kind, source))?;
             Ok(Box::new(AzureProvider::new(
                 client.clone(),
                 config,
@@ -27,8 +29,20 @@ pub fn create_provider(
     }
 }
 
+/// The cause is boxed so that callers don't depend on the config errors of one provider.
 #[derive(Debug, thiserror::Error)]
-pub enum ConfigError {
-    #[error(transparent)]
-    Azure(#[from] AzureConfigError),
+#[error("{provider:?} config: {source}")]
+pub struct ConfigError {
+    provider: ProviderKind,
+    #[source]
+    source: Box<dyn Error + Send + Sync>,
+}
+
+impl ConfigError {
+    fn new(provider: ProviderKind, source: impl Error + Send + Sync + 'static) -> Self {
+        Self {
+            provider,
+            source: Box::new(source),
+        }
+    }
 }
