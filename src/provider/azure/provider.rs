@@ -1,8 +1,7 @@
 use async_trait::async_trait;
 
-use crate::provider::{
-    AzureConfig, ConversationItem, Effort, Input, ModelEvents, Provider, ProviderError,
-};
+use crate::provider::azure::AzureConfig;
+use crate::provider::{ConversationItem, Effort, Input, ModelEvents, Provider, ProviderError};
 
 #[expect(
     dead_code,

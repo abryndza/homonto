@@ -3,5 +3,5 @@
 mod config;
 mod provider;
 
-pub(crate) use config::{AzureConfig, AzureConfigError, EndpointError};
+pub(crate) use config::AzureConfig;
 pub(crate) use provider::AzureProvider;
