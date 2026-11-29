@@ -47,11 +47,11 @@ pattern the surrounding code uses, say why in the commit message.
 - Logic doesn't know about the runtime. Parsing, mapping and state changes are
   plain synchronous functions. Tokio is used only at the edges (I/O, timers,
   tasks, channels), directly, without our own wrapper around it.
-- A module with submodules keeps its root file (`foo.rs`) to the
-  interface: submodule declarations, re-exports, and
-  the public types and traits callers use, with constructors and methods
-  that only delegate. Behaviour goes into submodules named after what it
-  does (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
+- A module with submodules is a folder whose `mod.rs` holds only
+  submodule declarations and re-exports. The public types and traits
+  callers use go into a submodule next to it (`interface.rs`).
+  Behaviour goes into submodules named after what it does
+  (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
 - Types that mirror an external format (a provider's wire JSON, SSE frames)
   stay inside the module that speaks that format. The rest of the code sees
   our domain types (`ResponseItem`, `ModelEvent`), so a change in the
