@@ -33,13 +33,19 @@ impl AzureConfig {
 
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "AzureProvider reads it once stream is implemented")
+        expect(
+            dead_code,
+            reason = "AzureProvider reads it once stream is implemented"
+        )
     )]
     pub(crate) fn endpoint(&self) -> &Url {
         &self.endpoint
     }
 
-    #[expect(dead_code, reason = "AzureProvider reads it once stream is implemented")]
+    #[expect(
+        dead_code,
+        reason = "AzureProvider reads it once stream is implemented"
+    )]
     pub(crate) fn api_key(&self) -> &str {
         &self.api_key
     }
