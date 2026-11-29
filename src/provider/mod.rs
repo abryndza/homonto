@@ -2,6 +2,6 @@ mod azure;
 mod interface;
 
 pub use interface::{
-    ConversationItem, ModelEvent, ModelEvents, ModelRequest, Provider, ProviderError, ToolSpec,
+    ConversationItem, Effort, ModelEvent, ModelEvents, Provider, ProviderError, Settings, ToolSpec,
     Usage,
 };

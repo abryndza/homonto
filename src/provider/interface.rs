@@ -1,20 +1,34 @@
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
+/// Keeps the conversation in the form its model service needs, so each request adds only
+/// the items pushed since the last one.
 #[async_trait]
-pub trait Provider: Send + Sync {
+pub trait Provider: Send {
+    /// The conversation is append-only: items are pushed in order and never changed. The
+    /// caller pushes every `ItemCompleted` item of a response back, before the next `stream`.
+    fn push(&mut self, item: &ConversationItem);
+
+    /// Sends the conversation with the settings given for this request only.
     /// Returns `Err` if the response fails before streaming starts.
     /// Later errors arrive in the stream, which ends after `Completed` or after the first error.
-    /// Dropping the stream cancels the response.
-    async fn stream(&self, request: ModelRequest<'_>) -> Result<ModelEvents, ProviderError>;
+    /// Dropping the stream cancels the response; the items completed so far stay valid.
+    async fn stream(&mut self, settings: &Settings<'_>) -> Result<ModelEvents, ProviderError>;
 }
 
-/// Borrowed only until `stream` returns.
-#[derive(Clone, Copy)]
-pub struct ModelRequest<'a> {
-    pub system_prompt: &'a str,
-    pub items: &'a [ConversationItem],
-    pub tools: &'a [ToolSpec],
+#[derive(Debug, Clone, Copy)]
+pub struct Settings<'a> {
+    /// A name only the provider understands, e.g. an Azure deployment.
+    pub model: &'a str,
+    pub effort: Effort,
+    pub tools: &'a [&'a ToolSpec],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
 }
 
 pub type ModelEvents = BoxStream<'static, Result<ModelEvent, ProviderError>>;
