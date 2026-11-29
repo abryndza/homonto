@@ -1,19 +1,37 @@
 //! Runs the fake Azure `OpenAI` server until the process is stopped, e.g. with Ctrl+C.
 
 use std::{
+    fs,
     io::{self, Write},
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
 use clap::Parser;
-use fake_azure::{API_KEY, FakeAzure};
+use fake_azure::{API_KEY, FakeAzure, Scenario};
 
 #[derive(Parser)]
 #[command(about = "A fake Azure OpenAI server for tests and manual runs of homonto")]
 struct Args {
+    /// JSON file with the replies, one per request.
+    #[arg(long)]
+    scenario: PathBuf,
     /// Port on 127.0.0.1; 0 picks a free one.
     #[arg(long, default_value_t = 0)]
     port: u16,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum RunError {
+    #[error("cannot read {path}: {source}")]
+    Read { path: PathBuf, source: io::Error },
+    #[error("bad scenario in {path}: {source}")]
+    Parse {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error(transparent)]
+    Serve(#[from] io::Error),
 }
 
 fn main() -> ExitCode {
@@ -28,12 +46,30 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &Args) -> io::Result<()> {
-    let server = FakeAzure::start_on(args.port)?;
+fn run(args: &Args) -> Result<(), RunError> {
+    let scenario = read_scenario(&args.scenario)?;
+    let server = FakeAzure::start_on(scenario, args.port)?;
+
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "listening on {}", server.url())?;
     writeln!(stdout, "api key: {API_KEY}")?;
     stdout.flush()?;
     drop(stdout);
-    server.wait()
+
+    Ok(server.wait()?)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs before any async runtime starts, so it blocks nothing"
+)]
+fn read_scenario(path: &Path) -> Result<Scenario, RunError> {
+    let text = fs::read_to_string(path).map_err(|source| RunError::Read {
+        path: path.to_owned(),
+        source,
+    })?;
+    serde_json::from_str(&text).map_err(|source| RunError::Parse {
+        path: path.to_owned(),
+        source,
+    })
 }

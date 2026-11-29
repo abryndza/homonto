@@ -1,14 +1,27 @@
 //! The HTTP server and its lifetime: start, serve, stop.
 
-use std::{io, net, sync::mpsc, time::Duration};
+use std::{
+    io, net,
+    sync::{Arc, Mutex, PoisonError, mpsc},
+    time::Duration,
+    vec,
+};
 
 use axum::{
     Router,
-    http::{HeaderMap, StatusCode},
+    body::{Body, Bytes},
+    extract::State,
+    http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
     response::{IntoResponse, Response},
     routing::post,
 };
+use futures_util::stream;
 use tokio::{net::TcpListener, runtime::Runtime, sync::oneshot, task::JoinHandle};
+
+use crate::{
+    body::{self, Action},
+    scenario::{Reply, Scenario},
+};
 
 /// The only key the server accepts in the `api-key` header.
 pub const API_KEY: &str = "fake-key";
@@ -29,16 +42,17 @@ pub struct FakeAzure {
 
 impl FakeAzure {
     /// Starts the server on a free port.
-    pub fn start() -> io::Result<Self> {
-        Self::start_on(0)
+    pub fn start(scenario: Scenario) -> io::Result<Self> {
+        Self::start_on(scenario, 0)
     }
 
     /// Starts the server on `port` of 127.0.0.1; port 0 picks a free one.
-    pub fn start_on(port: u16) -> io::Result<Self> {
+    pub fn start_on(scenario: Scenario, port: u16) -> io::Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("fake-azure")
             .enable_io()
+            .enable_time()
             .build()?;
 
         // Bound outside the runtime: `block_on` panics when called from async code, e.g. a
@@ -55,7 +69,7 @@ impl FakeAzure {
         let (stopped_signal, stopped) = mpsc::sync_channel(1);
 
         let server = runtime.spawn(async move {
-            let result = axum::serve(listener, router())
+            let result = axum::serve(listener, router(scenario))
                 .with_graceful_shutdown(async {
                     // A dropped sender stops the server as well as a sent signal.
                     shutdown_signal.await.ok();
@@ -109,17 +123,65 @@ impl Drop for FakeAzure {
     }
 }
 
-fn router() -> Router {
-    Router::new().route(RESPONSES_PATH, post(responses))
+type SharedScenario = Arc<Mutex<Scenario>>;
+
+fn router(scenario: Scenario) -> Router {
+    Router::new()
+        .route(RESPONSES_PATH, post(responses))
+        .with_state(Arc::new(Mutex::new(scenario)))
 }
 
-async fn responses(headers: HeaderMap) -> Response {
+async fn responses(State(scenario): State<SharedScenario>, headers: HeaderMap) -> Response {
     if headers.get("api-key").is_none_or(|key| key != API_KEY) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        "fake-azure: scenarios are not implemented yet",
-    )
-        .into_response()
+
+    // Nothing panics while the lock is held, so a poisoned lock still holds a whole scenario.
+    let mut scenario = scenario.lock().unwrap_or_else(PoisonError::into_inner);
+    match scenario.next_reply() {
+        Some(reply) => reply_response(reply),
+        None => exhausted_response(scenario.served()),
+    }
+}
+
+fn reply_response(reply: Reply) -> Response {
+    match reply {
+        Reply::Stream {
+            status,
+            steps,
+            chunking,
+        } => {
+            let actions = body::actions(steps, chunking.as_ref());
+            let body = Body::from_stream(stream::unfold(actions.into_iter(), next_chunk));
+            (status, [(CONTENT_TYPE, "text/event-stream")], body).into_response()
+        }
+        Reply::Json { status, body } => {
+            (status, [(CONTENT_TYPE, "application/json")], body).into_response()
+        }
+    }
+}
+
+/// Runs the actions up to the next chunk. An error makes hyper break the connection.
+async fn next_chunk(
+    mut actions: vec::IntoIter<Action>,
+) -> Option<(io::Result<Bytes>, vec::IntoIter<Action>)> {
+    loop {
+        match actions.next()? {
+            Action::Send(bytes) => return Some((Ok(bytes), actions)),
+            Action::Wait(delay) => tokio::time::sleep(delay).await,
+            Action::Disconnect => {
+                // Without a pause hyper sees the error before it writes the bytes it holds,
+                // headers included, and the client gets nothing. Returning `Pending` once
+                // lets hyper flush them first.
+                tokio::task::yield_now().await;
+                let error = io::Error::other("the scenario disconnects");
+                return Some((Err(error), actions));
+            }
+        }
+    }
+}
+
+fn exhausted_response(served: usize) -> Response {
+    let message = format!("fake-azure: scenario exhausted after {served} replies");
+    (StatusCode::INTERNAL_SERVER_ERROR, message).into_response()
 }
