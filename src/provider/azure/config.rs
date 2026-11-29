@@ -4,8 +4,8 @@ use reqwest::Url;
 
 use crate::config::{self, ValueError};
 
-const ENDPOINT_SETTING: &str = "azure_openai.endpoint";
-const API_KEY_SETTING: &str = "azure_openai.key";
+const ENDPOINT_SETTING: &str = "azure_openai_endpoint";
+const API_KEY_SETTING: &str = "azure_openai_key";
 
 pub struct AzureConfig {
     endpoint: Url,
