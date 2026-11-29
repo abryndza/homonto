@@ -12,12 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use tokio::{
-    net::TcpListener,
-    runtime::Runtime,
-    sync::oneshot,
-    task::{JoinError, JoinHandle},
-};
+use tokio::{net::TcpListener, runtime::Runtime, sync::oneshot, task::JoinHandle};
 
 /// The only key the server accepts in the `api-key` header.
 pub const API_KEY: &str = "fake-key";
@@ -96,7 +91,7 @@ impl FakeAzure {
         let (Some(runtime), Some(server)) = (self.runtime.as_ref(), self.server.take()) else {
             return Ok(());
         };
-        runtime.block_on(server).map_err(join_error)?
+        runtime.block_on(server).map_err(io::Error::other)?
     }
 }
 
@@ -131,8 +126,4 @@ async fn responses(headers: HeaderMap) -> Response {
         "fake-azure: scenarios are not implemented yet",
     )
         .into_response()
-}
-
-fn join_error(error: JoinError) -> io::Error {
-    io::Error::other(error)
 }
