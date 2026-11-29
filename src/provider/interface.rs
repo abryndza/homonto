@@ -65,7 +65,9 @@ pub struct ToolSpec {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Usage {
     pub input_tokens: u64,
+    pub cached_input_tokens: u64,
     pub output_tokens: u64,
+    pub reasoning_tokens: u64,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
