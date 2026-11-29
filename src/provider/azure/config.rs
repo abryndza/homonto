@@ -6,6 +6,7 @@ use reqwest::Url;
 const ENDPOINT_VARIABLE: &str = "AZURE_OPENAI_ENDPOINT";
 const KEY_VARIABLE: &str = "AZURE_OPENAI_KEY";
 
+#[derive(Clone)]
 pub struct AzureConfig {
     endpoint: Url,
     api_key: String,
