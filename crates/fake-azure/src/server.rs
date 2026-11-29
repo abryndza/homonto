@@ -4,9 +4,9 @@ use std::{
     io, net,
     sync::{Arc, Mutex, PoisonError, mpsc},
     time::Duration,
-    vec,
 };
 
+use async_stream::try_stream;
 use axum::{
     Router,
     body::{Body, Bytes},
@@ -15,7 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use futures_util::stream;
+use futures_util::Stream;
 use tokio::{net::TcpListener, runtime::Runtime, sync::oneshot, task::JoinHandle};
 
 use crate::{
@@ -152,30 +152,27 @@ fn reply_response(reply: Reply) -> Response {
             chunking,
         } => {
             let actions = body::actions(steps, chunking.as_ref());
-            let body = Body::from_stream(stream::unfold(actions.into_iter(), next_chunk));
-            (status, [(CONTENT_TYPE, "text/event-stream")], body).into_response()
+            let body = Body::from_stream(body_stream(actions));
+            response(status, "text/event-stream", body)
         }
-        Reply::Json { status, body } => {
-            (status, [(CONTENT_TYPE, "application/json")], body).into_response()
-        }
+        Reply::Json { status, body } => response(status, "application/json", body.into()),
     }
 }
 
-/// Runs the actions up to the next chunk. An error makes hyper break the connection.
-async fn next_chunk(
-    mut actions: vec::IntoIter<Action>,
-) -> Option<(io::Result<Bytes>, vec::IntoIter<Action>)> {
-    loop {
-        match actions.next()? {
-            Action::Send(bytes) => return Some((Ok(bytes), actions)),
-            Action::Wait(delay) => tokio::time::sleep(delay).await,
-            Action::Disconnect => {
-                // Without a pause hyper sees the error before it writes the bytes it holds,
-                // headers included, and the client gets nothing. Returning `Pending` once
-                // lets hyper flush them first.
-                tokio::task::yield_now().await;
-                let error = io::Error::other("the scenario disconnects");
-                return Some((Err(error), actions));
+/// Runs the actions as the body is read. An error makes hyper break the connection.
+fn body_stream(actions: Vec<Action>) -> impl Stream<Item = io::Result<Bytes>> {
+    try_stream! {
+        for action in actions {
+            match action {
+                Action::Send(bytes) => yield bytes,
+                Action::Wait(delay) => tokio::time::sleep(delay).await,
+                Action::Disconnect => {
+                    // Without a pause hyper sees the error before it writes the bytes it
+                    // holds, headers included, and the client gets nothing. Returning
+                    // `Pending` once lets hyper flush them first.
+                    tokio::task::yield_now().await;
+                    Err(io::Error::other("the scenario disconnects"))?;
+                }
             }
         }
     }
@@ -183,5 +180,21 @@ async fn next_chunk(
 
 fn exhausted_response(served: usize) -> Response {
     let message = format!("fake-azure: scenario exhausted after {served} replies");
-    (StatusCode::INTERNAL_SERVER_ERROR, message).into_response()
+    response(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "text/plain; charset=utf-8",
+        message.into(),
+    )
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the builder fails only on a header it cannot convert, and both come typed or static"
+)]
+fn response(status: StatusCode, content_type: &'static str, body: Body) -> Response {
+    Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, content_type)
+        .body(body)
+        .expect("a typed status and a static content type always build a response")
 }
