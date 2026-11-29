@@ -13,7 +13,7 @@ pub trait Provider: Send + Sync {
 #[derive(Clone, Copy)]
 pub struct ModelRequest<'a> {
     pub system_prompt: &'a str,
-    pub items: &'a [ResponseItem],
+    pub items: &'a [ConversationItem],
     pub tools: &'a [ToolSpec],
 }
 
@@ -25,14 +25,14 @@ pub enum ModelEvent {
     TextChunk(String),
     /// A piece of a reasoning summary for live display.
     ReasoningSummaryChunk(String),
-    ItemCompleted(ResponseItem),
+    ItemCompleted(ConversationItem),
     Completed {
         usage: Usage,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResponseItem {
+pub enum ConversationItem {
     User {
         text: String,
     },

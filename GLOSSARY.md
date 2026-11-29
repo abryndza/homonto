@@ -7,10 +7,10 @@ A terminal chat in which a language model works on the user's files by calling t
 ### Conversation
 
 **Conversation**:
-The whole history of one run of the program: the system prompt and every response item exchanged so far.
+The whole history of one run of the program: the system prompt and every conversation item exchanged so far.
 _Avoid_: Chat, thread, session
 
-**Response item**:
+**Conversation item**:
 One piece of the conversation: a user message, an assistant message, the model's reasoning, a tool call, or the answer to a tool call.
 _Avoid_: Item, message (reasoning and tool calls are not messages)
 

@@ -54,7 +54,7 @@ pattern the surrounding code uses, say why in the commit message.
   (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
 - Types that mirror an external format (a provider's wire JSON, SSE frames)
   stay inside the module that speaks that format. The rest of the code sees
-  our domain types (`ResponseItem`, `ModelEvent`), so a change in the
+  our domain types (`ConversationItem`, `ModelEvent`), so a change in the
   external API touches one module. State that only one external API needs
   stays in its module too. If the caller must carry it between calls, it
   gets an opaque value it can't read, like the provider cursor.
