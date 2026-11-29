@@ -21,7 +21,7 @@ impl AzureConfig {
     }
 
     pub fn from_env() -> Result<Self, AzureConfigError> {
-        from_variables(|name| env::var(name))
+        from_variables(env::var)
     }
 
     pub fn endpoint(&self) -> &Url {
