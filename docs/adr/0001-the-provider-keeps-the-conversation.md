@@ -18,7 +18,7 @@ provider.
 - **Stored responses** (`store: true` with `previous_response_id`): smaller requests, but
   the model service holds state that expires, is tied to the model, and must be thrown
   away whenever the history changes. The model still reads the whole conversation, so it
-  saves bytes on the wire, not tokens. The legacy version did this with a provider cursor.
+  saves bytes sent over the network, not tokens. The legacy version did this with a provider cursor.
 - **The provider hands the conversation back in neutral form** (`fn conversation()`):
   no separate log, but every provider has to translate its own form back.
 

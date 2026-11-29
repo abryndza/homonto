@@ -102,6 +102,10 @@ _Avoid_: Agent, controller, orchestrator
 The part that talks to one language model service: it keeps the conversation in the form that service needs and streams back what the model produces. The caller adds only user messages and tool answers; the provider records the model's items itself.
 _Avoid_: Backend, client
 
+**API types**:
+The types that mirror the JSON format of one model service's API, field for field. They stay inside that service's provider; the rest of the program sees conversation items and model events.
+_Avoid_: Wire types, DTO, payload
+
 **Config key**:
 The snake case name of one configuration value, such as `azure_openai_endpoint`. The same name is used whatever the value is read from.
 _Avoid_: Setting name, variable name

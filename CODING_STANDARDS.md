@@ -52,7 +52,7 @@ pattern the surrounding code uses, say why in the commit message.
   callers use go into a submodule next to it (`interface.rs`).
   Behaviour goes into submodules named after what it does
   (`stream.rs`, `app.rs`), never `utils.rs` or `helpers.rs`.
-- Types that mirror an external format (a provider's wire JSON, SSE frames)
+- Types that mirror an external format (a provider's API types, SSE frames)
   stay inside the module that speaks that format. The rest of the code sees
   our domain types (`ConversationItem`, `ModelEvent`), so a change in the
   external API touches one module. State that only one external API needs
@@ -194,7 +194,7 @@ async fn stream<'a>(&'a mut self, model: &str, effort: Effort) -> Result<ModelEv
 
 // Bad: the name and the types already say this
 /// Joins the `output_text` parts, or returns `None` if there are none.
-fn assistant_text(content: Vec<wire::OutputContent>) -> Option<String>
+fn assistant_text(content: Vec<api::OutputContent>) -> Option<String>
 ```
 
 ## Errors

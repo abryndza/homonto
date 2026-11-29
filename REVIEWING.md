@@ -35,7 +35,7 @@ Review top-down and spend the most attention at the top: a finding there
 often makes the ones below moot.
 
 1. Architecture: dependency direction, which module the code lives in,
-   new `pub` items, wire types leaking out, mock points used rather than
+   new `pub` items, API types leaking out, mock points used rather than
    bypassed, module root files.
 2. Efficient Rust: the cost fits the job. Clones and allocations the code
    doesn't need, work repeated that could be kept, a worse complexity than
