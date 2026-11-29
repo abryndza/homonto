@@ -56,8 +56,7 @@ pattern the surrounding code uses, say why in the commit message.
   stay inside the module that speaks that format. The rest of the code sees
   our domain types (`ConversationItem`, `ModelEvent`), so a change in the
   external API touches one module. State that only one external API needs
-  stays in its module too. If the caller must carry it between calls, it
-  gets an opaque value it can't read, like the provider cursor.
+  stays in its module too.
 - Put code next to the data it works on and with the code that changes for
   the same reason. If a change forces edits across many modules, the boundary
   is in the wrong place: say so instead of spreading the edit.
@@ -191,7 +190,7 @@ summary: Vec<SummaryPart<'a>>,
 // Good: a contract the caller can't see in the signature
 /// Returns `Err` if the response fails before streaming starts.
 /// Later errors arrive in the stream. Dropping the stream cancels the response.
-async fn stream(&self, conversation: &Conversation) -> Result<ModelEventStream, ProviderError>;
+async fn stream<'a>(&'a mut self, model: &str, effort: Effort) -> Result<ModelEvents<'a>, ProviderError>;
 
 // Bad: the name and the types already say this
 /// Joins the `output_text` parts, or returns `None` if there are none.
