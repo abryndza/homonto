@@ -23,7 +23,13 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time"] }
 tui-test-rs = "0.1.1"
 
-[lints.clippy]
+[workspace]
+members = ["crates/fake-azure"]
+
+[lints]
+workspace = true
+
+[workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 # Pedantic lints that ruff and uv both allow as too noisy.
 if_not_else = "allow"
@@ -67,7 +73,7 @@ iter_over_hash_type = "warn"
 rc_buffer = "warn"
 wildcard_enum_match_arm = "warn"
 
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 unused_qualifications = "warn"
 unreachable_pub = "warn"
