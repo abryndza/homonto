@@ -1,1 +1,1 @@
-//! Azure OpenAI through the Responses API.
+//! The provider for Azure through the Responses API.
