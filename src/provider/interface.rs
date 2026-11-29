@@ -7,12 +7,17 @@ use futures_util::stream::BoxStream;
 pub trait Provider: Send {
     fn push(&mut self, input: Input);
 
-    /// Sends the conversation with the settings given for this request only.
+    /// Sends the conversation with the model and effort given for this request only. `model`
+    /// is a name only the provider understands, e.g. an Azure deployment.
     /// Returns `Err` if the response fails before streaming starts.
     /// Later errors arrive in the stream, which ends after `Completed` or after the first error.
     /// Each completed item is in the conversation before its `ItemCompleted` arrives. Dropping
     /// the stream cancels the response and keeps the items completed so far.
-    async fn stream(&mut self, settings: &Settings<'_>) -> Result<ModelEvents<'_>, ProviderError>;
+    async fn stream(
+        &mut self,
+        model: &str,
+        effort: Effort,
+    ) -> Result<ModelEvents<'_>, ProviderError>;
 }
 
 /// What the caller adds to the conversation. The model's own items come from `stream`.
@@ -20,13 +25,6 @@ pub trait Provider: Send {
 pub enum Input {
     UserMessage(String),
     ToolAnswer { call_id: String, text: String },
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Settings<'a> {
-    /// A name only the provider understands, e.g. an Azure deployment.
-    pub model: &'a str,
-    pub effort: Effort,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
