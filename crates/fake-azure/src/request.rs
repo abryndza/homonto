@@ -16,12 +16,12 @@ impl Request {
 
     /// The request as one line of JSON Lines, without the newline: a JSON body compact and
     /// in the order it came, any other body as a JSON string.
+    #[expect(clippy::expect_used, reason = "a `String` always serializes to JSON")]
     pub(crate) fn line(&self) -> String {
         if serde_json::from_str::<IgnoredAny>(&self.body).is_ok() {
             compact(&self.body)
         } else {
-            // A `String` always serializes.
-            serde_json::to_string(&self.body).unwrap_or_default()
+            serde_json::to_string(&self.body).expect("a string always serializes to JSON")
         }
     }
 }
