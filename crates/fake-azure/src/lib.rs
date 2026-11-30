@@ -5,10 +5,14 @@
 //! `#[tokio::test]` and the binary.
 
 mod body;
+mod responses;
 mod scenario;
 mod server;
 
 /// Re-exported so callers build a `Reply` without depending on axum.
 pub use axum::http::StatusCode;
+pub use responses::{
+    DefaultMode, GenericResponseBuilder, ResponseBuilder, ResponseBuilderKind, ToolCallMode, Usage,
+};
 pub use scenario::{Chunking, Reply, Scenario, Step};
 pub use server::{API_KEY, FakeAzure};
