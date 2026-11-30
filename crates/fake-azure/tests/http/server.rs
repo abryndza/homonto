@@ -23,6 +23,21 @@ async fn request_with_wrong_api_key_is_unauthorized() {
 }
 
 #[tokio::test]
+async fn unauthorized_reply_has_the_azure_error_code() {
+    let server = start([]);
+
+    let response = post_with_key(&server, Some("wrong-key")).await;
+
+    assert_eq!(response.headers()["content-type"], "application/json");
+    let body: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
+    assert_eq!(
+        body.pointer("/error/code")
+            .and_then(serde_json::Value::as_str),
+        Some("401")
+    );
+}
+
+#[tokio::test]
 async fn unauthorized_request_does_not_use_up_a_reply() {
     let server = start([stream(vec![raw("hello")])]);
     post_with_key(&server, Some("wrong-key")).await;

@@ -12,7 +12,7 @@ use axum::{
     body::{Body, Bytes},
     extract::State,
     http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::post,
 };
 use futures_util::Stream;
@@ -27,6 +27,10 @@ use crate::{
 pub const API_KEY: &str = "fake-key";
 
 const RESPONSES_PATH: &str = "/openai/v1/responses";
+
+/// The body Azure sends with a 401 for an invalid key (transcript 14 in
+/// `docs/api-transcripts.md`). A missing key wasn't recorded; it gets the same body.
+const UNAUTHORIZED_BODY: &str = r#"{"error":{"code":"401","message":"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource."}}"#;
 
 /// How long `Drop` waits for the server to close its port.
 const STOP_TIMEOUT: Duration = Duration::from_secs(1);
@@ -133,7 +137,11 @@ fn router(scenario: Scenario) -> Router {
 
 async fn responses(State(scenario): State<SharedScenario>, headers: HeaderMap) -> Response {
     if headers.get("api-key").is_none_or(|key| key != API_KEY) {
-        return StatusCode::UNAUTHORIZED.into_response();
+        return response(
+            StatusCode::UNAUTHORIZED,
+            "application/json",
+            UNAUTHORIZED_BODY.into(),
+        );
     }
 
     // Nothing panics while the lock is held, so a poisoned lock still holds a whole scenario.
