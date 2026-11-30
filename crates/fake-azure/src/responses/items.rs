@@ -2,18 +2,19 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::responses::builder::Item;
-use crate::responses::events::{Stream, fields};
+use crate::responses::builder::{Item, ToolCallItem};
+use crate::responses::events::{SseEvents, object};
 
 /// Streams the items and returns them as `response.output_item.done` carries them. The
 /// message at `cut_message`, an output index, ends with status `incomplete`.
 pub(crate) fn stream_items(
-    stream: &mut Stream,
+    stream: &mut SseEvents,
     items: &[Item],
     cut_message: Option<usize>,
 ) -> Vec<Value> {
     let mut writer = ItemWriter {
         stream,
+        cut_message,
         reasonings: 0,
         messages: 0,
         tool_calls: 0,
@@ -22,35 +23,30 @@ pub(crate) fn stream_items(
     items
         .iter()
         .enumerate()
-        .map(|(output_index, item)| {
-            let message_status = if cut_message == Some(output_index) {
-                "incomplete"
-            } else {
-                "completed"
-            };
-            writer.item(item, output_index, message_status)
-        })
+        .map(|(output_index, item)| writer.item(item, output_index))
         .collect()
 }
 
 /// Counts the items of each kind, so their ids go `msg_1`, `msg_2`… in each reply.
 struct ItemWriter<'a> {
-    stream: &'a mut Stream,
+    stream: &'a mut SseEvents,
+    /// The output index of the message that ends `incomplete`.
+    cut_message: Option<usize>,
     reasonings: usize,
     messages: usize,
     tool_calls: usize,
 }
 
 impl ItemWriter<'_> {
-    fn item(&mut self, item: &Item, output_index: usize, message_status: &str) -> Value {
+    fn item(&mut self, item: &Item, output_index: usize) -> Value {
         match item {
             Item::Reasoning { summary } => self.reasoning(summary, output_index),
-            Item::Message { pieces } => self.message(pieces, output_index, message_status),
-            Item::ToolCall {
+            Item::Message { pieces } => self.message(pieces, output_index),
+            Item::ToolCall(ToolCallItem {
                 name,
                 arguments,
                 call_id,
-            } => self.tool_call(name, arguments, call_id.as_deref(), output_index),
+            }) => self.tool_call(name, arguments, call_id.as_deref(), output_index),
         }
     }
 
@@ -79,75 +75,94 @@ impl ItemWriter<'_> {
 
     /// Streams one summary part made of the pieces and returns it.
     fn summary_part(&mut self, pieces: &[String], item_id: &str, output_index: usize) -> Value {
-        let text = pieces.concat();
-        let part = |text: &str| json!({ "type": "summary_text", "text": text });
-        let at = fields([
+        let address = object([
             ("item_id", item_id.into()),
             ("output_index", output_index.into()),
             ("summary_index", 0.into()),
         ]);
-
-        self.stream.push(
-            "response.reasoning_summary_part.added",
-            with(&at, "part", part("")),
-        );
-        for piece in pieces {
-            self.stream.push(
-                "response.reasoning_summary_text.delta",
-                with(&at, "delta", piece.as_str().into()),
-            );
-        }
-        self.stream.push(
-            "response.reasoning_summary_text.done",
-            with(&at, "text", text.as_str().into()),
-        );
-        self.stream.push(
-            "response.reasoning_summary_part.done",
-            with(&at, "part", part(&text)),
-        );
-        part(&text)
+        let events = PartEvents {
+            part_added: "response.reasoning_summary_part.added",
+            delta: "response.reasoning_summary_text.delta",
+            text_done: "response.reasoning_summary_text.done",
+            part_done: "response.reasoning_summary_part.done",
+        };
+        self.stream_part(
+            &events,
+            &address,
+            pieces,
+            |text| json!({ "type": "summary_text", "text": text }),
+        )
     }
 
-    fn message(&mut self, pieces: &[String], output_index: usize, status: &str) -> Value {
+    fn message(&mut self, pieces: &[String], output_index: usize) -> Value {
         self.messages += 1;
         let id = format!("msg_{}", self.messages);
-        let text = pieces.concat();
+        let status = if self.cut_message == Some(output_index) {
+            "incomplete"
+        } else {
+            "completed"
+        };
         let item = |status: &str, content: Value| {
             json!({
                 "id": id, "type": "message", "status": status,
                 "role": "assistant", "content": content,
             })
         };
-        let part = |text: &str| json!({ "type": "output_text", "text": text });
-        let at = fields([
+        let address = object([
             ("item_id", id.as_str().into()),
             ("output_index", output_index.into()),
             ("content_index", 0.into()),
         ]);
+        let events = PartEvents {
+            part_added: "response.content_part.added",
+            delta: "response.output_text.delta",
+            text_done: "response.output_text.done",
+            part_done: "response.content_part.done",
+        };
 
         self.push_item(
             "response.output_item.added",
             output_index,
             item("in_progress", json!([])),
         );
+        let part = self.stream_part(
+            &events,
+            &address,
+            pieces,
+            |text| json!({ "type": "output_text", "text": text }),
+        );
+
+        let done = item(status, json!([part]));
+        self.push_item("response.output_item.done", output_index, done.clone());
+        done
+    }
+
+    /// Streams a part: added empty, one delta per piece, the whole text, then the part with its
+    /// text. Returns the part.
+    fn stream_part(
+        &mut self,
+        events: &PartEvents,
+        address: &Map<String, Value>,
+        pieces: &[String],
+        part: impl Fn(&str) -> Value,
+    ) -> Value {
+        let text = pieces.concat();
+
         self.stream
-            .push("response.content_part.added", with(&at, "part", part("")));
+            .push(events.part_added, with_field(address, "part", part("")));
         for piece in pieces {
             self.stream.push(
-                "response.output_text.delta",
-                with(&at, "delta", piece.as_str().into()),
+                events.delta,
+                with_field(address, "delta", piece.as_str().into()),
             );
         }
         self.stream.push(
-            "response.output_text.done",
-            with(&at, "text", text.as_str().into()),
+            events.text_done,
+            with_field(address, "text", text.as_str().into()),
         );
         self.stream
-            .push("response.content_part.done", with(&at, "part", part(&text)));
-
-        let done = item(status, json!([part(&text)]));
-        self.push_item("response.output_item.done", output_index, done.clone());
-        done
+            .push(events.part_done, with_field(address, "part", part(&text)));
+        part(&text)
     }
 
     fn tool_call(
@@ -166,7 +181,7 @@ impl ItemWriter<'_> {
                 "call_id": call_id, "name": name, "arguments": arguments,
             })
         };
-        let at = fields([
+        let address = object([
             ("item_id", id.as_str().into()),
             ("output_index", output_index.into()),
         ]);
@@ -178,11 +193,11 @@ impl ItemWriter<'_> {
         );
         self.stream.push(
             "response.function_call_arguments.delta",
-            with(&at, "delta", arguments.into()),
+            with_field(&address, "delta", arguments.into()),
         );
         self.stream.push(
             "response.function_call_arguments.done",
-            with(&at, "arguments", arguments.into()),
+            with_field(&address, "arguments", arguments.into()),
         );
 
         let done = item("completed", arguments);
@@ -193,16 +208,23 @@ impl ItemWriter<'_> {
     fn push_item(&mut self, event_type: &str, output_index: usize, item: Value) {
         self.stream.push(
             event_type,
-            fields([("output_index", output_index.into()), ("item", item)]),
+            object([("output_index", output_index.into()), ("item", item)]),
         );
     }
 }
 
-/// `location` with one more field.
-fn with(location: &Map<String, Value>, key: &str, value: Value) -> Map<String, Value> {
-    let mut fields = location.clone();
-    fields.insert(key.to_owned(), value);
-    fields
+fn with_field(address: &Map<String, Value>, key: &str, value: Value) -> Map<String, Value> {
+    let mut extended = address.clone();
+    extended.insert(key.to_owned(), value);
+    extended
+}
+
+/// The event types of one kind of part.
+struct PartEvents {
+    part_added: &'static str,
+    delta: &'static str,
+    text_done: &'static str,
+    part_done: &'static str,
 }
 
 #[cfg(test)]

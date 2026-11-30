@@ -12,7 +12,6 @@ pub(crate) fn events(reply: Reply) -> Vec<Value> {
     steps.into_iter().map(event_data).collect()
 }
 
-/// `field` of every event of type `event_type`, in order.
 pub(crate) fn field_of<'a>(events: &'a [Value], event_type: &str, field: &str) -> Vec<&'a Value> {
     events
         .iter()

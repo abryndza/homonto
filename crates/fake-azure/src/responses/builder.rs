@@ -6,15 +6,35 @@ use crate::responses::events::{self, Ending};
 use crate::scenario::{Chunking, Reply};
 
 /// The state of a [`GenericResponseBuilder`]: which methods it has.
-pub trait ResponseBuilderKind {}
+pub trait ResponseBuilderKind {
+    /// The item the builder still holds apart from `items`, so a method of this state can change
+    /// it.
+    #[doc(hidden)]
+    type Pending;
+
+    #[doc(hidden)]
+    fn into_items(pending: Self::Pending) -> Vec<Item>;
+}
 
 /// No method depends on the last item.
 pub enum DefaultMode {}
-impl ResponseBuilderKind for DefaultMode {}
+impl ResponseBuilderKind for DefaultMode {
+    type Pending = ();
+
+    fn into_items((): ()) -> Vec<Item> {
+        Vec::new()
+    }
+}
 
 /// The last item is a tool call, so `call_id` can change it.
 pub enum ToolCallMode {}
-impl ResponseBuilderKind for ToolCallMode {}
+impl ResponseBuilderKind for ToolCallMode {
+    type Pending = ToolCallItem;
+
+    fn into_items(pending: ToolCallItem) -> Vec<Item> {
+        vec![Item::ToolCall(pending)]
+    }
+}
 
 pub type ResponseBuilder = GenericResponseBuilder<DefaultMode>;
 
@@ -22,6 +42,8 @@ pub struct GenericResponseBuilder<Kind: ResponseBuilderKind> {
     items: Vec<Item>,
     usage: Usage,
     chunking: Option<Chunking>,
+    /// The last item in `ToolCallMode`; in `items` once another method is called.
+    pending: Kind::Pending,
     kind: PhantomData<Kind>,
 }
 
@@ -48,20 +70,18 @@ impl Default for Usage {
     }
 }
 
-pub(crate) enum Item {
-    Reasoning {
-        summary: Vec<String>,
-    },
-    Message {
-        pieces: Vec<String>,
-    },
-    ToolCall {
-        name: String,
-        /// A JSON string, sent as given.
-        arguments: String,
-        /// `None` takes the next `call_N`.
-        call_id: Option<String>,
-    },
+pub enum Item {
+    Reasoning { summary: Vec<String> },
+    Message { pieces: Vec<String> },
+    ToolCall(ToolCallItem),
+}
+
+pub struct ToolCallItem {
+    pub name: String,
+    /// A JSON string, sent as given.
+    pub arguments: String,
+    /// `None` takes the next `call_N`.
+    pub call_id: Option<String>,
 }
 
 impl Reply {
@@ -71,6 +91,7 @@ impl Reply {
             items: Vec::new(),
             usage: Usage::default(),
             chunking: None,
+            pending: (),
             kind: PhantomData,
         }
     }
@@ -81,43 +102,58 @@ impl<K: ResponseBuilderKind> GenericResponseBuilder<K> {
     /// `response.reasoning_summary_text.delta` per piece. Without pieces it has no summary, as
     /// when the request asks for none.
     pub fn reasoning(
-        mut self,
+        self,
         summary: impl IntoIterator<Item = impl Into<String>>,
     ) -> ResponseBuilder {
         let summary = summary.into_iter().map(Into::into).collect();
-        self.items.push(Item::Reasoning { summary });
-        self.into_mode()
+        self.push(Item::Reasoning { summary })
     }
 
     /// A message item with one `response.output_text.delta` per piece.
-    pub fn text(mut self, pieces: impl IntoIterator<Item = impl Into<String>>) -> ResponseBuilder {
+    pub fn text(self, pieces: impl IntoIterator<Item = impl Into<String>>) -> ResponseBuilder {
         let pieces = pieces.into_iter().map(Into::into).collect();
-        self.items.push(Item::Message { pieces });
-        self.into_mode()
+        self.push(Item::Message { pieces })
     }
 
     /// A function call item; its arguments come in one `response.function_call_arguments.delta`.
     pub fn tool_call(
-        mut self,
+        self,
         name: impl Into<String>,
         arguments: impl Into<String>,
     ) -> GenericResponseBuilder<ToolCallMode> {
-        self.items.push(Item::ToolCall {
-            name: name.into(),
-            arguments: arguments.into(),
-            call_id: None,
-        });
-        self.into_mode()
+        let GenericResponseBuilder {
+            items,
+            usage,
+            chunking,
+            ..
+        } = self.settle();
+        GenericResponseBuilder {
+            items,
+            usage,
+            chunking,
+            pending: ToolCallItem {
+                name: name.into(),
+                arguments: arguments.into(),
+                call_id: None,
+            },
+            kind: PhantomData,
+        }
     }
 
     pub fn usage(self, usage: Usage) -> ResponseBuilder {
-        GenericResponseBuilder { usage, ..self }.into_mode()
+        ResponseBuilder {
+            usage,
+            ..self.settle()
+        }
     }
 
     /// Sends the body in chunks of `size` bytes with `delay` between them; see [`Chunking`].
     pub fn chunking(self, size: NonZeroUsize, delay: Duration) -> ResponseBuilder {
         let chunking = Some(Chunking { size, delay });
-        GenericResponseBuilder { chunking, ..self }.into_mode()
+        ResponseBuilder {
+            chunking,
+            ..self.settle()
+        }
     }
 
     /// Ends the stream with `response.completed`.
@@ -132,18 +168,29 @@ impl<K: ResponseBuilderKind> GenericResponseBuilder<K> {
     }
 
     fn finish(self, ending: &Ending) -> Reply {
+        let this = self.settle();
         Reply::Stream {
             status: StatusCode::OK,
-            steps: events::steps(&self.items, &self.usage, ending),
-            chunking: self.chunking,
+            steps: events::steps(&this.items, &this.usage, ending),
+            chunking: this.chunking,
         }
     }
 
-    fn into_mode<M: ResponseBuilderKind>(self) -> GenericResponseBuilder<M> {
-        GenericResponseBuilder {
-            items: self.items,
+    fn push(self, item: Item) -> ResponseBuilder {
+        let mut this = self.settle();
+        this.items.push(item);
+        this
+    }
+
+    /// Moves the pending item into `items`.
+    fn settle(self) -> ResponseBuilder {
+        let mut items = self.items;
+        items.extend(K::into_items(self.pending));
+        ResponseBuilder {
+            items,
             usage: self.usage,
             chunking: self.chunking,
+            pending: (),
             kind: PhantomData,
         }
     }
@@ -153,11 +200,8 @@ impl GenericResponseBuilder<ToolCallMode> {
     /// Replaces the `call_N` id of the tool call just added, e.g. so calls in two replies
     /// don't share an id.
     pub fn call_id(mut self, id: impl Into<String>) -> ResponseBuilder {
-        // `ToolCallMode` means the last item is a tool call.
-        if let Some(Item::ToolCall { call_id, .. }) = self.items.last_mut() {
-            *call_id = Some(id.into());
-        }
-        self.into_mode()
+        self.pending.call_id = Some(id.into());
+        self.settle()
     }
 }
 

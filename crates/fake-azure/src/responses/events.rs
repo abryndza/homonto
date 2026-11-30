@@ -19,11 +19,11 @@ pub(crate) enum Ending<'a> {
 }
 
 pub(crate) fn steps(items: &[Item], usage: &Usage, ending: &Ending) -> Vec<Step> {
-    let mut stream = Stream::default();
+    let mut stream = SseEvents::default();
     let started =
         json!({ "id": RESPONSE_ID, "status": "in_progress", "output": [], "usage": null });
-    stream.push("response.created", fields([("response", started.clone())]));
-    stream.push("response.in_progress", fields([("response", started)]));
+    stream.push("response.created", object([("response", started.clone())]));
+    stream.push("response.in_progress", object([("response", started)]));
 
     let cut_message = match ending {
         Ending::Completed => None,
@@ -32,17 +32,16 @@ pub(crate) fn steps(items: &[Item], usage: &Usage, ending: &Ending) -> Vec<Step>
     let output = items::stream_items(&mut stream, items, cut_message);
 
     let (event_type, response) = finished_response(ending, output, usage);
-    stream.push(event_type, fields([("response", response)]));
+    stream.push(event_type, object([("response", response)]));
     stream.steps
 }
 
-/// The SSE events written so far.
 #[derive(Default)]
-pub(crate) struct Stream {
+pub(crate) struct SseEvents {
     steps: Vec<Step>,
 }
 
-impl Stream {
+impl SseEvents {
     /// Adds the event's `type` and `sequence_number` to `fields`.
     pub(crate) fn push(&mut self, event_type: &str, mut fields: Map<String, Value>) {
         fields.insert("type".to_owned(), event_type.into());
@@ -54,7 +53,7 @@ impl Stream {
     }
 }
 
-pub(crate) fn fields<const N: usize>(pairs: [(&str, Value); N]) -> Map<String, Value> {
+pub(crate) fn object<const N: usize>(pairs: [(&str, Value); N]) -> Map<String, Value> {
     pairs
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value))
@@ -70,7 +69,7 @@ fn last_message(items: &[Item]) -> Option<usize> {
 
 /// The type of the last event and the response it carries.
 fn finished_response(ending: &Ending, output: Vec<Value>, usage: &Usage) -> (&'static str, Value) {
-    let mut response = fields([
+    let mut response = object([
         ("id", RESPONSE_ID.into()),
         ("output", output.into()),
         ("usage", usage_json(usage)),
@@ -169,6 +168,35 @@ mod tests {
     }
 
     // The orders below are copied from `docs/api-transcripts.md`, with runs of one type merged.
+    // Each constant is the events of one item.
+
+    const START: &[&str] = &["response.created", "response.in_progress"];
+    const REASONING_WITH_SUMMARY: &[&str] = &[
+        "response.output_item.added",
+        "response.reasoning_summary_part.added",
+        "response.reasoning_summary_text.delta",
+        "response.reasoning_summary_text.done",
+        "response.reasoning_summary_part.done",
+        "response.output_item.done",
+    ];
+    const REASONING_WITHOUT_SUMMARY: &[&str] =
+        &["response.output_item.added", "response.output_item.done"];
+    const MESSAGE: &[&str] = &[
+        "response.output_item.added",
+        "response.content_part.added",
+        "response.output_text.delta",
+        "response.output_text.done",
+        "response.content_part.done",
+        "response.output_item.done",
+    ];
+    const TOOL_CALL: &[&str] = &[
+        "response.output_item.added",
+        "response.function_call_arguments.delta",
+        "response.function_call_arguments.done",
+        "response.output_item.done",
+    ];
+    const COMPLETED: &[&str] = &["response.completed"];
+    const INCOMPLETE: &[&str] = &["response.incomplete"];
 
     #[test]
     fn reasoning_then_text_comes_in_the_order_of_transcript_1() {
@@ -179,23 +207,7 @@ mod tests {
 
         assert_eq!(
             event_types(reply),
-            [
-                "response.created",
-                "response.in_progress",
-                "response.output_item.added",
-                "response.reasoning_summary_part.added",
-                "response.reasoning_summary_text.delta",
-                "response.reasoning_summary_text.done",
-                "response.reasoning_summary_part.done",
-                "response.output_item.done",
-                "response.output_item.added",
-                "response.content_part.added",
-                "response.output_text.delta",
-                "response.output_text.done",
-                "response.content_part.done",
-                "response.output_item.done",
-                "response.completed",
-            ]
+            [START, REASONING_WITH_SUMMARY, MESSAGE, COMPLETED].concat()
         );
     }
 
@@ -208,17 +220,7 @@ mod tests {
 
         assert_eq!(
             event_types(reply),
-            [
-                "response.created",
-                "response.in_progress",
-                "response.output_item.added",
-                "response.output_item.done",
-                "response.output_item.added",
-                "response.function_call_arguments.delta",
-                "response.function_call_arguments.done",
-                "response.output_item.done",
-                "response.completed",
-            ]
+            [START, REASONING_WITHOUT_SUMMARY, TOOL_CALL, COMPLETED].concat()
         );
     }
 
@@ -231,19 +233,7 @@ mod tests {
 
         assert_eq!(
             event_types(reply),
-            [
-                "response.created",
-                "response.in_progress",
-                "response.output_item.added",
-                "response.output_item.done",
-                "response.output_item.added",
-                "response.content_part.added",
-                "response.output_text.delta",
-                "response.output_text.done",
-                "response.content_part.done",
-                "response.output_item.done",
-                "response.incomplete",
-            ]
+            [START, REASONING_WITHOUT_SUMMARY, MESSAGE, INCOMPLETE].concat()
         );
     }
 
@@ -258,20 +248,13 @@ mod tests {
         assert_eq!(
             event_types(reply),
             [
-                "response.created",
-                "response.in_progress",
-                "response.output_item.added",
-                "response.output_item.done",
-                "response.output_item.added",
-                "response.function_call_arguments.delta",
-                "response.function_call_arguments.done",
-                "response.output_item.done",
-                "response.output_item.added",
-                "response.function_call_arguments.delta",
-                "response.function_call_arguments.done",
-                "response.output_item.done",
-                "response.completed",
+                START,
+                REASONING_WITHOUT_SUMMARY,
+                TOOL_CALL,
+                TOOL_CALL,
+                COMPLETED
             ]
+            .concat()
         );
     }
 
@@ -286,22 +269,13 @@ mod tests {
         assert_eq!(
             event_types(reply),
             [
-                "response.created",
-                "response.in_progress",
-                "response.output_item.added",
-                "response.output_item.done",
-                "response.output_item.added",
-                "response.content_part.added",
-                "response.output_text.delta",
-                "response.output_text.done",
-                "response.content_part.done",
-                "response.output_item.done",
-                "response.output_item.added",
-                "response.function_call_arguments.delta",
-                "response.function_call_arguments.done",
-                "response.output_item.done",
-                "response.completed",
+                START,
+                REASONING_WITHOUT_SUMMARY,
+                MESSAGE,
+                TOOL_CALL,
+                COMPLETED
             ]
+            .concat()
         );
     }
 
