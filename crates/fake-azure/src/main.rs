@@ -19,6 +19,9 @@ struct Args {
     /// Port on 127.0.0.1; 0 picks a free one.
     #[arg(long, default_value_t = 0)]
     port: u16,
+    /// After the last reply, start again from the first one.
+    #[arg(long = "loop")]
+    repeat: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -47,7 +50,10 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &Args) -> Result<(), RunError> {
-    let scenario = read_scenario(&args.scenario)?;
+    let mut scenario = read_scenario(&args.scenario)?;
+    if args.repeat {
+        scenario = scenario.repeating();
+    }
     let server = FakeAzure::start_on(scenario, args.port)?;
 
     let mut stdout = io::stdout().lock();

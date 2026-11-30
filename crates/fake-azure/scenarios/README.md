@@ -11,3 +11,5 @@ Run one:
 ```
 cargo run -p fake-azure -- --scenario crates/fake-azure/scenarios/<file> --port 8080
 ```
+
+With `--loop`, the server starts again from the first reply after the last one, so a manual run of the TUI can send as many messages as it needs. Without it, every request after the last reply gets a 500.

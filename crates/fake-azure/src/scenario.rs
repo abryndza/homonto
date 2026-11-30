@@ -2,7 +2,7 @@
 //!
 //! Tests build a scenario in Rust; the binary reads the same types from a JSON file.
 
-use std::{collections::VecDeque, num::NonZeroUsize, time::Duration};
+use std::{num::NonZeroUsize, time::Duration};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer, de::Error as _};
@@ -10,9 +10,11 @@ use serde::{Deserialize, Deserializer, de::Error as _};
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
-    replies: VecDeque<Reply>,
+    replies: Vec<Reply>,
     #[serde(skip)]
     served: usize,
+    #[serde(skip)]
+    repeating: bool,
 }
 
 impl Scenario {
@@ -20,12 +22,29 @@ impl Scenario {
         Self {
             replies: replies.into_iter().collect(),
             served: 0,
+            repeating: false,
         }
     }
 
-    /// The reply to the next request, or `None` once every reply has been served.
+    /// After the last reply, starts again from the first one, so a manual run can go on
+    /// for as many requests as it needs.
+    #[must_use]
+    pub fn repeating(self) -> Self {
+        Self {
+            repeating: true,
+            ..self
+        }
+    }
+
+    /// The reply to the next request, or `None` once every reply has been served and the
+    /// scenario doesn't repeat.
     pub(crate) fn next_reply(&mut self) -> Option<Reply> {
-        let reply = self.replies.pop_front()?;
+        let index = if self.repeating {
+            self.served.checked_rem(self.replies.len())?
+        } else {
+            self.served
+        };
+        let reply = self.replies.get(index)?.clone();
         self.served += 1;
         Some(reply)
     }
@@ -113,6 +132,22 @@ mod tests {
         assert_eq!(scenario.next_reply(), Some(json_reply("second")));
         assert_eq!(scenario.next_reply(), None);
         assert_eq!(scenario.served(), 2);
+    }
+
+    #[test]
+    fn repeating_scenario_starts_again_after_the_last_reply() {
+        let mut scenario = Scenario::new([json_reply("first"), json_reply("second")]).repeating();
+
+        assert_eq!(scenario.next_reply(), Some(json_reply("first")));
+        assert_eq!(scenario.next_reply(), Some(json_reply("second")));
+        assert_eq!(scenario.next_reply(), Some(json_reply("first")));
+    }
+
+    #[test]
+    fn repeating_scenario_without_replies_has_none() {
+        let mut scenario = Scenario::new([]).repeating();
+
+        assert_eq!(scenario.next_reply(), None);
     }
 
     #[test]
