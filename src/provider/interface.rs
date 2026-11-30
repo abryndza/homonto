@@ -82,6 +82,7 @@ pub struct Usage {
 }
 
 /// Why a response failed, one variant per thing the caller can do about it.
+/// Causes are boxed so that callers don't depend on the HTTP or JSON crate of one provider.
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
     #[error("authentication failed: {message}")]
