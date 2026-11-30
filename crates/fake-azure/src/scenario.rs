@@ -2,7 +2,7 @@
 //!
 //! Tests build a scenario in Rust; the binary reads the same types from a JSON file.
 
-use std::{num::NonZeroUsize, time::Duration};
+use std::{collections::VecDeque, num::NonZeroUsize, time::Duration};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer, de::Error as _};
@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, de::Error as _};
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
-    replies: Vec<Reply>,
+    replies: VecDeque<Reply>,
     #[serde(skip)]
     served: usize,
     #[serde(skip)]
@@ -39,12 +39,10 @@ impl Scenario {
     /// The reply to the next request, or `None` once every reply has been served and the
     /// scenario doesn't repeat.
     pub(crate) fn next_reply(&mut self) -> Option<Reply> {
-        let index = if self.repeating {
-            self.served.checked_rem(self.replies.len())?
-        } else {
-            self.served
-        };
-        let reply = self.replies.get(index)?.clone();
+        let reply = self.replies.pop_front()?;
+        if self.repeating {
+            self.replies.push_back(reply.clone());
+        }
         self.served += 1;
         Some(reply)
     }
