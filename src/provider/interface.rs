@@ -121,4 +121,19 @@ mod tests {
             .map(io::Error::kind);
         assert_eq!(kind, Some(io::ErrorKind::ConnectionReset));
     }
+
+    #[test]
+    fn invalid_response_keeps_its_cause() {
+        let cause = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+
+        let error = ProviderError::InvalidResponse {
+            source: Box::new(cause),
+        };
+
+        let source = error.source();
+        assert!(
+            source.is_some_and(|source| source.is::<serde_json::Error>()),
+            "{source:?}"
+        );
+    }
 }
