@@ -1,6 +1,6 @@
 # API transcripts: OpenAI Responses API on Azure
 
-Real requests and responses recorded on 2026-11-07 against our Azure OpenAI deployment (`gpt-5-mini`), while designing the provider (spec: issue #3). Use them as the source for test fixtures. They also record what we verified about the API.
+Real requests and responses recorded against our Azure OpenAI deployment (`gpt-5-mini`), while designing the provider (spec: issue #3). Transcripts 1–3 and the experiments are from 2026-11-07; later transcripts give their own date. Use them as the source for test fixtures. They also record what we verified about the API.
 
 ## Anonymization
 
@@ -26,7 +26,7 @@ Request:
 Notes:
 - It was recorded **with** `summary: "auto"`, so it contains `reasoning_summary_*` events and a non-empty `summary` in the reasoning item.
 - 121 events, each `event:` + `data:` + a blank line. LF (`\n`) line endings only, no `[DONE]` sentinel. The stream ends after `response.completed`. As a fixture file, the bytes are exactly the content of the block below, ending with `\n\n` after the last `data:` line.
-- The response has two output items: `rs_a01` (reasoning) and `msg_a01` (assistant message). The 27 `response.output_text.delta` deltas concatenate to exactly the `text` of `msg_a01` in `response.output_item.done`: `17 × 23 = 391.\n\n(17×20 = 340; 17×3 = 51; 340 + 51 = 391)`.
+- The response has two output items: `rs_a01` (reasoning) and `msg_a01` (assistant message). The 24 `response.output_text.delta` deltas concatenate to exactly the `text` of `msg_a01` in `response.output_item.done`: `17 × 23 = 391.\n\n(17×20 = 340; 17×3 = 51; 340 + 51 = 391)`.
 - `encrypted_content` differs between `output_item.added`, `output_item.done` and `response.completed` (placeholders `_a01`, `_a02`, `_a03`). The one to keep is the one in `output_item.done`.
 - Usage in `response.completed`: `input_tokens` 14, `output_tokens` 108, `output_tokens_details.reasoning_tokens` 64.
 - `response.created` echoes defaults worth knowing: `"store":true` is the server default (so we must send `false`), and `"reasoning":{"context":"current_turn",…}`.
@@ -3415,8 +3415,7 @@ Conclusions: ids are optional, `summary` is required but may be `[]`, and user/a
 
 ### Not verified
 
-- A request with `reasoning: {effort}` and **no** `summary` field. Expected: no summary is generated.
-- Error events from Azure. None were recorded. See the next section.
+- `response.failed` events from Azure, e.g. `rate_limit_exceeded` or `context_length_exceeded`. None were recorded. See the next section.
 
 ## Error event shapes (from Codex tests, not recorded)
 

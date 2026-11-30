@@ -4,7 +4,7 @@ Converted once by hand (with a throwaway script) from `docs/api-transcripts.md`.
 
 - `text-with-reasoning.json`: Transcript 1, all 121 events, unchanged.
 - `tool-call-read.json`: Transcript 4, all 15 events, unchanged.
-- `dropped-mid-answer.json`: Transcript 1, cut after the 13th of 24 `response.output_text.delta` events (the notes in the transcript say 27, the recorded stream has 24), then a `disconnect`.
+- `dropped-mid-answer.json`: Transcript 1, cut after the 13th of 24 `response.output_text.delta` events, then a `disconnect`.
 
 Run one:
 
