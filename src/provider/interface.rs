@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
@@ -78,7 +80,7 @@ pub struct Usage {
     pub reasoning_tokens: u64,
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
     #[error("authentication failed: {0}")]
     Auth(String),
@@ -89,8 +91,11 @@ pub enum ProviderError {
     #[error("context too long: {0}")]
     ContextTooLong(String),
 
-    #[error("network error: {0}")]
-    Network(String),
+    #[error("network error: {source}")]
+    Network {
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
 
     #[error("invalid response: {0}")]
     InvalidResponse(String),
@@ -98,7 +103,6 @@ pub enum ProviderError {
 
 #[cfg(test)]
 mod tests {
-    use std::error::Error;
     use std::io;
 
     use super::*;
