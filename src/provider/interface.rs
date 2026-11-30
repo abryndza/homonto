@@ -158,10 +158,9 @@ mod tests {
             source: Box::new(cause),
         };
 
-        let source = error.source();
-        assert!(
-            source.is_some_and(|source| source.is::<serde_json::Error>()),
-            "{source:?}"
-        );
+        let cause = error
+            .source()
+            .and_then(|source| source.downcast_ref::<serde_json::Error>());
+        assert!(cause.is_some(), "{error:?}");
     }
 }
