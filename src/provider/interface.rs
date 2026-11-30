@@ -1,3 +1,6 @@
+use std::error::Error;
+use std::time::Duration;
+
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
@@ -78,20 +81,86 @@ pub struct Usage {
     pub reasoning_tokens: u64,
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+/// Why a response failed, one variant per thing the caller can do about it.
+/// Causes are boxed so that callers don't depend on the HTTP or JSON crate of one provider.
+#[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
-    #[error("authentication failed: {0}")]
-    Auth(String),
+    #[error("authentication failed: {message}")]
+    Auth { message: String },
 
-    #[error("rate limited: {0}")]
-    RateLimited(String),
+    #[error("quota exceeded: {message}")]
+    QuotaExceeded { message: String },
 
-    #[error("context too long: {0}")]
-    ContextTooLong(String),
+    #[error("rate limited: {message}")]
+    RateLimited {
+        message: String,
+        retry_after: Option<Duration>,
+    },
 
-    #[error("network error: {0}")]
-    Network(String),
+    #[error("context too long: {message}")]
+    ContextTooLong { message: String },
 
-    #[error("invalid response: {0}")]
-    InvalidResponse(String),
+    #[error("model unavailable: {message}")]
+    Unavailable { message: String },
+
+    #[error("network error: {source}")]
+    Network {
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+
+    #[error("stream ended before the response was complete")]
+    StreamClosed,
+
+    #[error("no data from the model within the idle timeout")]
+    Timeout,
+
+    #[error("response incomplete: {reason}")]
+    Incomplete { reason: String },
+
+    #[error("invalid response: {source}")]
+    InvalidResponse {
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+
+    /// An error from the model service that fits no other variant.
+    #[error("model service error: {message}")]
+    Unknown { message: String },
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::*;
+
+    #[test]
+    fn network_error_keeps_its_cause() {
+        let cause = io::Error::from(io::ErrorKind::ConnectionReset);
+
+        let error = ProviderError::Network {
+            source: Box::new(cause),
+        };
+
+        let kind = error
+            .source()
+            .and_then(|source| source.downcast_ref::<io::Error>())
+            .map(io::Error::kind);
+        assert_eq!(kind, Some(io::ErrorKind::ConnectionReset));
+    }
+
+    #[test]
+    fn invalid_response_keeps_its_cause() {
+        let cause = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+
+        let error = ProviderError::InvalidResponse {
+            source: Box::new(cause),
+        };
+
+        let cause = error
+            .source()
+            .and_then(|source| source.downcast_ref::<serde_json::Error>());
+        assert!(cause.is_some(), "{error:?}");
+    }
 }
