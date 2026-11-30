@@ -11,7 +11,7 @@ use async_stream::try_stream;
 use axum::{
     Router,
     body::{Body, Bytes},
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
     response::Response,
     routing::post,
@@ -122,7 +122,7 @@ impl FakeAzure {
     /// A copy of the requests that passed the key check, in the order they came; empty
     /// unless the server records `Record::InMemory`.
     pub fn requests(&self) -> Vec<Request> {
-        self.state.requests().clone()
+        self.state.requests().to_vec()
     }
 
     /// Serves until the server fails; for the binary, which a signal stops. Panics when
@@ -174,7 +174,12 @@ impl ServerState {
 
 fn router(state: Arc<ServerState>) -> Router {
     Router::new()
-        .route(RESPONSES_PATH, post(responses))
+        // A long conversation passes axum's default 2 MB body limit; the fake records and
+        // answers it like any other.
+        .route(
+            RESPONSES_PATH,
+            post(responses).layer(DefaultBodyLimit::disable()),
+        )
         .with_state(state)
 }
 
@@ -211,8 +216,7 @@ async fn responses(
 fn print(request: &Request) {
     // `Stdout` flushes at each newline, so a reader sees every request as it comes.
     if let Err(error) = writeln!(io::stdout().lock(), "{}", request.line()) {
-        // The printed requests are only an aid, so the session goes on without them. If stderr is gone too,
-        // there is nobody left to tell.
+        // The printed requests are only an aid, so the session goes on without them.
         writeln!(io::stderr(), "fake-azure: cannot print a request: {error}").ok();
     }
 }

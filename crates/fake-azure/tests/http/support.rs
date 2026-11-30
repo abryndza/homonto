@@ -14,7 +14,10 @@ pub(crate) async fn post(server: &FakeAzure) -> reqwest::Response {
     post_with_key(server, Some(API_KEY)).await
 }
 
-pub(crate) async fn post_body(server: &FakeAzure, body: &'static str) -> reqwest::Response {
+pub(crate) async fn post_body(
+    server: &FakeAzure,
+    body: impl Into<reqwest::Body>,
+) -> reqwest::Response {
     send(server, Some(API_KEY), body).await
 }
 
@@ -26,7 +29,11 @@ pub(crate) async fn post_with_key(server: &FakeAzure, api_key: Option<&str>) -> 
     clippy::expect_used,
     reason = "a failed setup fails the test; clippy counts only the root package's tests/ as tests"
 )]
-async fn send(server: &FakeAzure, api_key: Option<&str>, body: &'static str) -> reqwest::Response {
+async fn send(
+    server: &FakeAzure,
+    api_key: Option<&str>,
+    body: impl Into<reqwest::Body>,
+) -> reqwest::Response {
     let mut request = reqwest::Client::new()
         .post(format!("{}/openai/v1/responses", server.url()))
         .body(body);
