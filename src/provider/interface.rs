@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
@@ -80,16 +81,26 @@ pub struct Usage {
     pub reasoning_tokens: u64,
 }
 
+/// Why a response failed, one variant per thing the caller can do about it.
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
-    #[error("authentication failed: {0}")]
-    Auth(String),
+    #[error("authentication failed: {message}")]
+    Auth { message: String },
 
-    #[error("rate limited: {0}")]
-    RateLimited(String),
+    #[error("quota exceeded: {message}")]
+    QuotaExceeded { message: String },
 
-    #[error("context too long: {0}")]
-    ContextTooLong(String),
+    #[error("rate limited: {message}")]
+    RateLimited {
+        message: String,
+        retry_after: Option<Duration>,
+    },
+
+    #[error("context too long: {message}")]
+    ContextTooLong { message: String },
+
+    #[error("model unavailable: {message}")]
+    Unavailable { message: String },
 
     #[error("network error: {source}")]
     Network {
@@ -97,8 +108,24 @@ pub enum ProviderError {
         source: Box<dyn Error + Send + Sync>,
     },
 
-    #[error("invalid response: {0}")]
-    InvalidResponse(String),
+    #[error("stream ended before the response was complete")]
+    StreamClosed,
+
+    #[error("no data from the model within the idle timeout")]
+    Timeout,
+
+    #[error("response incomplete: {reason}")]
+    Incomplete { reason: String },
+
+    #[error("invalid response: {source}")]
+    InvalidResponse {
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+
+    /// An error from the model service that fits no other variant.
+    #[error("model service error: {message}")]
+    Unknown { message: String },
 }
 
 #[cfg(test)]
