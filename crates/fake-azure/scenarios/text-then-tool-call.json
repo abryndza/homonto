@@ -1,0 +1,214 @@
+{
+ "replies": [
+  {
+   "stream": {
+    "steps": [
+     {
+      "event": {
+       "event": "response.created",
+       "data": "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_h01\",\"object\":\"response\",\"created_at\":1796061707,\"status\":\"in_progress\",\"access_programs\":null,\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"gpt-5-mini\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"in_memory\",\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"low\",\"mode\":\"standard\",\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"auto\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"medium\"},\"tool_choice\":\"auto\",\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"input_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"output_tokens\":0,\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"total_tokens\":0},\"web_search\":{\"num_requests\":0}},\"tools\":[{\"type\":\"function\",\"description\":\"Read a file\",\"name\":\"read\",\"output_schema\":null,\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"additionalProperties\":false},\"strict\":true}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.in_progress",
+       "data": "{\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_h01\",\"object\":\"response\",\"created_at\":1796061707,\"status\":\"in_progress\",\"access_programs\":null,\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"gpt-5-mini\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"in_memory\",\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"low\",\"mode\":\"standard\",\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"auto\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"medium\"},\"tool_choice\":\"auto\",\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"input_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"output_tokens\":0,\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"total_tokens\":0},\"web_search\":{\"num_requests\":0}},\"tools\":[{\"type\":\"function\",\"description\":\"Read a file\",\"name\":\"read\",\"output_schema\":null,\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"additionalProperties\":false},\"strict\":true}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.added",
+       "data": "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"rs_h01\",\"type\":\"reasoning\",\"content\":[],\"encrypted_content\":\"ENCRYPTED_REASONING_PLACEHOLDER_h01\",\"summary\":[]},\"output_index\":0,\"sequence_number\":2}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.done",
+       "data": "{\"type\":\"response.output_item.done\",\"item\":{\"id\":\"rs_h01\",\"type\":\"reasoning\",\"content\":[],\"encrypted_content\":\"ENCRYPTED_REASONING_PLACEHOLDER_h02\",\"summary\":[]},\"output_index\":0,\"sequence_number\":3}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.added",
+       "data": "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"msg_h01\",\"type\":\"message\",\"status\":\"in_progress\",\"content\":[],\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":4}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.content_part.added",
+       "data": "{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"msg_h01\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":5}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"I\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":6}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" will\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":7}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" read\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":8}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" the\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":9}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" file\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":10}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" src\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":11}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"/main\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":12}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\".rs\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":13}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" and\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":14}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" then\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":15}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" report\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxx\",\"output_index\":1,\"sequence_number\":16}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" its\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":17}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" contents\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxx\",\"output_index\":1,\"sequence_number\":18}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"msg_h01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":19}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.done",
+       "data": "{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"msg_h01\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":20,\"text\":\"I will read the file src/main.rs and then report its contents.\"}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.content_part.done",
+       "data": "{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"msg_h01\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"I will read the file src/main.rs and then report its contents.\"},\"sequence_number\":21}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.done",
+       "data": "{\"type\":\"response.output_item.done\",\"item\":{\"id\":\"msg_h01\",\"type\":\"message\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"I will read the file src/main.rs and then report its contents.\"}],\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":22}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.added",
+       "data": "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"fc_h01\",\"type\":\"function_call\",\"status\":\"in_progress\",\"arguments\":\"\",\"call_id\":\"call_h01\",\"name\":\"read\"},\"output_index\":2,\"sequence_number\":23}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.function_call_arguments.delta",
+       "data": "{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"\",\"item_id\":\"fc_h01\",\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":2,\"sequence_number\":24}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.function_call_arguments.delta",
+       "data": "{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"path\",\"item_id\":\"fc_h01\",\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":2,\"sequence_number\":25}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.function_call_arguments.delta",
+       "data": "{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\":\\\"\",\"item_id\":\"fc_h01\",\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":2,\"sequence_number\":26}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.function_call_arguments.delta",
+       "data": "{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"src\",\"item_id\":\"fc_h01\",\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":2,\"sequence_number\":27}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.function_call_arguments.delta",
+       "data": "{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"/main\",\"item_id\":\"fc_h01\",\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":2,\"sequence_number\":28}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.function_call_arguments.delta",
+       "data": "{\"type\":\"response.function_call_arguments.delta\",\"delta\":\".rs\",\"item_id\":\"fc_h01\",\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":2,\"sequence_number\":29}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.function_call_arguments.delta",
+       "data": "{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"}\",\"item_id\":\"fc_h01\",\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":2,\"sequence_number\":30}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.function_call_arguments.done",
+       "data": "{\"type\":\"response.function_call_arguments.done\",\"arguments\":\"{\\\"path\\\":\\\"src/main.rs\\\"}\",\"item_id\":\"fc_h01\",\"output_index\":2,\"sequence_number\":31}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.done",
+       "data": "{\"type\":\"response.output_item.done\",\"item\":{\"id\":\"fc_h01\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"path\\\":\\\"src/main.rs\\\"}\",\"call_id\":\"call_h01\",\"name\":\"read\"},\"output_index\":2,\"sequence_number\":32}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.completed",
+       "data": "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_h01\",\"object\":\"response\",\"created_at\":1796061707,\"status\":\"completed\",\"access_programs\":null,\"background\":false,\"completed_at\":1796061708,\"content_filters\":[{\"blocked\":false,\"source_type\":\"prompt\",\"content_filter_raw\":[],\"content_filter_results\":{\"hate\":{\"filtered\":false,\"severity\":\"safe\"},\"sexual\":{\"filtered\":false,\"severity\":\"safe\"},\"violence\":{\"filtered\":false,\"severity\":\"safe\"},\"self_harm\":{\"filtered\":false,\"severity\":\"safe\"},\"jailbreak\":{\"detected\":false,\"filtered\":false}},\"content_filter_offsets\":{\"start_offset\":0,\"end_offset\":117,\"check_offset\":0}},{\"blocked\":false,\"source_type\":\"completion\",\"content_filter_raw\":[],\"content_filter_results\":{\"protected_material_code\":{\"detected\":false,\"filtered\":false},\"protected_material_text\":{\"detected\":false,\"filtered\":false},\"hate\":{\"filtered\":false,\"severity\":\"safe\"},\"sexual\":{\"filtered\":false,\"severity\":\"safe\"},\"violence\":{\"filtered\":false,\"severity\":\"safe\"},\"self_harm\":{\"filtered\":false,\"severity\":\"safe\"}},\"content_filter_offsets\":{\"start_offset\":0,\"end_offset\":385,\"check_offset\":0}}],\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"gpt-5-mini\",\"moderation\":null,\"output\":[{\"id\":\"rs_h01\",\"type\":\"reasoning\",\"content\":[],\"encrypted_content\":\"ENCRYPTED_REASONING_PLACEHOLDER_h03\",\"summary\":[]},{\"id\":\"msg_h01\",\"type\":\"message\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"I will read the file src/main.rs and then report its contents.\"}],\"role\":\"assistant\"},{\"id\":\"fc_h01\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"path\\\":\\\"src/main.rs\\\"}\",\"call_id\":\"call_h01\",\"name\":\"read\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"in_memory\",\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"low\",\"mode\":\"standard\",\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"medium\"},\"tool_choice\":\"auto\",\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"input_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"output_tokens\":0,\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"total_tokens\":0},\"web_search\":{\"num_requests\":0}},\"tools\":[{\"type\":\"function\",\"description\":\"Read a file\",\"name\":\"read\",\"output_schema\":null,\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"additionalProperties\":false},\"strict\":true}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":59,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens\":106,\"output_tokens_details\":{\"reasoning_tokens\":64},\"total_tokens\":165},\"user\":null,\"metadata\":{}},\"sequence_number\":33}"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

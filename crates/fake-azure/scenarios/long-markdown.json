@@ -1,0 +1,646 @@
+{
+ "replies": [
+  {
+   "stream": {
+    "steps": [
+     {
+      "event": {
+       "event": "response.created",
+       "data": "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_l01\",\"object\":\"response\",\"created_at\":1796061889,\"status\":\"in_progress\",\"access_programs\":null,\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"gpt-5-mini\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"in_memory\",\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"low\",\"mode\":\"standard\",\"summary\":\"detailed\"},\"safety_identifier\":null,\"service_tier\":\"auto\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"medium\"},\"tool_choice\":\"auto\",\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"input_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"output_tokens\":0,\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"total_tokens\":0},\"web_search\":{\"num_requests\":0}},\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.in_progress",
+       "data": "{\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_l01\",\"object\":\"response\",\"created_at\":1796061889,\"status\":\"in_progress\",\"access_programs\":null,\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"gpt-5-mini\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"in_memory\",\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"low\",\"mode\":\"standard\",\"summary\":\"detailed\"},\"safety_identifier\":null,\"service_tier\":\"auto\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"medium\"},\"tool_choice\":\"auto\",\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"input_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"output_tokens\":0,\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"total_tokens\":0},\"web_search\":{\"num_requests\":0}},\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.added",
+       "data": "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"rs_l01\",\"type\":\"reasoning\",\"content\":[],\"encrypted_content\":\"ENCRYPTED_REASONING_PLACEHOLDER_l01\",\"summary\":[]},\"output_index\":0,\"sequence_number\":2}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.done",
+       "data": "{\"type\":\"response.output_item.done\",\"item\":{\"id\":\"rs_l01\",\"type\":\"reasoning\",\"content\":[],\"encrypted_content\":\"ENCRYPTED_REASONING_PLACEHOLDER_l02\",\"summary\":[]},\"output_index\":0,\"sequence_number\":3}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.added",
+       "data": "{\"type\":\"response.output_item.added\",\"item\":{\"id\":\"msg_l01\",\"type\":\"message\",\"status\":\"in_progress\",\"content\":[],\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":4}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.content_part.added",
+       "data": "{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"msg_l01\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":5}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"W\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":6}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"łas\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":7}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ność\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":8}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" (\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":9}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ownership\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxx\",\"output_index\":1,\"sequence_number\":10}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\")\\n\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":11}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"-\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":12}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" W\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":13}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Rust\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":14}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" każdy\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":15}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" warto\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":16}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ść\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":17}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" ma\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":18}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" dokład\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxx\",\"output_index\":1,\"sequence_number\":19}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"nie\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":20}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" jed\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":21}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"nego wła\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxx\",\"output_index\":1,\"sequence_number\":22}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ścic\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":23}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"iela (\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":24}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ownera\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":25}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"), zm\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":26}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ienną\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":27}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\", która\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxx\",\"output_index\":1,\"sequence_number\":28}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" jest odpowiedzial\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":29}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"na za zw\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxx\",\"output_index\":1,\"sequence_number\":30}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"olnienie zas\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxx\",\"output_index\":1,\"sequence_number\":31}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"obów.\\n\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":32}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"- Gdy\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":33}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" właściciel\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxx\",\"output_index\":1,\"sequence_number\":34}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" wychodzi poza zakres\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":35}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" (scope), warto\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":36}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ść jest automaty\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"\",\"output_index\":1,\"sequence_number\":37}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"cznie zwalniana\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":38}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" (drop).\\n- Pr\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxx\",\"output_index\":1,\"sequence_number\":39}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"zeniesienie własności\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":40}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" (move) powoduje,\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":41}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" że poprzed\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxx\",\"output_index\":1,\"sequence_number\":42}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"nia zmienna nie może już\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxx\",\"output_index\":1,\"sequence_number\":43}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" być używana (kompilator\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxx\",\"output_index\":1,\"sequence_number\":44}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" zg\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":45}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"łosi błąd).\\n\\nPo\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":46}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"życzanie (borrowing)\\n-\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":47}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Rust pozwala na pożyczanie refer\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":48}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"encji do wartości zamiast przenoszenia\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":49}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" własności.\\n- Są dwa\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":50}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" rodzaje pożyczania: niemutujące (&\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":51}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"T) i mutujące\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxx\",\"output_index\":1,\"sequence_number\":52}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" (&mut T).\\n- W czasie działania programu można mieć\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":53}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" wiele niemutujących\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":54}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" referencji do tej samej wartości, ale tylko jedną\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":55}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" mutującą\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxx\",\"output_index\":1,\"sequence_number\":56}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" i żadnych niemutujących równocześnie\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":57}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" z mutującą.\\n\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxx\",\"output_index\":1,\"sequence_number\":58}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"- System pożyczek jest sprawdzany w czasie kompil\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":59}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"acji (\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":60}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"borrow checker), co zapobiega wielu klasom błęd\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":61}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ów (data\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxx\",\"output_index\":1,\"sequence_number\":62}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" races, dangling pointers).\\n\\nZasady klucz\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxx\",\"output_index\":1,\"sequence_number\":63}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"owe (skrót)\\n\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxx\",\"output_index\":1,\"sequence_number\":64}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"- Każda wartość ma jednego właścic\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":65}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"iela.\\n- Move — przeniesienie własności bez kopi\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":66}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"owania dla typów niekopiowalnych.\\n- Borrow\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxx\",\"output_index\":1,\"sequence_number\":67}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" — przekazanie referencji bez zmiany właściciela\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"\",\"output_index\":1,\"sequence_number\":68}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\".\\n- Tylko jedna mutująca referencja w d\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxx\",\"output_index\":1,\"sequence_number\":69}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"anym czasie lub wiele niemutujących.\\n\\nPrzykłady\\n\\n\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":70}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"Przykład 1: move (przeniesienie włas\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":71}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ności)\\n```rust\\nfn main() {\\n    let s\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":72}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"1 = String::from(\\\"hello\\\");\\n    let s2 =\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxx\",\"output_index\":1,\"sequence_number\":73}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" s1; // s1 zostaje przeniesione\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":74}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" do s2\\n    // println!(\\\"{}\\\", s1); //\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":75}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" błąd: użycie po przeniesieniu\\n\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":76}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"    println!(\\\"{}\\\", s2);\\n}\\n```\\n\\n\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":77}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"Przykład 2: borrowing (pożyczanie) mut\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":78}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"owalne vs niemutowalne\\n```rust\\nfn\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":79}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" main() {\\n    let mut s = String::from(\\\"hi\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxx\",\"output_index\":1,\"sequence_number\":80}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"\\\");\\n    let r1 = &s; // niemutujące\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":81}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" pożyczanie\\n    let r2 = &s; //\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":82}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" kolejne niemutujące ok\\n    println!(\\\"{} {}\\\", r\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":83}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"1, r2);\\n    let r3 = &mut s\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxx\",\"output_index\":1,\"sequence_number\":84}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"; // błąd gdy r1/r2 byłyby\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxx\",\"output_index\":1,\"sequence_number\":85}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" użyte dalej równocześnie\\n    r3.push_str\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxx\",\"output_index\":1,\"sequence_number\":86}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"(\\\" there\\\");\\n    println!(\\\"{}\\\", r3);\\n}\\n```\\n\\nTabela\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":87}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" podsumowująca\\n\\n| Koncept        | Co wym\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxx\",\"output_index\":1,\"sequence_number\":88}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"usza / efekt                             |\\n|----------------|--------------------------------------------------|\\n|\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":89}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Ownership      | Jeden właściciel; drop gdy poza\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":90}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" zakresem         |\\n| Move           |\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":91}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Przeniesienie własności; stara\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":92}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" zmienna nieużywalna|\\n| Borrow (&T)\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":93}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"    | Wiele niemutujących referencji jednocześnie\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":94}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"      |\\n| Borrow (&mut)  |\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxx\",\"output_index\":1,\"sequence_number\":95}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Jedna mutująca referencja, żad\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"x\",\"output_index\":1,\"sequence_number\":96}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"nych niemutujących  |\\n\\nWnioski\\n- Ownership + borrowing\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxx\",\"output_index\":1,\"sequence_number\":97}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" to model zarządzania pamięcią bez garbage collectora.\\n-\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxx\",\"output_index\":1,\"sequence_number\":98}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" Dzięki regułom kompilator zapewnia bezpieczeństwo i\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":99}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" brak wycieków/dangling pointerów przy zachowaniu\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxxxxxxxxxxxxx\",\"output_index\":1,\"sequence_number\":100}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.delta",
+       "data": "{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" wydajności.\",\"item_id\":\"msg_l01\",\"logprobs\":[],\"obfuscation\":\"xxxx\",\"output_index\":1,\"sequence_number\":101}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_text.done",
+       "data": "{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"msg_l01\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":102,\"text\":\"Własność (ownership)\\n- W Rust każdy wartość ma dokładnie jednego właściciela (ownera), zmienną, która jest odpowiedzialna za zwolnienie zasobów.\\n- Gdy właściciel wychodzi poza zakres (scope), wartość jest automatycznie zwalniana (drop).\\n- Przeniesienie własności (move) powoduje, że poprzednia zmienna nie może już być używana (kompilator zgłosi błąd).\\n\\nPożyczanie (borrowing)\\n- Rust pozwala na pożyczanie referencji do wartości zamiast przenoszenia własności.\\n- Są dwa rodzaje pożyczania: niemutujące (&T) i mutujące (&mut T).\\n- W czasie działania programu można mieć wiele niemutujących referencji do tej samej wartości, ale tylko jedną mutującą i żadnych niemutujących równocześnie z mutującą.\\n- System pożyczek jest sprawdzany w czasie kompilacji (borrow checker), co zapobiega wielu klasom błędów (data races, dangling pointers).\\n\\nZasady kluczowe (skrót)\\n- Każda wartość ma jednego właściciela.\\n- Move — przeniesienie własności bez kopiowania dla typów niekopiowalnych.\\n- Borrow — przekazanie referencji bez zmiany właściciela.\\n- Tylko jedna mutująca referencja w danym czasie lub wiele niemutujących.\\n\\nPrzykłady\\n\\nPrzykład 1: move (przeniesienie własności)\\n```rust\\nfn main() {\\n    let s1 = String::from(\\\"hello\\\");\\n    let s2 = s1; // s1 zostaje przeniesione do s2\\n    // println!(\\\"{}\\\", s1); // błąd: użycie po przeniesieniu\\n    println!(\\\"{}\\\", s2);\\n}\\n```\\n\\nPrzykład 2: borrowing (pożyczanie) mutowalne vs niemutowalne\\n```rust\\nfn main() {\\n    let mut s = String::from(\\\"hi\\\");\\n    let r1 = &s; // niemutujące pożyczanie\\n    let r2 = &s; // kolejne niemutujące ok\\n    println!(\\\"{} {}\\\", r1, r2);\\n    let r3 = &mut s; // błąd gdy r1/r2 byłyby użyte dalej równocześnie\\n    r3.push_str(\\\" there\\\");\\n    println!(\\\"{}\\\", r3);\\n}\\n```\\n\\nTabela podsumowująca\\n\\n| Koncept        | Co wymusza / efekt                             |\\n|----------------|--------------------------------------------------|\\n| Ownership      | Jeden właściciel; drop gdy poza zakresem         |\\n| Move           | Przeniesienie własności; stara zmienna nieużywalna|\\n| Borrow (&T)    | Wiele niemutujących referencji jednocześnie      |\\n| Borrow (&mut)  | Jedna mutująca referencja, żadnych niemutujących  |\\n\\nWnioski\\n- Ownership + borrowing to model zarządzania pamięcią bez garbage collectora.\\n- Dzięki regułom kompilator zapewnia bezpieczeństwo i brak wycieków/dangling pointerów przy zachowaniu wydajności.\"}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.content_part.done",
+       "data": "{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"msg_l01\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Własność (ownership)\\n- W Rust każdy wartość ma dokładnie jednego właściciela (ownera), zmienną, która jest odpowiedzialna za zwolnienie zasobów.\\n- Gdy właściciel wychodzi poza zakres (scope), wartość jest automatycznie zwalniana (drop).\\n- Przeniesienie własności (move) powoduje, że poprzednia zmienna nie może już być używana (kompilator zgłosi błąd).\\n\\nPożyczanie (borrowing)\\n- Rust pozwala na pożyczanie referencji do wartości zamiast przenoszenia własności.\\n- Są dwa rodzaje pożyczania: niemutujące (&T) i mutujące (&mut T).\\n- W czasie działania programu można mieć wiele niemutujących referencji do tej samej wartości, ale tylko jedną mutującą i żadnych niemutujących równocześnie z mutującą.\\n- System pożyczek jest sprawdzany w czasie kompilacji (borrow checker), co zapobiega wielu klasom błędów (data races, dangling pointers).\\n\\nZasady kluczowe (skrót)\\n- Każda wartość ma jednego właściciela.\\n- Move — przeniesienie własności bez kopiowania dla typów niekopiowalnych.\\n- Borrow — przekazanie referencji bez zmiany właściciela.\\n- Tylko jedna mutująca referencja w danym czasie lub wiele niemutujących.\\n\\nPrzykłady\\n\\nPrzykład 1: move (przeniesienie własności)\\n```rust\\nfn main() {\\n    let s1 = String::from(\\\"hello\\\");\\n    let s2 = s1; // s1 zostaje przeniesione do s2\\n    // println!(\\\"{}\\\", s1); // błąd: użycie po przeniesieniu\\n    println!(\\\"{}\\\", s2);\\n}\\n```\\n\\nPrzykład 2: borrowing (pożyczanie) mutowalne vs niemutowalne\\n```rust\\nfn main() {\\n    let mut s = String::from(\\\"hi\\\");\\n    let r1 = &s; // niemutujące pożyczanie\\n    let r2 = &s; // kolejne niemutujące ok\\n    println!(\\\"{} {}\\\", r1, r2);\\n    let r3 = &mut s; // błąd gdy r1/r2 byłyby użyte dalej równocześnie\\n    r3.push_str(\\\" there\\\");\\n    println!(\\\"{}\\\", r3);\\n}\\n```\\n\\nTabela podsumowująca\\n\\n| Koncept        | Co wymusza / efekt                             |\\n|----------------|--------------------------------------------------|\\n| Ownership      | Jeden właściciel; drop gdy poza zakresem         |\\n| Move           | Przeniesienie własności; stara zmienna nieużywalna|\\n| Borrow (&T)    | Wiele niemutujących referencji jednocześnie      |\\n| Borrow (&mut)  | Jedna mutująca referencja, żadnych niemutujących  |\\n\\nWnioski\\n- Ownership + borrowing to model zarządzania pamięcią bez garbage collectora.\\n- Dzięki regułom kompilator zapewnia bezpieczeństwo i brak wycieków/dangling pointerów przy zachowaniu wydajności.\"},\"sequence_number\":103}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.output_item.done",
+       "data": "{\"type\":\"response.output_item.done\",\"item\":{\"id\":\"msg_l01\",\"type\":\"message\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Własność (ownership)\\n- W Rust każdy wartość ma dokładnie jednego właściciela (ownera), zmienną, która jest odpowiedzialna za zwolnienie zasobów.\\n- Gdy właściciel wychodzi poza zakres (scope), wartość jest automatycznie zwalniana (drop).\\n- Przeniesienie własności (move) powoduje, że poprzednia zmienna nie może już być używana (kompilator zgłosi błąd).\\n\\nPożyczanie (borrowing)\\n- Rust pozwala na pożyczanie referencji do wartości zamiast przenoszenia własności.\\n- Są dwa rodzaje pożyczania: niemutujące (&T) i mutujące (&mut T).\\n- W czasie działania programu można mieć wiele niemutujących referencji do tej samej wartości, ale tylko jedną mutującą i żadnych niemutujących równocześnie z mutującą.\\n- System pożyczek jest sprawdzany w czasie kompilacji (borrow checker), co zapobiega wielu klasom błędów (data races, dangling pointers).\\n\\nZasady kluczowe (skrót)\\n- Każda wartość ma jednego właściciela.\\n- Move — przeniesienie własności bez kopiowania dla typów niekopiowalnych.\\n- Borrow — przekazanie referencji bez zmiany właściciela.\\n- Tylko jedna mutująca referencja w danym czasie lub wiele niemutujących.\\n\\nPrzykłady\\n\\nPrzykład 1: move (przeniesienie własności)\\n```rust\\nfn main() {\\n    let s1 = String::from(\\\"hello\\\");\\n    let s2 = s1; // s1 zostaje przeniesione do s2\\n    // println!(\\\"{}\\\", s1); // błąd: użycie po przeniesieniu\\n    println!(\\\"{}\\\", s2);\\n}\\n```\\n\\nPrzykład 2: borrowing (pożyczanie) mutowalne vs niemutowalne\\n```rust\\nfn main() {\\n    let mut s = String::from(\\\"hi\\\");\\n    let r1 = &s; // niemutujące pożyczanie\\n    let r2 = &s; // kolejne niemutujące ok\\n    println!(\\\"{} {}\\\", r1, r2);\\n    let r3 = &mut s; // błąd gdy r1/r2 byłyby użyte dalej równocześnie\\n    r3.push_str(\\\" there\\\");\\n    println!(\\\"{}\\\", r3);\\n}\\n```\\n\\nTabela podsumowująca\\n\\n| Koncept        | Co wymusza / efekt                             |\\n|----------------|--------------------------------------------------|\\n| Ownership      | Jeden właściciel; drop gdy poza zakresem         |\\n| Move           | Przeniesienie własności; stara zmienna nieużywalna|\\n| Borrow (&T)    | Wiele niemutujących referencji jednocześnie      |\\n| Borrow (&mut)  | Jedna mutująca referencja, żadnych niemutujących  |\\n\\nWnioski\\n- Ownership + borrowing to model zarządzania pamięcią bez garbage collectora.\\n- Dzięki regułom kompilator zapewnia bezpieczeństwo i brak wycieków/dangling pointerów przy zachowaniu wydajności.\"}],\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":104}"
+      }
+     },
+     {
+      "event": {
+       "event": "response.completed",
+       "data": "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_l01\",\"object\":\"response\",\"created_at\":1796061889,\"status\":\"completed\",\"access_programs\":null,\"background\":false,\"completed_at\":1796061897,\"content_filters\":[{\"blocked\":false,\"source_type\":\"prompt\",\"content_filter_raw\":[],\"content_filter_results\":{\"hate\":{\"filtered\":false,\"severity\":\"safe\"},\"sexual\":{\"filtered\":false,\"severity\":\"safe\"},\"violence\":{\"filtered\":false,\"severity\":\"safe\"},\"self_harm\":{\"filtered\":false,\"severity\":\"safe\"},\"jailbreak\":{\"detected\":false,\"filtered\":false}},\"content_filter_offsets\":{\"start_offset\":0,\"end_offset\":1286,\"check_offset\":0}},{\"blocked\":false,\"source_type\":\"completion\",\"content_filter_raw\":[],\"content_filter_results\":{\"protected_material_code\":{\"detected\":false,\"filtered\":false},\"protected_material_text\":{\"detected\":false,\"filtered\":false},\"hate\":{\"filtered\":false,\"severity\":\"safe\"},\"sexual\":{\"filtered\":false,\"severity\":\"safe\"},\"violence\":{\"filtered\":false,\"severity\":\"safe\"},\"self_harm\":{\"filtered\":false,\"severity\":\"safe\"}},\"content_filter_offsets\":{\"start_offset\":0,\"end_offset\":3305,\"check_offset\":0}}],\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"gpt-5-mini\",\"moderation\":null,\"output\":[{\"id\":\"rs_l01\",\"type\":\"reasoning\",\"content\":[],\"encrypted_content\":\"ENCRYPTED_REASONING_PLACEHOLDER_l03\",\"summary\":[]},{\"id\":\"msg_l01\",\"type\":\"message\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"Własność (ownership)\\n- W Rust każdy wartość ma dokładnie jednego właściciela (ownera), zmienną, która jest odpowiedzialna za zwolnienie zasobów.\\n- Gdy właściciel wychodzi poza zakres (scope), wartość jest automatycznie zwalniana (drop).\\n- Przeniesienie własności (move) powoduje, że poprzednia zmienna nie może już być używana (kompilator zgłosi błąd).\\n\\nPożyczanie (borrowing)\\n- Rust pozwala na pożyczanie referencji do wartości zamiast przenoszenia własności.\\n- Są dwa rodzaje pożyczania: niemutujące (&T) i mutujące (&mut T).\\n- W czasie działania programu można mieć wiele niemutujących referencji do tej samej wartości, ale tylko jedną mutującą i żadnych niemutujących równocześnie z mutującą.\\n- System pożyczek jest sprawdzany w czasie kompilacji (borrow checker), co zapobiega wielu klasom błędów (data races, dangling pointers).\\n\\nZasady kluczowe (skrót)\\n- Każda wartość ma jednego właściciela.\\n- Move — przeniesienie własności bez kopiowania dla typów niekopiowalnych.\\n- Borrow — przekazanie referencji bez zmiany właściciela.\\n- Tylko jedna mutująca referencja w danym czasie lub wiele niemutujących.\\n\\nPrzykłady\\n\\nPrzykład 1: move (przeniesienie własności)\\n```rust\\nfn main() {\\n    let s1 = String::from(\\\"hello\\\");\\n    let s2 = s1; // s1 zostaje przeniesione do s2\\n    // println!(\\\"{}\\\", s1); // błąd: użycie po przeniesieniu\\n    println!(\\\"{}\\\", s2);\\n}\\n```\\n\\nPrzykład 2: borrowing (pożyczanie) mutowalne vs niemutowalne\\n```rust\\nfn main() {\\n    let mut s = String::from(\\\"hi\\\");\\n    let r1 = &s; // niemutujące pożyczanie\\n    let r2 = &s; // kolejne niemutujące ok\\n    println!(\\\"{} {}\\\", r1, r2);\\n    let r3 = &mut s; // błąd gdy r1/r2 byłyby użyte dalej równocześnie\\n    r3.push_str(\\\" there\\\");\\n    println!(\\\"{}\\\", r3);\\n}\\n```\\n\\nTabela podsumowująca\\n\\n| Koncept        | Co wymusza / efekt                             |\\n|----------------|--------------------------------------------------|\\n| Ownership      | Jeden właściciel; drop gdy poza zakresem         |\\n| Move           | Przeniesienie własności; stara zmienna nieużywalna|\\n| Borrow (&T)    | Wiele niemutujących referencji jednocześnie      |\\n| Borrow (&mut)  | Jedna mutująca referencja, żadnych niemutujących  |\\n\\nWnioski\\n- Ownership + borrowing to model zarządzania pamięcią bez garbage collectora.\\n- Dzięki regułom kompilator zapewnia bezpieczeństwo i brak wycieków/dangling pointerów przy zachowaniu wydajności.\"}],\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"in_memory\",\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"low\",\"mode\":\"standard\",\"summary\":\"detailed\"},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"medium\"},\"tool_choice\":\"auto\",\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"input_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"output_tokens\":0,\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0},\"total_tokens\":0},\"web_search\":{\"num_requests\":0}},\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":56,\"input_tokens_details\":{\"cache_write_tokens\":0,\"cached_tokens\":0},\"output_tokens\":906,\"output_tokens_details\":{\"reasoning_tokens\":192},\"total_tokens\":962},\"user\":null,\"metadata\":{}},\"sequence_number\":105}"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}
