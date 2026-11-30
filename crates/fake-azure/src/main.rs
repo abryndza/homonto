@@ -8,7 +8,7 @@ use std::{
 };
 
 use clap::Parser;
-use fake_azure::{API_KEY, FakeAzure, Scenario};
+use fake_azure::{API_KEY, FakeAzure, Record, Scenario};
 
 #[derive(Parser)]
 #[command(about = "A fake Azure OpenAI server for tests and manual runs of homonto")]
@@ -22,6 +22,9 @@ struct Args {
     /// After the last reply, start again from the first one.
     #[arg(long = "loop")]
     repeat: bool,
+    /// Print each request's body on stdout, one JSON Lines line per request.
+    #[arg(long)]
+    print_requests: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -54,13 +57,18 @@ fn run(args: &Args) -> Result<(), RunError> {
     if args.repeat {
         scenario = scenario.repeating();
     }
-    let server = FakeAzure::start_on(scenario, args.port)?;
+    let record = if args.print_requests {
+        Record::Stdout
+    } else {
+        Record::InMemory
+    };
+    let server = FakeAzure::start_on(scenario, args.port, record)?;
 
-    let mut stdout = io::stdout().lock();
-    writeln!(stdout, "listening on {}", server.url())?;
-    writeln!(stdout, "api key: {API_KEY}")?;
-    stdout.flush()?;
-    drop(stdout);
+    // On stderr, so stdout holds only the requests and `jq` can read it.
+    let mut stderr = io::stderr().lock();
+    writeln!(stderr, "listening on {}", server.url())?;
+    writeln!(stderr, "api key: {API_KEY}")?;
+    drop(stderr);
 
     Ok(server.wait()?)
 }
