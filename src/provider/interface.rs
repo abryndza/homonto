@@ -100,7 +100,9 @@ pub enum ProviderError {
     #[error("context too long: {message}")]
     ContextTooLong { message: String },
 
-    #[error("model unavailable: {message}")]
+    /// The model service answered 5xx or said the model is overloaded. The caller can't tell
+    /// the whole service from one model, and in both cases the action is to try again.
+    #[error("model service unavailable: {message}")]
     Unavailable { message: String },
 
     #[error("network error: {source}")]
@@ -109,10 +111,12 @@ pub enum ProviderError {
         source: Box<dyn Error + Send + Sync>,
     },
 
+    /// The connection ended mid-response. The caller can try again.
     #[error("stream ended before the response was complete")]
     StreamClosed,
 
-    #[error("no data from the model within the idle timeout")]
+    /// The model sent nothing for too long. The caller can try again.
+    #[error("no data from the model for too long")]
     Timeout,
 
     #[error("response incomplete: {reason}")]
