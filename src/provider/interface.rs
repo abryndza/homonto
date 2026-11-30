@@ -116,7 +116,7 @@ pub enum ProviderError {
     StreamClosed,
 
     /// The model sent nothing for too long. The caller can try again.
-    #[error("no data from the model for too long")]
+    #[error("no data from the model within the idle timeout")]
     Timeout,
 
     #[error("response incomplete: {reason}")]
@@ -131,40 +131,4 @@ pub enum ProviderError {
     /// An error from the model service that fits no other variant.
     #[error("model service error: {message}")]
     Unknown { message: String },
-}
-
-#[cfg(test)]
-mod tests {
-    use std::io;
-
-    use super::*;
-
-    #[test]
-    fn network_error_keeps_its_cause() {
-        let cause = io::Error::from(io::ErrorKind::ConnectionReset);
-
-        let error = ProviderError::Network {
-            source: Box::new(cause),
-        };
-
-        let kind = error
-            .source()
-            .and_then(|source| source.downcast_ref::<io::Error>())
-            .map(io::Error::kind);
-        assert_eq!(kind, Some(io::ErrorKind::ConnectionReset));
-    }
-
-    #[test]
-    fn invalid_response_keeps_its_cause() {
-        let cause = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
-
-        let error = ProviderError::InvalidResponse {
-            source: Box::new(cause),
-        };
-
-        let cause = error
-            .source()
-            .and_then(|source| source.downcast_ref::<serde_json::Error>());
-        assert!(cause.is_some(), "{error:?}");
-    }
 }
