@@ -1,3 +1,5 @@
+use std::{fs, path::PathBuf};
+
 use fake_azure::Scenario;
 
 #[test]
@@ -6,15 +8,8 @@ use fake_azure::Scenario;
     reason = "a plain test with no async runtime, so blocking reads block nothing"
 )]
 fn every_scenario_file_parses() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/scenarios");
-    let mut found = 0;
-
-    for entry in std::fs::read_dir(dir).expect("scenarios folder is readable") {
-        let path = entry.expect("folder entry is readable").path();
-        if path.extension().is_none_or(|extension| extension != "json") {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).expect("scenario file is readable");
+    for path in scenario_files() {
+        let text = fs::read_to_string(&path).expect("scenario file is readable");
         let parsed = serde_json::from_str::<Scenario>(&text);
         assert!(
             parsed.is_ok(),
@@ -22,8 +17,23 @@ fn every_scenario_file_parses() {
             path.display(),
             parsed.err()
         );
-        found += 1;
     }
+}
 
-    assert_eq!(found, 3, "expected 3 scenario files in {dir}");
+/// The JSON files in `scenarios/`. Fails when there are none, so a wrong folder can't
+/// make a test pass without checking anything.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a plain test with no async runtime, so blocking reads block nothing"
+)]
+#[expect(clippy::expect_used, reason = "a test helper; a failure fails the test")]
+fn scenario_files() -> Vec<PathBuf> {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/scenarios");
+    let files: Vec<PathBuf> = fs::read_dir(dir)
+        .expect("scenarios folder is readable")
+        .map(|entry| entry.expect("folder entry is readable").path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .collect();
+    assert!(!files.is_empty(), "no scenario files in {dir}");
+    files
 }
