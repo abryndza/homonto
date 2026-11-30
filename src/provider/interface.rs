@@ -95,3 +95,26 @@ pub enum ProviderError {
     #[error("invalid response: {0}")]
     InvalidResponse(String),
 }
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+    use std::io;
+
+    use super::*;
+
+    #[test]
+    fn network_error_keeps_its_cause() {
+        let cause = io::Error::from(io::ErrorKind::ConnectionReset);
+
+        let error = ProviderError::Network {
+            source: Box::new(cause),
+        };
+
+        let kind = error
+            .source()
+            .and_then(|source| source.downcast_ref::<io::Error>())
+            .map(io::Error::kind);
+        assert_eq!(kind, Some(io::ErrorKind::ConnectionReset));
+    }
+}
