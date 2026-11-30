@@ -26,13 +26,19 @@ fn every_scenario_file_parses() {
     clippy::disallowed_methods,
     reason = "a plain test with no async runtime, so blocking reads block nothing"
 )]
-#[expect(clippy::expect_used, reason = "a test helper; a failure fails the test")]
+#[expect(
+    clippy::expect_used,
+    reason = "a failed setup fails the test; clippy counts only the root package's tests/ as tests"
+)]
 fn scenario_files() -> Vec<PathBuf> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/scenarios");
     let files: Vec<PathBuf> = fs::read_dir(dir)
         .expect("scenarios folder is readable")
         .map(|entry| entry.expect("folder entry is readable").path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
         .collect();
     assert!(!files.is_empty(), "no scenario files in {dir}");
     files
