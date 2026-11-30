@@ -3386,6 +3386,20 @@ data: {"type":"response.completed","response":{"id":"resp_m01","object":"respons
 
 ```
 
+## Transcript 14: invalid API key (HTTP 401)
+
+Recorded on 2026-11-30: the request of transcript 1, sent with a key that isn't valid.
+
+Notes:
+- HTTP status **401**, before any stream, with `Content-Type: application/json`.
+- Unlike the 404 and 400 bodies, this one is compact JSON (one line, no trailing newline).
+- `error.code` is the **string** `"401"`, not a name like `DeploymentNotFound`. There is no `type` and no `param`.
+- The headers have no `x-ms-region` and no `Server: istio-envoy`, which the 404 and 400 responses had. Probably the key is checked at the gateway, before the request reaches the region.
+
+```json
+{"error":{"code":"401","message":"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource."}}
+```
+
 ## Experiments: sending history back
 
 ### Which input shapes are accepted
@@ -3419,7 +3433,7 @@ Conclusions: ids are optional, `summary` is required but may be `[]`, and user/a
 
 ## Error event shapes (from Codex tests, not recorded)
 
-We have no recorded `response.failed` events from Azure (HTTP errors before the stream are in transcripts 10 and 11). The following `response.failed` payloads come from the unit tests of `openai/codex` (`codex-rs/codex-api/src/sse/responses.rs`), with ids replaced. Each is sent as `event: response.failed\ndata: <json>\n\n`.
+We have no recorded `response.failed` events from Azure (HTTP errors before the stream are in transcripts 10, 11 and 14). The following `response.failed` payloads come from the unit tests of `openai/codex` (`codex-rs/codex-api/src/sse/responses.rs`), with ids replaced. Each is sent as `event: response.failed\ndata: <json>\n\n`.
 
 ```json
 {"type":"response.failed","sequence_number":3,"response":{"id":"resp_codex01","object":"response","created_at":1755041560,"status":"failed","background":false,"error":{"code":"rate_limit_exceeded","message":"Rate limit reached for gpt-5.1 in organization org-AAA on tokens per min (TPM): Limit 30000, Used 22999, Requested 12528. Please try again in 11.054s. Visit https://platform.openai.com/account/rate-limits to learn more."}, "usage":null,"user":null,"metadata":{}}}
