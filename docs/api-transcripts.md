@@ -761,7 +761,7 @@ Notes:
   3. `response.function_call_arguments.done`: the whole `arguments` string, `item_id`, `output_index`. No `name`.
   4. `response.output_item.done`: the whole item with `status` `completed` and the full `arguments` (`{"path":"src/main.rs"}`), `name` and `call_id`.
 - The 7 deltas concatenate to exactly `arguments` in `function_call_arguments.done` and in `output_item.done`. `arguments` is a JSON **string**, not an object. A single delta is not valid JSON.
-- This recording has one tool call. Several calls in one response (`parallel_tool_calls` is `true` by default) were not recorded.
+- This recording has one tool call. Several calls in one response (`parallel_tool_calls` is `true` by default) are in transcript 7.
 - `encrypted_content` differs between `output_item.added`, `output_item.done` and `response.completed` (placeholders `_d01`, `_d02`, `_d03`); the one to keep is in `output_item.done`.
 - Usage in `response.completed`: `input_tokens` 50, `output_tokens` 48, `output_tokens_details.reasoning_tokens` 0.
 
@@ -959,6 +959,393 @@ data: {"type":"response.incomplete","response":{"id":"resp_f01","object":"respon
 
 ```
 
+## Transcript 7: two function calls in one response (SSE)
+
+Recorded on 2026-11-30. The request has one tool spec, `read`, the same as in transcripts 3 and 4.
+
+Request:
+
+```json
+{"model":"gpt-5-mini","input":"Read src/main.rs and src/lib.rs and tell me what they do.","stream":true,"store":false,"tools":[{"type":"function","name":"read","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"reasoning":{"effort":"low"},"include":["reasoning.encrypted_content"]}
+```
+
+Notes:
+- 13 events. LF only, no `[DONE]` sentinel. The stream ends after `response.completed`. As a fixture file, the bytes are exactly the content of the block below.
+- Output items: `rs_g01` (reasoning, `output_index` 0), then two `function_call` items: `fc_g01` (`output_index` 1, `src/main.rs`) and `fc_g02` (`output_index` 2, `src/lib.rs`), each with its own `call_id` (`call_g01`, `call_g02`).
+- The calls come one after the other, not interleaved: all events of `fc_g01` (`output_item.added`, delta, `function_call_arguments.done`, `output_item.done`) come before `output_item.added` of `fc_g02`.
+- Here each call has **one** `function_call_arguments.delta` with the whole `arguments` string. In transcripts 4, 8 and 9 the same arguments come in 7 pieces. Both must work.
+- Usage in `response.completed`: `input_tokens` 54, `output_tokens` 134, `reasoning_tokens` 64.
+- `encrypted_content` placeholders: `_g01` (`added`), `_g02` (`done`), `_g03` (`response.completed`).
+
+```text
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_g01","object":"response","created_at":1796061705,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_g01","object":"response","created_at":1796061705,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"rs_g01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_g01","summary":[]},"output_index":0,"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"rs_g01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_g02","summary":[]},"output_index":0,"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"fc_g01","type":"function_call","status":"in_progress","arguments":"","call_id":"call_g01","name":"read"},"output_index":1,"sequence_number":4}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"{\"path\":\"src/main.rs\"}","item_id":"fc_g01","obfuscation":"xxxxxxxxxx","output_index":1,"sequence_number":5}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","arguments":"{\"path\":\"src/main.rs\"}","item_id":"fc_g01","output_index":1,"sequence_number":6}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"fc_g01","type":"function_call","status":"completed","arguments":"{\"path\":\"src/main.rs\"}","call_id":"call_g01","name":"read"},"output_index":1,"sequence_number":7}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"fc_g02","type":"function_call","status":"in_progress","arguments":"","call_id":"call_g02","name":"read"},"output_index":2,"sequence_number":8}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"{\"path\":\"src/lib.rs\"}","item_id":"fc_g02","obfuscation":"xxxxxxxxxxx","output_index":2,"sequence_number":9}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","arguments":"{\"path\":\"src/lib.rs\"}","item_id":"fc_g02","output_index":2,"sequence_number":10}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"fc_g02","type":"function_call","status":"completed","arguments":"{\"path\":\"src/lib.rs\"}","call_id":"call_g02","name":"read"},"output_index":2,"sequence_number":11}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_g01","object":"response","created_at":1796061705,"status":"completed","access_programs":null,"background":false,"completed_at":1796061707,"content_filters":[{"blocked":false,"source_type":"prompt","content_filter_raw":[],"content_filter_results":{"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"},"jailbreak":{"detected":false,"filtered":false}},"content_filter_offsets":{"start_offset":0,"end_offset":90,"check_offset":0}},{"blocked":false,"source_type":"completion","content_filter_raw":[],"content_filter_results":{"protected_material_code":{"detected":false,"filtered":false},"protected_material_text":{"detected":false,"filtered":false},"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"}},"content_filter_offsets":{"start_offset":0,"end_offset":540,"check_offset":0}}],"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[{"id":"rs_g01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_g03","summary":[]},{"id":"fc_g01","type":"function_call","status":"completed","arguments":"{\"path\":\"src/main.rs\"}","call_id":"call_g01","name":"read"},{"id":"fc_g02","type":"function_call","status":"completed","arguments":"{\"path\":\"src/lib.rs\"}","call_id":"call_g02","name":"read"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":54,"input_tokens_details":{"cache_write_tokens":0,"cached_tokens":0},"output_tokens":134,"output_tokens_details":{"reasoning_tokens":64},"total_tokens":188},"user":null,"metadata":{}},"sequence_number":12}
+
+```
+
+## Transcript 8: text, then a function call (SSE)
+
+Recorded on 2026-11-30. The prompt asks the model to say what it will do before it reads the file. The request has one tool spec, `read`, the same as in transcripts 3 and 4.
+
+Request:
+
+```json
+{"model":"gpt-5-mini","input":"First tell me in one short sentence what you are going to do, then read src/main.rs.","stream":true,"store":false,"tools":[{"type":"function","name":"read","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"reasoning":{"effort":"low"},"include":["reasoning.encrypted_content"]}
+```
+
+Notes:
+- 34 events. LF only, no `[DONE]` sentinel. The stream ends after `response.completed`. As a fixture file, the bytes are exactly the content of the block below.
+- Output items in order: `rs_h01` (reasoning, `output_index` 0), `msg_h01` (message, `output_index` 1), `fc_h01` (function call, `output_index` 2). The message is finished (`output_item.done`, `status` `completed`) before the function call starts.
+- The 14 `response.output_text.delta` deltas concatenate to exactly the text in `output_text.done`: `I will read the file src/main.rs and then report its contents.`
+- The function call has 7 `function_call_arguments.delta` deltas, as in transcript 4.
+- Usage in `response.completed`: `input_tokens` 59, `output_tokens` 106, `reasoning_tokens` 64.
+- `encrypted_content` placeholders: `_h01` (`added`), `_h02` (`done`), `_h03` (`response.completed`).
+
+```text
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_h01","object":"response","created_at":1796061707,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_h01","object":"response","created_at":1796061707,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"rs_h01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_h01","summary":[]},"output_index":0,"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"rs_h01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_h02","summary":[]},"output_index":0,"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"msg_h01","type":"message","status":"in_progress","content":[],"role":"assistant"},"output_index":1,"sequence_number":4}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","content_index":0,"item_id":"msg_h01","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":5}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"I","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":6}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" will","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":7}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" read","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":8}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" the","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxxx","output_index":1,"sequence_number":9}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" file","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":10}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" src","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxxx","output_index":1,"sequence_number":11}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"/main","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":12}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":".rs","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":13}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" and","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxxx","output_index":1,"sequence_number":14}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" then","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":15}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" report","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxx","output_index":1,"sequence_number":16}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" its","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxxx","output_index":1,"sequence_number":17}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" contents","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxx","output_index":1,"sequence_number":18}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":".","item_id":"msg_h01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":19}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_h01","logprobs":[],"output_index":1,"sequence_number":20,"text":"I will read the file src/main.rs and then report its contents."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","content_index":0,"item_id":"msg_h01","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"I will read the file src/main.rs and then report its contents."},"sequence_number":21}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"msg_h01","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"I will read the file src/main.rs and then report its contents."}],"role":"assistant"},"output_index":1,"sequence_number":22}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"fc_h01","type":"function_call","status":"in_progress","arguments":"","call_id":"call_h01","name":"read"},"output_index":2,"sequence_number":23}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"{\"","item_id":"fc_h01","obfuscation":"xxxxxxxxxxxxxx","output_index":2,"sequence_number":24}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"path","item_id":"fc_h01","obfuscation":"xxxxxxxxxxxx","output_index":2,"sequence_number":25}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"\":\"","item_id":"fc_h01","obfuscation":"xxxxxxxxxxxxx","output_index":2,"sequence_number":26}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"src","item_id":"fc_h01","obfuscation":"xxxxxxxxxxxxx","output_index":2,"sequence_number":27}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"/main","item_id":"fc_h01","obfuscation":"xxxxxxxxxxx","output_index":2,"sequence_number":28}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":".rs","item_id":"fc_h01","obfuscation":"xxxxxxxxxxxxx","output_index":2,"sequence_number":29}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"\"}","item_id":"fc_h01","obfuscation":"xxxxxxxxxxxxxx","output_index":2,"sequence_number":30}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","arguments":"{\"path\":\"src/main.rs\"}","item_id":"fc_h01","output_index":2,"sequence_number":31}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"fc_h01","type":"function_call","status":"completed","arguments":"{\"path\":\"src/main.rs\"}","call_id":"call_h01","name":"read"},"output_index":2,"sequence_number":32}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_h01","object":"response","created_at":1796061707,"status":"completed","access_programs":null,"background":false,"completed_at":1796061708,"content_filters":[{"blocked":false,"source_type":"prompt","content_filter_raw":[],"content_filter_results":{"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"},"jailbreak":{"detected":false,"filtered":false}},"content_filter_offsets":{"start_offset":0,"end_offset":117,"check_offset":0}},{"blocked":false,"source_type":"completion","content_filter_raw":[],"content_filter_results":{"protected_material_code":{"detected":false,"filtered":false},"protected_material_text":{"detected":false,"filtered":false},"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"}},"content_filter_offsets":{"start_offset":0,"end_offset":385,"check_offset":0}}],"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[{"id":"rs_h01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_h03","summary":[]},{"id":"msg_h01","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"I will read the file src/main.rs and then report its contents."}],"role":"assistant"},{"id":"fc_h01","type":"function_call","status":"completed","arguments":"{\"path\":\"src/main.rs\"}","call_id":"call_h01","name":"read"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":59,"input_tokens_details":{"cache_write_tokens":0,"cached_tokens":0},"output_tokens":106,"output_tokens_details":{"reasoning_tokens":64},"total_tokens":165},"user":null,"metadata":{}},"sequence_number":33}
+
+```
+
+## Transcript 9: a whole tool loop, two requests (SSE)
+
+Recorded on 2026-11-30: the request of transcript 4, then a second request that sends back the reasoning item, the function call and its output. The ids and placeholders are shared by both requests, so the history in request 2 points at the items of response 1. The request has one tool spec, `read`, the same as in transcripts 3 and 4.
+
+Request 1:
+
+```json
+{"model":"gpt-5-mini","input":"Read src/main.rs and tell me what it prints.","stream":true,"store":false,"tools":[{"type":"function","name":"read","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"reasoning":{"effort":"low"},"include":["reasoning.encrypted_content"]}
+```
+
+Notes on response 1:
+- 15 events, the same shape as transcript 4: `rs_i01` (reasoning), then `fc_i01` with 7 argument deltas, `arguments` `{"path":"src/main.rs"}`, `call_id` `call_i01`.
+- Usage: `input_tokens` 50, `output_tokens` 46, `reasoning_tokens` 0.
+- `encrypted_content` placeholders: `_i01` (`added`), `_i02` (`done`), `_i03` (`response.completed`). Request 2 sends back `_i02`, the one from `output_item.done`.
+
+Response 1:
+
+```text
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_i01","object":"response","created_at":1796061715,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_i01","object":"response","created_at":1796061715,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"rs_i01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_i01","summary":[]},"output_index":0,"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"rs_i01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_i02","summary":[]},"output_index":0,"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"fc_i01","type":"function_call","status":"in_progress","arguments":"","call_id":"call_i01","name":"read"},"output_index":1,"sequence_number":4}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"{\"","item_id":"fc_i01","obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":5}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"path","item_id":"fc_i01","obfuscation":"xxxxxxxxxxxx","output_index":1,"sequence_number":6}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"\":\"","item_id":"fc_i01","obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":7}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"src","item_id":"fc_i01","obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":8}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"/main","item_id":"fc_i01","obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":9}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":".rs","item_id":"fc_i01","obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":10}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"\"}","item_id":"fc_i01","obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":11}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","arguments":"{\"path\":\"src/main.rs\"}","item_id":"fc_i01","output_index":1,"sequence_number":12}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"fc_i01","type":"function_call","status":"completed","arguments":"{\"path\":\"src/main.rs\"}","call_id":"call_i01","name":"read"},"output_index":1,"sequence_number":13}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_i01","object":"response","created_at":1796061715,"status":"completed","access_programs":null,"background":false,"completed_at":1796061716,"content_filters":[{"blocked":false,"source_type":"prompt","content_filter_raw":[],"content_filter_results":{"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"},"jailbreak":{"detected":false,"filtered":false}},"content_filter_offsets":{"start_offset":0,"end_offset":77,"check_offset":0}},{"blocked":false,"source_type":"completion","content_filter_raw":[],"content_filter_results":{"protected_material_code":{"detected":false,"filtered":false},"protected_material_text":{"detected":false,"filtered":false},"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"}},"content_filter_offsets":{"start_offset":0,"end_offset":124,"check_offset":0}}],"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[{"id":"rs_i01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_i03","summary":[]},{"id":"fc_i01","type":"function_call","status":"completed","arguments":"{\"path\":\"src/main.rs\"}","call_id":"call_i01","name":"read"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":50,"input_tokens_details":{"cache_write_tokens":0,"cached_tokens":0},"output_tokens":46,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":96},"user":null,"metadata":{}},"sequence_number":14}
+
+```
+
+Request 2. The input has the short shapes from the experiments below: the reasoning item without `id` and with `summary: []`, the function call without `id` and `status`, and `function_call_output` with the same `call_id`. `output` is a plain string, the file content.
+
+```json
+{"model":"gpt-5-mini","stream":true,"store":false,"tools":[{"type":"function","name":"read","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"reasoning":{"effort":"low"},"include":["reasoning.encrypted_content"],"input":[{"role":"user","content":"Read src/main.rs and tell me what it prints."},{"type":"reasoning","summary":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_i02"},{"type":"function_call","call_id":"call_i01","name":"read","arguments":"{\"path\":\"src/main.rs\"}"},{"type":"function_call_output","call_id":"call_i01","output":"fn main() {\n    println!(\"Hello, world!\");\n}\n"}]}
+```
+
+Notes on response 2:
+- 28 events. Output items: `rs_i02` (a new reasoning item, `summary: []`) and `msg_i01` (message).
+- The 18 `response.output_text.delta` deltas concatenate to exactly the text in `output_text.done`: `The program prints:\n\nHello, world!\n\n(with a trailing newline, as println! adds one)`.
+- Usage: `input_tokens` 115, `output_tokens` 42, `reasoning_tokens` 0.
+- `encrypted_content` placeholders: `_i04` (`added`), `_i05` (`done`), `_i06` (`response.completed`).
+
+Response 2:
+
+```text
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_i02","object":"response","created_at":1796061771,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_i02","object":"response","created_at":1796061771,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"rs_i02","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_i04","summary":[]},"output_index":0,"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"rs_i02","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_i05","summary":[]},"output_index":0,"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"msg_i01","type":"message","status":"in_progress","content":[],"role":"assistant"},"output_index":1,"sequence_number":4}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","content_index":0,"item_id":"msg_i01","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":5}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"The","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":6}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" program","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxx","output_index":1,"sequence_number":7}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" prints","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxx","output_index":1,"sequence_number":8}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":":\n\n","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":9}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"Hello","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":10}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":",","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":11}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" world","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxx","output_index":1,"sequence_number":12}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"!\n\n","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":13}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"(with","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":14}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" a","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":15}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" trailing","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxx","output_index":1,"sequence_number":16}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" newline","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxx","output_index":1,"sequence_number":17}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":",","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":18}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" as","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":19}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" println","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxx","output_index":1,"sequence_number":20}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"!","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":21}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" adds one","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxx","output_index":1,"sequence_number":22}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":")","item_id":"msg_i01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":23}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_i01","logprobs":[],"output_index":1,"sequence_number":24,"text":"The program prints:\n\nHello, world!\n\n(with a trailing newline, as println! adds one)"}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","content_index":0,"item_id":"msg_i01","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"The program prints:\n\nHello, world!\n\n(with a trailing newline, as println! adds one)"},"sequence_number":25}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"msg_i01","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"The program prints:\n\nHello, world!\n\n(with a trailing newline, as println! adds one)"}],"role":"assistant"},"output_index":1,"sequence_number":26}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_i02","object":"response","created_at":1796061771,"status":"completed","access_programs":null,"background":false,"completed_at":1796061772,"content_filters":[{"blocked":false,"source_type":"prompt","content_filter_raw":[],"content_filter_results":{"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"},"jailbreak":{"detected":false,"filtered":false}},"content_filter_offsets":{"start_offset":0,"end_offset":300,"check_offset":0}},{"blocked":false,"source_type":"completion","content_filter_raw":[],"content_filter_results":{"protected_material_code":{"detected":false,"filtered":false},"protected_material_text":{"detected":false,"filtered":false},"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"}},"content_filter_offsets":{"start_offset":0,"end_offset":140,"check_offset":0}}],"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[{"id":"rs_i02","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_i06","summary":[]},{"id":"msg_i01","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"The program prints:\n\nHello, world!\n\n(with a trailing newline, as println! adds one)"}],"role":"assistant"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"function","description":"Read a file","name":"read","output_schema":null,"parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false},"strict":true}],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":115,"input_tokens_details":{"cache_write_tokens":0,"cached_tokens":0},"output_tokens":42,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":157},"user":null,"metadata":{}},"sequence_number":27}
+
+```
+
+## Transcript 10: unknown model (HTTP 404)
+
+Recorded on 2026-11-30: the request of transcript 1 with `"model":"nie-ma-takiego"`.
+
+Notes:
+- HTTP status **404**, before any stream. The body is JSON, pretty-printed with 2-space indents and no trailing newline. The response has **no** `Content-Type` header (it is sent with `Transfer-Encoding: chunked`).
+- `error.code` is `DeploymentNotFound` (Azure-specific, CamelCase); `error.type` is `invalid_request_error`. There is no `param` field.
+
+```json
+{
+  "error": {
+    "type": "invalid_request_error",
+    "code": "DeploymentNotFound",
+    "message": "The API deployment for this resource does not exist. If you created the deployment within the last 5 minutes, please wait a moment and try again."
+  }
+}
+```
+
+## Transcript 11: invalid parameter (HTTP 400)
+
+Recorded on 2026-11-30: the request of transcript 1 with `"reasoning":{"effort":"huge","summary":"auto"}`.
+
+Notes:
+- HTTP status **400**, before any stream, with `Content-Type: application/json`. The body is pretty-printed with 2-space indents and no trailing newline.
+- The fields come in a different order than in the 404 body (`message` first), and here `param` is set (`reasoning.effort`) and `error.code` is `invalid_value`.
+- The message lists the supported `reasoning.effort` values for this deployment: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.
+
+```json
+{
+  "error": {
+    "message": "Invalid value: 'huge'. Supported values are: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', and 'max'.",
+    "type": "invalid_request_error",
+    "param": "reasoning.effort",
+    "code": "invalid_value"
+  }
+}
+```
+
 ## Experiments: sending history back
 
 ### Which input shapes are accepted
@@ -993,7 +1380,7 @@ Conclusions: ids are optional, `summary` is required but may be `[]`, and user/a
 
 ## Error event shapes (from Codex tests, not recorded)
 
-We have no recorded errors from Azure. The following `response.failed` payloads come from the unit tests of `openai/codex` (`codex-rs/codex-api/src/sse/responses.rs`), with ids replaced. Each is sent as `event: response.failed\ndata: <json>\n\n`.
+We have no recorded `response.failed` events from Azure (HTTP errors before the stream are in transcripts 10 and 11). The following `response.failed` payloads come from the unit tests of `openai/codex` (`codex-rs/codex-api/src/sse/responses.rs`), with ids replaced. Each is sent as `event: response.failed\ndata: <json>\n\n`.
 
 ```json
 {"type":"response.failed","sequence_number":3,"response":{"id":"resp_codex01","object":"response","created_at":1755041560,"status":"failed","background":false,"error":{"code":"rate_limit_exceeded","message":"Rate limit reached for gpt-5.1 in organization org-AAA on tokens per min (TPM): Limit 30000, Used 22999, Requested 12528. Please try again in 11.054s. Visit https://platform.openai.com/account/rate-limits to learn more."}, "usage":null,"user":null,"metadata":{}}}
