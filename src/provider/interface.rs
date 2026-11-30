@@ -111,7 +111,7 @@ pub enum ProviderError {
         source: Box<dyn Error + Send + Sync>,
     },
 
-    /// The connection ended mid-response. The caller can try again.
+    /// The stream ended cleanly without `Completed`. The caller can try again.
     #[error("stream ended before the response was complete")]
     StreamClosed,
 
