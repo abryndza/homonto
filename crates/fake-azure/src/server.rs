@@ -1,8 +1,9 @@
 //! The HTTP server and its lifetime: start, serve, stop.
 
 use std::{
-    io, net,
-    sync::{Arc, Mutex, PoisonError, mpsc},
+    io::{self, Write},
+    net,
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
     time::Duration,
 };
 
@@ -20,6 +21,7 @@ use tokio::{net::TcpListener, runtime::Runtime, sync::oneshot, task::JoinHandle}
 
 use crate::{
     body::{self, Action},
+    request::Request,
     scenario::{Reply, Scenario},
 };
 
@@ -35,8 +37,19 @@ const UNAUTHORIZED_BODY: &str = r#"{"error":{"code":"401","message":"Access deni
 /// How long `Drop` waits for the server to close its port.
 const STOP_TIMEOUT: Duration = Duration::from_secs(1);
 
+/// Where the server records the requests that pass the key check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Record {
+    /// In a list that `FakeAzure::requests` copies; for tests.
+    InMemory,
+    /// On stdout, one JSON Lines line per request, as each comes; for the binary. Nothing
+    /// is kept, so `FakeAzure::requests` stays empty.
+    Stdout,
+}
+
 pub struct FakeAzure {
     url: String,
+    state: Arc<ServerState>,
     // `Option`s only so `Drop` and `wait` can take them out.
     runtime: Option<Runtime>,
     shutdown: Option<oneshot::Sender<()>>,
@@ -45,13 +58,13 @@ pub struct FakeAzure {
 }
 
 impl FakeAzure {
-    /// Starts the server on a free port.
+    /// Starts the server on a free port, recording requests in memory.
     pub fn start(scenario: Scenario) -> io::Result<Self> {
-        Self::start_on(scenario, 0)
+        Self::start_on(scenario, 0, Record::InMemory)
     }
 
     /// Starts the server on `port` of 127.0.0.1; port 0 picks a free one.
-    pub fn start_on(scenario: Scenario, port: u16) -> io::Result<Self> {
+    pub fn start_on(scenario: Scenario, port: u16, record: Record) -> io::Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("fake-azure")
@@ -69,11 +82,17 @@ impl FakeAzure {
             TcpListener::from_std(listener)?
         };
 
+        let state = Arc::new(ServerState {
+            scenario: Mutex::new(scenario),
+            record,
+            requests: Mutex::default(),
+        });
         let (shutdown, shutdown_signal) = oneshot::channel::<()>();
         let (stopped_signal, stopped) = mpsc::sync_channel(1);
 
+        let router = router(Arc::clone(&state));
         let server = runtime.spawn(async move {
-            let result = axum::serve(listener, router(scenario))
+            let result = axum::serve(listener, router)
                 .with_graceful_shutdown(async {
                     // A dropped sender stops the server as well as a sent signal.
                     shutdown_signal.await.ok();
@@ -87,6 +106,7 @@ impl FakeAzure {
 
         Ok(Self {
             url,
+            state,
             runtime: Some(runtime),
             shutdown: Some(shutdown),
             server: Some(server),
@@ -97,6 +117,12 @@ impl FakeAzure {
     /// The base URL, e.g. `http://127.0.0.1:54321`, to put in `AZURE_OPENAI_ENDPOINT`.
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// A copy of the requests that passed the key check, in the order they came; empty
+    /// unless the server records `Record::InMemory`.
+    pub fn requests(&self) -> Vec<Request> {
+        self.state.requests().clone()
     }
 
     /// Serves until the server fails; for the binary, which a signal stops. Panics when
@@ -127,15 +153,36 @@ impl Drop for FakeAzure {
     }
 }
 
-type SharedScenario = Arc<Mutex<Scenario>>;
-
-fn router(scenario: Scenario) -> Router {
-    Router::new()
-        .route(RESPONSES_PATH, post(responses))
-        .with_state(Arc::new(Mutex::new(scenario)))
+struct ServerState {
+    scenario: Mutex<Scenario>,
+    record: Record,
+    /// Stays empty with `Record::Stdout`.
+    requests: Mutex<Vec<Request>>,
 }
 
-async fn responses(State(scenario): State<SharedScenario>, headers: HeaderMap) -> Response {
+impl ServerState {
+    // Nothing panics while either lock is held, so a poisoned lock still guards whole data.
+
+    fn scenario(&self) -> MutexGuard<'_, Scenario> {
+        self.scenario.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn requests(&self) -> MutexGuard<'_, Vec<Request>> {
+        self.requests.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn router(state: Arc<ServerState>) -> Router {
+    Router::new()
+        .route(RESPONSES_PATH, post(responses))
+        .with_state(state)
+}
+
+async fn responses(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     if headers.get("api-key").is_none_or(|key| key != API_KEY) {
         return response(
             StatusCode::UNAUTHORIZED,
@@ -144,11 +191,29 @@ async fn responses(State(scenario): State<SharedScenario>, headers: HeaderMap) -
         );
     }
 
-    // Nothing panics while the lock is held, so a poisoned lock still holds a whole scenario.
-    let mut scenario = scenario.lock().unwrap_or_else(PoisonError::into_inner);
+    let request = Request {
+        body: String::from_utf8_lossy(&body).into_owned(),
+    };
+    match state.record {
+        Record::InMemory => state.requests().push(request),
+        Record::Stdout => print(&request),
+    }
+
+    let mut scenario = state.scenario();
     match scenario.next_reply() {
         Some(reply) => reply_response(reply),
         None => exhausted_response(scenario.served()),
+    }
+}
+
+/// A blocking write, unlike the rest of the handler: stdout goes to a terminal, a pipe or a
+/// file, and the binary serves a single client, so a slow reader can only slow that client.
+fn print(request: &Request) {
+    // `Stdout` flushes at each newline, so a reader sees every request as it comes.
+    if let Err(error) = writeln!(io::stdout().lock(), "{}", request.line()) {
+        // The printed requests are only an aid, so the session goes on without them. If stderr is gone too,
+        // there is nobody left to tell.
+        writeln!(io::stderr(), "fake-azure: cannot print a request: {error}").ok();
     }
 }
 
