@@ -87,13 +87,7 @@ pub struct ToolCallItem {
 impl Reply {
     /// A streamed `200` response with no items yet.
     pub fn response() -> ResponseBuilder {
-        GenericResponseBuilder {
-            items: Vec::new(),
-            usage: Usage::default(),
-            chunking: None,
-            pending: (),
-            kind: PhantomData,
-        }
+        ResponseBuilder::new(Vec::new(), Usage::default(), None, ())
     }
 }
 
@@ -121,23 +115,11 @@ impl<K: ResponseBuilderKind> GenericResponseBuilder<K> {
         name: impl Into<String>,
         arguments: impl Into<String>,
     ) -> GenericResponseBuilder<ToolCallMode> {
-        let GenericResponseBuilder {
-            items,
-            usage,
-            chunking,
-            ..
-        } = self.settle();
-        GenericResponseBuilder {
-            items,
-            usage,
-            chunking,
-            pending: ToolCallItem {
-                name: name.into(),
-                arguments: arguments.into(),
-                call_id: None,
-            },
-            kind: PhantomData,
-        }
+        self.settle().with_pending(ToolCallItem {
+            name: name.into(),
+            arguments: arguments.into(),
+            call_id: None,
+        })
     }
 
     pub fn usage(self, usage: Usage) -> ResponseBuilder {
@@ -186,13 +168,30 @@ impl<K: ResponseBuilderKind> GenericResponseBuilder<K> {
     fn settle(self) -> ResponseBuilder {
         let mut items = self.items;
         items.extend(K::into_items(self.pending));
-        ResponseBuilder {
+        ResponseBuilder::new(items, self.usage, self.chunking, ())
+    }
+
+    /// The only place that lists the fields; the pending item of `self` is dropped.
+    fn new(
+        items: Vec<Item>,
+        usage: Usage,
+        chunking: Option<Chunking>,
+        pending: K::Pending,
+    ) -> Self {
+        Self {
             items,
-            usage: self.usage,
-            chunking: self.chunking,
-            pending: (),
+            usage,
+            chunking,
+            pending,
             kind: PhantomData,
         }
+    }
+
+    fn with_pending<N: ResponseBuilderKind>(
+        self,
+        pending: N::Pending,
+    ) -> GenericResponseBuilder<N> {
+        GenericResponseBuilder::new(self.items, self.usage, self.chunking, pending)
     }
 }
 

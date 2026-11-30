@@ -219,7 +219,6 @@ fn with_field(address: &Map<String, Value>, key: &str, value: Value) -> Map<Stri
     extended
 }
 
-/// The event types of one kind of part.
 struct PartEvents {
     part_added: &'static str,
     delta: &'static str,
