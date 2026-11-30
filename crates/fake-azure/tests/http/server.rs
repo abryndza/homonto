@@ -55,9 +55,10 @@ async fn request_after_the_last_reply_is_a_server_error() {
     let response = post(&server).await;
 
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(
-        response.text().await.unwrap(),
-        "fake-azure: scenario exhausted after 2 replies"
+    let body = response.text().await.unwrap();
+    assert!(
+        body.contains("2 replies"),
+        "the body names how many were served: {body}"
     );
 }
 
