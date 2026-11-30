@@ -237,6 +237,12 @@ integration tests are expensive.
   what they return or do, not its internal state. A test fails when behaviour breaks, not when code is
   refactored.
 - One behaviour per test; the test name states it.
+- Assert what the behaviour promises, nothing more. Don't pin details the
+  test doesn't care about, such as how many files a folder has, the length
+  of a list the test doesn't build, or the full text of an error message.
+  Adding a file or rewording a message must not break a test. When a test
+  loops over what it found, assert that it found something, so it can't
+  pass without checking anything.
 - Make the code pass the test, not the test pass the code. Don't weaken,
   skip or rewrite an existing test to get it green, and don't special-case
   test inputs in the code. If a test looks wrong, say so instead of working
