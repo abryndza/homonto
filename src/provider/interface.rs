@@ -1,3 +1,6 @@
+use std::error::Error;
+use std::time::Duration;
+
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
@@ -78,20 +81,54 @@ pub struct Usage {
     pub reasoning_tokens: u64,
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+/// Why a response failed, one variant per thing the caller can do about it.
+/// Causes are boxed so that callers don't depend on the HTTP or JSON crate of one provider.
+#[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
-    #[error("authentication failed: {0}")]
-    Auth(String),
+    #[error("authentication failed: {message}")]
+    Auth { message: String },
 
-    #[error("rate limited: {0}")]
-    RateLimited(String),
+    #[error("quota exceeded: {message}")]
+    QuotaExceeded { message: String },
 
-    #[error("context too long: {0}")]
-    ContextTooLong(String),
+    #[error("rate limited: {message}")]
+    RateLimited {
+        message: String,
+        retry_after: Option<Duration>,
+    },
 
-    #[error("network error: {0}")]
-    Network(String),
+    #[error("context too long: {message}")]
+    ContextTooLong { message: String },
 
-    #[error("invalid response: {0}")]
-    InvalidResponse(String),
+    /// The model service answered 5xx or said the model is overloaded. The caller can't tell
+    /// the whole service from one model, and in both cases the action is to try again.
+    #[error("model service unavailable: {message}")]
+    Unavailable { message: String },
+
+    #[error("network error: {source}")]
+    Network {
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+
+    /// The stream ended cleanly without `Completed`. The caller can try again.
+    #[error("stream ended before the response was complete")]
+    StreamClosed,
+
+    /// The model sent nothing for too long. The caller can try again.
+    #[error("no data from the model within the idle timeout")]
+    Timeout,
+
+    #[error("response incomplete: {reason}")]
+    Incomplete { reason: String },
+
+    #[error("invalid response: {source}")]
+    InvalidResponse {
+        #[source]
+        source: Box<dyn Error + Send + Sync>,
+    },
+
+    /// An error from the model service that fits no other variant.
+    #[error("model service error: {message}")]
+    Unknown { message: String },
 }
