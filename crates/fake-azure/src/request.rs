@@ -1,6 +1,5 @@
 //! The requests the server received, for tests to check what the client sent.
 
-use serde::de::IgnoredAny;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,33 +13,14 @@ impl Request {
         serde_json::from_str(&self.body)
     }
 
-    /// The request as one line of JSON Lines, without the newline: a JSON body compact and
-    /// in the order it came, any other body as a JSON string.
-    #[expect(clippy::expect_used, reason = "a `String` always serializes to JSON")]
+    /// The request as one line of JSON Lines, without the newline: a JSON body compact, any
+    /// other body as a JSON string.
     pub(crate) fn line(&self) -> String {
-        if serde_json::from_str::<IgnoredAny>(&self.body).is_ok() {
-            compact(&self.body)
-        } else {
-            serde_json::to_string(&self.body).expect("a string always serializes to JSON")
+        match self.json() {
+            Ok(json) => json.to_string(),
+            Err(_) => Value::String(self.body.clone()).to_string(),
         }
     }
-}
-
-/// Drops the whitespace outside strings of valid JSON. Reparsing would lose the key order.
-fn compact(json: &str) -> String {
-    let mut out = String::with_capacity(json.len());
-    let (mut in_string, mut escaped) = (false, false);
-    for c in json.chars() {
-        if in_string {
-            out.push(c);
-            in_string = escaped || c != '"';
-            escaped = !escaped && c == '\\';
-        } else if !c.is_ascii_whitespace() {
-            out.push(c);
-            in_string = c == '"';
-        }
-    }
-    out
 }
 
 #[cfg(test)]
