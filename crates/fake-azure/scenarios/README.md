@@ -5,6 +5,15 @@ Converted once by hand (with a throwaway script) from `docs/api-transcripts.md`.
 - `text-with-reasoning.json`: Transcript 1, all 121 events, unchanged.
 - `tool-call-read.json`: Transcript 4, all 15 events, unchanged.
 - `dropped-mid-answer.json`: Transcript 1, cut after the 13th of 24 `response.output_text.delta` events, then a `disconnect`.
+- `incomplete-before-text.json`: Transcript 5, 5 events. Output limit hit before any text; ends with `response.incomplete`.
+- `incomplete-mid-text.json`: Transcript 6, 30 events. Output limit hit in the middle of the text.
+- `two-tool-calls.json`: Transcript 7, 13 events. Two function calls in one response.
+- `text-then-tool-call.json`: Transcript 8, 34 events. Text first, then a function call.
+- `tool-loop.json`: Transcript 9, two replies (15 and 28 events). A whole tool loop: the function call, then the final answer.
+- `unknown-model-404.json`: Transcript 10, JSON reply, status 404 (`DeploymentNotFound`). Real Azure sends this 404 with no `Content-Type` header; the fake server's `json` reply always sends `application/json`.
+- `invalid-parameter-400.json`: Transcript 11, JSON reply, status 400 (`invalid_value`).
+- `long-markdown.json`: Transcript 12, 106 events. Long markdown answer.
+- `long-markdown-with-summary.json`: Transcript 13, 560 events. Long markdown answer with a reasoning summary.
 
 Run one:
 
