@@ -813,6 +813,152 @@ data: {"type":"response.completed","response":{"id":"resp_d01","object":"respons
 
 ```
 
+## Transcript 5: output limit hit before any text (SSE)
+
+Recorded on 2026-11-30: the request of transcript 1 with `max_output_tokens` 16.
+
+Request:
+
+```json
+{"model":"gpt-5-mini","input":"Ile to 17*23?","stream":true,"store":false,"max_output_tokens":16,"reasoning":{"effort":"low","summary":"auto"},"include":["reasoning.encrypted_content"]}
+```
+
+Notes:
+- 5 events, each `event:` + `data:` + a blank line. LF only, no `[DONE]` sentinel. HTTP status 200. The stream ends after `response.incomplete`; there is no `response.completed`. As a fixture file, the bytes are exactly the content of the block below, ending with `\n\n` after the last `data:` line.
+- The only output item is the reasoning item `rs_e01`, with `summary: []`. There are no `reasoning_summary_*` events, no message item and no text deltas, even though `summary: "auto"` was requested.
+- `response.incomplete`: `status` `incomplete`, `incomplete_details` `{"reason":"max_output_tokens"}`, `completed_at` `null`, `error` `null`.
+- Usage in `response.incomplete`: `input_tokens` 14, `output_tokens` **0**, `reasoning_tokens` 0, although the limit (16) was hit.
+- `encrypted_content` differs between `output_item.added`, `output_item.done` and `response.incomplete` (placeholders `_e01`, `_e02`, `_e03`).
+
+```text
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_e01","object":"response","created_at":1796061316,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":16,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_e01","object":"response","created_at":1796061316,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":16,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"rs_e01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_e01","summary":[]},"output_index":0,"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"rs_e01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_e02","summary":[]},"output_index":0,"sequence_number":3}
+
+event: response.incomplete
+data: {"type":"response.incomplete","response":{"id":"resp_e01","object":"response","created_at":1796061316,"status":"incomplete","access_programs":null,"background":false,"completed_at":null,"content_filters":[{"blocked":false,"source_type":"prompt","content_filter_raw":[],"content_filter_results":{"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"},"jailbreak":{"detected":false,"filtered":false}},"content_filter_offsets":{"start_offset":0,"end_offset":1145,"check_offset":0}},{"blocked":false,"source_type":"completion","content_filter_raw":[],"content_filter_results":{"protected_material_text":{"detected":false,"filtered":false},"protected_material_code":{"detected":false,"filtered":false},"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"}},"content_filter_offsets":{"start_offset":0,"end_offset":34,"check_offset":0}}],"error":null,"frequency_penalty":0.0,"incomplete_details":{"reason":"max_output_tokens"},"instructions":null,"max_output_tokens":16,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[{"id":"rs_e01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_e03","summary":[]}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":"detailed"},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":14,"input_tokens_details":{"cache_write_tokens":0,"cached_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":14},"user":null,"metadata":{}},"sequence_number":4}
+
+```
+
+## Transcript 6: output limit hit in the middle of the text (SSE)
+
+Recorded on 2026-11-30, with `reasoning.effort` `minimal`, no `summary` and `max_output_tokens` 40, so the limit cuts the answer text.
+
+Request:
+
+```json
+{"model":"gpt-5-mini","input":"Ile to 17*23? Wyjaśnij krok po kroku.","stream":true,"store":false,"max_output_tokens":40,"reasoning":{"effort":"minimal"},"include":["reasoning.encrypted_content"]}
+```
+
+Notes:
+- 30 events, each `event:` + `data:` + a blank line. LF only, no `[DONE]` sentinel. HTTP status 200. The stream ends after `response.incomplete`; there is no `response.completed`. As a fixture file, the bytes are exactly the content of the block below, ending with `\n\n` after the last `data:` line.
+- Output items: `rs_f01` (reasoning, `summary: []`) and `msg_f01` (message). The message has the same life cycle as in transcript 1: `output_item.added`, `content_part.added`, deltas, `output_text.done`, `content_part.done`, `output_item.done`.
+- The 20 `response.output_text.delta` deltas concatenate to exactly the `text` in `output_text.done`: `17 * 23 = 391\n\nWyjaśnienie krok po kroku (sposób tradycyj`. The text stops mid-word. Nothing in the deltas or in `output_text.done` says it was cut.
+- The cut shows in `output_item.done` of `msg_f01`, whose `status` is `incomplete` (not `completed`), and in `response.incomplete`: `incomplete_details` `{"reason":"max_output_tokens"}`, `completed_at` `null`.
+- Usage in `response.incomplete`: `input_tokens` 23, `output_tokens` 40, `reasoning_tokens` 0.
+- `encrypted_content` differs between `output_item.added`, `output_item.done` and `response.incomplete` (placeholders `_f01`, `_f02`, `_f03`).
+
+```text
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_f01","object":"response","created_at":1796061406,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":40,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"minimal","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_f01","object":"response","created_at":1796061406,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"content_filters":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":40,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"minimal","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"rs_f01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_f01","summary":[]},"output_index":0,"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"rs_f01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_f02","summary":[]},"output_index":0,"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"msg_f01","type":"message","status":"in_progress","content":[],"role":"assistant"},"output_index":1,"sequence_number":4}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","content_index":0,"item_id":"msg_f01","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":5}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"17","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":6}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" *","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":7}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" ","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":8}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"23","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":9}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" =","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":10}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" ","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":11}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"391","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":12}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"\n\n","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":13}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"Wy","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":14}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"ja","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":15}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"ś","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxxx","output_index":1,"sequence_number":16}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"nienie","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxx","output_index":1,"sequence_number":17}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" krok","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":18}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" po","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":19}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" kro","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxx","output_index":1,"sequence_number":20}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"ku","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxxx","output_index":1,"sequence_number":21}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" (s","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":22}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"posób","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxx","output_index":1,"sequence_number":23}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":" trady","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxx","output_index":1,"sequence_number":24}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","content_index":0,"delta":"cyj","item_id":"msg_f01","logprobs":[],"obfuscation":"xxxxxxxxxxxxx","output_index":1,"sequence_number":25}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_f01","logprobs":[],"output_index":1,"sequence_number":26,"text":"17 * 23 = 391\n\nWyjaśnienie krok po kroku (sposób tradycyj"}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","content_index":0,"item_id":"msg_f01","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"17 * 23 = 391\n\nWyjaśnienie krok po kroku (sposób tradycyj"},"sequence_number":27}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"msg_f01","type":"message","status":"incomplete","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"17 * 23 = 391\n\nWyjaśnienie krok po kroku (sposób tradycyj"}],"role":"assistant"},"output_index":1,"sequence_number":28}
+
+event: response.incomplete
+data: {"type":"response.incomplete","response":{"id":"resp_f01","object":"response","created_at":1796061406,"status":"incomplete","access_programs":null,"background":false,"completed_at":null,"content_filters":[{"blocked":false,"source_type":"prompt","content_filter_raw":[],"content_filter_results":{"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"},"jailbreak":{"detected":false,"filtered":false}},"content_filter_offsets":{"start_offset":0,"end_offset":1169,"check_offset":0}},{"blocked":false,"source_type":"completion","content_filter_raw":[],"content_filter_results":{"protected_material_text":{"detected":false,"filtered":false},"protected_material_code":{"detected":false,"filtered":false},"hate":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"},"self_harm":{"filtered":false,"severity":"safe"}},"content_filter_offsets":{"start_offset":0,"end_offset":82,"check_offset":0}}],"error":null,"frequency_penalty":0.0,"incomplete_details":{"reason":"max_output_tokens"},"instructions":null,"max_output_tokens":40,"max_tool_calls":null,"model":"gpt-5-mini","moderation":null,"output":[{"id":"rs_f01","type":"reasoning","content":[],"encrypted_content":"ENCRYPTED_REASONING_PLACEHOLDER_f03","summary":[]},{"id":"msg_f01","type":"message","status":"incomplete","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"17 * 23 = 391\n\nWyjaśnienie krok po kroku (sposób tradycyj"}],"role":"assistant"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"in_memory","reasoning":{"context":"current_turn","effort":"minimal","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":1.0,"truncation":"disabled","usage":{"input_tokens":23,"input_tokens_details":{"cache_write_tokens":0,"cached_tokens":0},"output_tokens":40,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":63},"user":null,"metadata":{}},"sequence_number":29}
+
+```
+
 ## Experiments: sending history back
 
 ### Which input shapes are accepted
@@ -855,7 +1001,7 @@ We have no recorded errors from Azure. The following `response.failed` payloads 
 {"type":"response.failed","sequence_number":3,"response":{"id":"resp_codex02","object":"response","created_at":1759771626,"status":"failed","background":false,"error":{"code":"insufficient_quota","message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, read the docs: https://platform.openai.com/docs/guides/error-codes/api-errors."},"incomplete_details":null}}
 ```
 
-`response.incomplete` (Codex test shape, abbreviated): the reason is in `response.incomplete_details.reason`, e.g. `"max_output_tokens"` or `"content_filter"`.
+`response.incomplete` from Azure is recorded in transcripts 5 and 6. The Codex test shape, abbreviated: the reason is in `response.incomplete_details.reason`, e.g. `"max_output_tokens"` or `"content_filter"`.
 
 ```json
 {"type":"response.incomplete","response":{"id":"resp_codex03","incomplete_details":{"reason":"max_output_tokens"},"output":[]}}
