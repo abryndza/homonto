@@ -42,16 +42,33 @@ impl ResponseSteps {
         let pieces: Vec<&str> = pieces.into_iter().collect();
         let text = (!pieces.is_empty()).then(|| pieces.concat());
 
-        self.steps.push(Step::reasoning_added(&id));
+        self.steps.push(item_event(
+            "response.output_item.added",
+            reasoning_item(&id, None),
+        ));
         if let Some(text) = &text {
-            self.steps.push(Step::summary_part_added(&id));
-            self.steps.extend(
-                pieces
-                    .iter()
-                    .map(|piece| Step::summary_text_delta(&id, piece)),
-            );
-            self.steps.push(Step::summary_text_done(&id, text));
-            self.steps.push(Step::summary_part_done(&id));
+            self.steps.push(summary_event(
+                "response.reasoning_summary_part.added",
+                &id,
+                [],
+            ));
+            self.steps.extend(pieces.iter().map(|piece| {
+                summary_event(
+                    "response.reasoning_summary_text.delta",
+                    &id,
+                    [("delta", (*piece).into())],
+                )
+            }));
+            self.steps.push(summary_event(
+                "response.reasoning_summary_text.done",
+                &id,
+                [("text", text.as_str().into())],
+            ));
+            self.steps.push(summary_event(
+                "response.reasoning_summary_part.done",
+                &id,
+                [],
+            ));
         }
         self.push_done(reasoning_item(&id, text.as_deref()))
     }
@@ -65,8 +82,10 @@ impl ResponseSteps {
         self.steps.push(Step::content_part_added(&id));
         self.steps
             .extend(pieces.iter().map(|piece| Step::text_delta(&id, piece)));
-        self.steps.push(Step::text_done(&id));
-        self.steps.push(Step::content_part_done(&id));
+        self.steps
+            .push(item_id_event("response.output_text.done", &id));
+        self.steps
+            .push(item_id_event("response.content_part.done", &id));
         self.push_done(message_item(&id, Some(&pieces.concat())))
     }
 
@@ -75,16 +94,24 @@ impl ResponseSteps {
         let id = self.next_id(FUNCTION_CALL, "fc");
         let call_id = id.replacen("fc", "call", 1);
 
+        let added = function_call_item(&id, &call_id, name, "");
         self.steps
-            .push(Step::function_call_added(&id, &call_id, name));
-        self.steps.push(Step::arguments_delta(&id, arguments));
-        self.steps.push(Step::arguments_done(&id));
+            .push(item_event("response.output_item.added", added));
+        self.steps.push(event(
+            "response.function_call_arguments.delta",
+            [("item_id", id.as_str().into()), ("delta", arguments.into())],
+        ));
+        self.steps
+            .push(item_id_event("response.function_call_arguments.done", &id));
         self.push_done(function_call_item(&id, &call_id, name, arguments))
     }
 
     pub fn build(mut self) -> Vec<Step> {
+        let response = json!({
+            "id": RESPONSE_ID, "status": "completed", "output": self.output, "usage": USAGE.to_json(),
+        });
         self.steps
-            .push(Step::response_completed(RESPONSE_ID, &self.output));
+            .push(event("response.completed", [("response", response)]));
         self.steps
     }
 
@@ -96,7 +123,7 @@ impl ResponseSteps {
 
     fn push_done(mut self, item: Value) -> Self {
         self.steps
-            .push(item_event("response.output_item.done", &item));
+            .push(item_event("response.output_item.done", item.clone()));
         self.output.push(item);
         self
     }
@@ -161,10 +188,8 @@ impl Usage {
     }
 }
 
-/// One constructor per event type [`ResponseSteps`] emits, so a test can also write a
-/// broken stream by hand. The `*_added` steps carry the item before its content has
-/// streamed. `response.output_item.done` and `response.completed` carry whole items, so only
-/// the builder emits them.
+/// The steps a test needs to write a broken stream by hand, next to `Step::Wait` and
+/// `Step::Disconnect`. [`ResponseSteps`] uses them too.
 impl Step {
     pub fn response_created(response_id: &str) -> Self {
         event(
@@ -180,59 +205,13 @@ impl Step {
         )
     }
 
-    pub fn reasoning_added(item_id: &str) -> Self {
-        item_event("response.output_item.added", &reasoning_item(item_id, None))
-    }
-
+    /// The message item before its text has streamed.
     pub fn message_added(item_id: &str) -> Self {
-        item_event("response.output_item.added", &message_item(item_id, None))
-    }
-
-    pub fn function_call_added(item_id: &str, call_id: &str, name: &str) -> Self {
-        let item = function_call_item(item_id, call_id, name, "");
-        item_event("response.output_item.added", &item)
-    }
-
-    /// `summary_index` is always 0: a reasoning item from [`ResponseSteps`] has one summary
-    /// part.
-    pub fn summary_part_added(item_id: &str) -> Self {
-        event(
-            "response.reasoning_summary_part.added",
-            [("item_id", item_id.into()), ("summary_index", 0.into())],
-        )
-    }
-
-    pub fn summary_text_delta(item_id: &str, delta: &str) -> Self {
-        event(
-            "response.reasoning_summary_text.delta",
-            [
-                ("item_id", item_id.into()),
-                ("summary_index", 0.into()),
-                ("delta", delta.into()),
-            ],
-        )
-    }
-
-    pub fn summary_text_done(item_id: &str, text: &str) -> Self {
-        event(
-            "response.reasoning_summary_text.done",
-            [
-                ("item_id", item_id.into()),
-                ("summary_index", 0.into()),
-                ("text", text.into()),
-            ],
-        )
-    }
-
-    pub fn summary_part_done(item_id: &str) -> Self {
-        event(
-            "response.reasoning_summary_part.done",
-            [("item_id", item_id.into()), ("summary_index", 0.into())],
-        )
+        item_event("response.output_item.added", message_item(item_id, None))
     }
 
     pub fn content_part_added(item_id: &str) -> Self {
-        event("response.content_part.added", [("item_id", item_id.into())])
+        item_id_event("response.content_part.added", item_id)
     }
 
     pub fn text_delta(item_id: &str, delta: &str) -> Self {
@@ -241,46 +220,34 @@ impl Step {
             [("item_id", item_id.into()), ("delta", delta.into())],
         )
     }
-
-    pub fn text_done(item_id: &str) -> Self {
-        event("response.output_text.done", [("item_id", item_id.into())])
-    }
-
-    pub fn content_part_done(item_id: &str) -> Self {
-        event("response.content_part.done", [("item_id", item_id.into())])
-    }
-
-    pub fn arguments_delta(item_id: &str, delta: &str) -> Self {
-        event(
-            "response.function_call_arguments.delta",
-            [("item_id", item_id.into()), ("delta", delta.into())],
-        )
-    }
-
-    pub fn arguments_done(item_id: &str) -> Self {
-        event(
-            "response.function_call_arguments.done",
-            [("item_id", item_id.into())],
-        )
-    }
-
-    /// `output` holds the items as `response.output_item.done` carries them.
-    fn response_completed(response_id: &str, output: &[Value]) -> Self {
-        let response = json!({
-            "id": response_id, "status": "completed", "output": output, "usage": USAGE.to_json(),
-        });
-        event("response.completed", [("response", response)])
-    }
 }
 
-fn item_event(name: &str, item: &Value) -> Step {
-    event(name, [("item", item.clone())])
+fn item_event(name: &str, item: Value) -> Step {
+    event(name, [("item", item)])
+}
+
+fn item_id_event(name: &str, item_id: &str) -> Step {
+    event(name, [("item_id", item_id.into())])
+}
+
+/// `summary_index` is always 0: a reasoning item from [`ResponseSteps`] has one summary part.
+fn summary_event<const N: usize>(
+    name: &str,
+    item_id: &str,
+    fields: [(&'static str, Value); N],
+) -> Step {
+    let summary = [("item_id", item_id.into()), ("summary_index", 0.into())];
+    event(name, summary.into_iter().chain(fields))
 }
 
 /// An event whose `data` has `type` set to the event name, as in the recordings.
-fn event<const N: usize>(name: &str, fields: [(&str, Value); N]) -> Step {
+fn event(name: &str, fields: impl IntoIterator<Item = (&'static str, Value)>) -> Step {
     let mut data = Map::from_iter([("type".to_owned(), Value::from(name))]);
-    data.extend(fields.map(|(field, value)| (field.to_owned(), value)));
+    data.extend(
+        fields
+            .into_iter()
+            .map(|(field, value)| (field.to_owned(), value)),
+    );
     Step::Event {
         event: Some(name.to_owned()),
         data: Some(Value::Object(data).to_string()),
