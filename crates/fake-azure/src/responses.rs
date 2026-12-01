@@ -10,7 +10,6 @@ use crate::scenario::Step;
 
 const RESPONSE_ID: &str = "resp_1";
 
-// The item `type`s: the builders write them and `next_id` counts by them.
 const REASONING: &str = "reasoning";
 const MESSAGE: &str = "message";
 const FUNCTION_CALL: &str = "function_call";
@@ -38,7 +37,7 @@ impl ResponseSteps {
     /// One reasoning item with one summary part, one delta per piece. No pieces give a
     /// reasoning item without a summary.
     pub fn reasoning<'a>(mut self, pieces: impl IntoIterator<Item = &'a str>) -> Self {
-        let id = self.next_id(REASONING, "rs");
+        let id = format!("rs_{}", self.next_number(REASONING));
         let pieces: Vec<&str> = pieces.into_iter().collect();
         let text = (!pieces.is_empty()).then(|| pieces.concat());
 
@@ -75,7 +74,7 @@ impl ResponseSteps {
 
     /// One message item, one delta per piece.
     pub fn text<'a>(mut self, pieces: impl IntoIterator<Item = &'a str>) -> Self {
-        let id = self.next_id(MESSAGE, "msg");
+        let id = format!("msg_{}", self.next_number(MESSAGE));
         let pieces: Vec<&str> = pieces.into_iter().collect();
 
         self.steps.push(Step::message_added(&id));
@@ -91,8 +90,8 @@ impl ResponseSteps {
 
     /// One tool call whose arguments arrive in one delta.
     pub fn tool_call(mut self, name: &str, arguments: &str) -> Self {
-        let id = self.next_id(FUNCTION_CALL, "fc");
-        let call_id = id.replacen("fc", "call", 1);
+        let number = self.next_number(FUNCTION_CALL);
+        let (id, call_id) = (format!("fc_{number}"), format!("call_{number}"));
 
         let added = function_call_item(&id, &call_id, name, "");
         self.steps
@@ -115,10 +114,13 @@ impl ResponseSteps {
         self.steps
     }
 
-    /// The id of the next item of this `type`: `prefix`, `_`, its number counted from 1.
-    fn next_id(&self, kind: &str, prefix: &str) -> String {
-        let count = self.output.iter().filter(|item| item["type"] == kind);
-        format!("{prefix}_{}", count.count() + 1)
+    /// The number of the next item of this `type`, counted from 1.
+    fn next_number(&self, kind: &str) -> usize {
+        self.output
+            .iter()
+            .filter(|item| item["type"] == kind)
+            .count()
+            + 1
     }
 
     fn push_done(mut self, item: Value) -> Self {
