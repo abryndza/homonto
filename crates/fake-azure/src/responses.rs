@@ -10,6 +10,11 @@ use crate::scenario::Step;
 
 const RESPONSE_ID: &str = "resp_1";
 
+// The item `type`s: the builders write them and `next_id` counts by them.
+const REASONING: &str = "reasoning";
+const MESSAGE: &str = "message";
+const FUNCTION_CALL: &str = "function_call";
+
 /// The steps of one valid streamed response: `response.created`, the items in the order of
 /// the calls, then `response.completed`. Ids count from 1 in each response.
 #[derive(Debug)]
@@ -33,32 +38,27 @@ impl ResponseSteps {
     /// One reasoning item with one summary part, one delta per piece. No pieces give a
     /// reasoning item without a summary.
     pub fn reasoning<'a>(mut self, pieces: impl IntoIterator<Item = &'a str>) -> Self {
-        let id = format!("rs_{}", self.next_number("reasoning"));
+        let id = self.next_id(REASONING, "rs");
         let pieces: Vec<&str> = pieces.into_iter().collect();
-        let text = pieces.concat();
-        let summary = if pieces.is_empty() {
-            vec![]
-        } else {
-            vec![text.as_str()]
-        };
+        let text = (!pieces.is_empty()).then(|| pieces.concat());
 
         self.steps.push(Step::reasoning_added(&id));
-        if !pieces.is_empty() {
+        if let Some(text) = &text {
             self.steps.push(Step::summary_part_added(&id));
             self.steps.extend(
                 pieces
                     .iter()
                     .map(|piece| Step::summary_text_delta(&id, piece)),
             );
-            self.steps.push(Step::summary_text_done(&id, &text));
+            self.steps.push(Step::summary_text_done(&id, text));
             self.steps.push(Step::summary_part_done(&id));
         }
-        self.push_done(reasoning_item(&id, &summary))
+        self.push_done(reasoning_item(&id, text.as_deref()))
     }
 
     /// One message item, one delta per piece.
     pub fn text<'a>(mut self, pieces: impl IntoIterator<Item = &'a str>) -> Self {
-        let id = format!("msg_{}", self.next_number("message"));
+        let id = self.next_id(MESSAGE, "msg");
         let pieces: Vec<&str> = pieces.into_iter().collect();
 
         self.steps.push(Step::message_added(&id));
@@ -72,8 +72,8 @@ impl ResponseSteps {
 
     /// One tool call whose arguments arrive in one delta.
     pub fn tool_call(mut self, name: &str, arguments: &str) -> Self {
-        let number = self.next_number("function_call");
-        let (id, call_id) = (format!("fc_{number}"), format!("call_{number}"));
+        let id = self.next_id(FUNCTION_CALL, "fc");
+        let call_id = id.replacen("fc", "call", 1);
 
         self.steps
             .push(Step::function_call_added(&id, &call_id, name));
@@ -88,13 +88,10 @@ impl ResponseSteps {
         self.steps
     }
 
-    /// The number of the next item of this `type`, counted from 1.
-    fn next_number(&self, kind: &str) -> usize {
-        self.output
-            .iter()
-            .filter(|item| item["type"] == kind)
-            .count()
-            + 1
+    /// The id of the next item of this `type`: `prefix`, `_`, its number counted from 1.
+    fn next_id(&self, kind: &str, prefix: &str) -> String {
+        let count = self.output.iter().filter(|item| item["type"] == kind);
+        format!("{prefix}_{}", count.count() + 1)
     }
 
     fn push_done(mut self, item: Value) -> Self {
@@ -111,12 +108,13 @@ impl Default for ResponseSteps {
     }
 }
 
-fn reasoning_item(id: &str, summary: &[&str]) -> Value {
+/// `None` is a reasoning item without a summary.
+fn reasoning_item(id: &str, summary: Option<&str>) -> Value {
     let summary: Vec<Value> = summary
-        .iter()
         .map(|text| json!({ "type": "summary_text", "text": text }))
+        .into_iter()
         .collect();
-    json!({ "type": "reasoning", "id": id, "summary": summary, "encrypted_content": format!("encrypted_{id}") })
+    json!({ "type": REASONING, "id": id, "summary": summary, "encrypted_content": format!("encrypted_{id}") })
 }
 
 /// `None` is a message before its text has streamed.
@@ -125,11 +123,11 @@ fn message_item(id: &str, text: Option<&str>) -> Value {
         .map(|text| json!({ "type": "output_text", "text": text }))
         .into_iter()
         .collect();
-    json!({ "type": "message", "id": id, "role": "assistant", "content": content })
+    json!({ "type": MESSAGE, "id": id, "role": "assistant", "content": content })
 }
 
 fn function_call_item(id: &str, call_id: &str, name: &str, arguments: &str) -> Value {
-    json!({ "type": "function_call", "id": id, "call_id": call_id, "name": name, "arguments": arguments })
+    json!({ "type": FUNCTION_CALL, "id": id, "call_id": call_id, "name": name, "arguments": arguments })
 }
 
 /// The usage every response from [`ResponseSteps`] reports. The numbers differ, so a test
@@ -165,7 +163,8 @@ impl Usage {
 
 /// One constructor per event type [`ResponseSteps`] emits, so a test can also write a
 /// broken stream by hand. The `*_added` steps carry the item before its content has
-/// streamed; the `*_done` steps carry it whole.
+/// streamed. `response.output_item.done` and `response.completed` carry whole items, so only
+/// the builder emits them.
 impl Step {
     pub fn response_created(response_id: &str) -> Self {
         event(
@@ -182,7 +181,7 @@ impl Step {
     }
 
     pub fn reasoning_added(item_id: &str) -> Self {
-        item_event("response.output_item.added", &reasoning_item(item_id, &[]))
+        item_event("response.output_item.added", &reasoning_item(item_id, None))
     }
 
     pub fn message_added(item_id: &str) -> Self {
@@ -192,26 +191,6 @@ impl Step {
     pub fn function_call_added(item_id: &str, call_id: &str, name: &str) -> Self {
         let item = function_call_item(item_id, call_id, name, "");
         item_event("response.output_item.added", &item)
-    }
-
-    /// `summary` holds the one summary part, or nothing.
-    pub fn reasoning_done(item_id: &str, summary: &[&str]) -> Self {
-        item_event(
-            "response.output_item.done",
-            &reasoning_item(item_id, summary),
-        )
-    }
-
-    pub fn message_done(item_id: &str, text: &str) -> Self {
-        item_event(
-            "response.output_item.done",
-            &message_item(item_id, Some(text)),
-        )
-    }
-
-    pub fn function_call_done(item_id: &str, call_id: &str, name: &str, arguments: &str) -> Self {
-        let item = function_call_item(item_id, call_id, name, arguments);
-        item_event("response.output_item.done", &item)
     }
 
     /// `summary_index` is always 0: a reasoning item from [`ResponseSteps`] has one summary
@@ -285,8 +264,8 @@ impl Step {
         )
     }
 
-    /// `output` holds the items as `*_done` carries them.
-    pub fn response_completed(response_id: &str, output: &[Value]) -> Self {
+    /// `output` holds the items as `response.output_item.done` carries them.
+    fn response_completed(response_id: &str, output: &[Value]) -> Self {
         let response = json!({
             "id": response_id, "status": "completed", "output": output, "usage": USAGE.to_json(),
         });
