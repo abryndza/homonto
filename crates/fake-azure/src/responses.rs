@@ -261,12 +261,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tool_call_after_reasoning_without_summary_follows_transcript_4() {
+    fn reasoning_without_summary_has_no_summary_events_before_the_tool_call() {
         let steps = ResponseSteps::new()
             .reasoning([])
             .tool_call("read", r#"{"path":"src/main.rs"}"#)
             .build();
 
+        // The order of transcript 4 in docs/api-transcripts.md.
         assert_eq!(
             event_types(&steps),
             [
@@ -284,12 +285,13 @@ mod tests {
     }
 
     #[test]
-    fn text_after_reasoning_with_summary_follows_transcript_1() {
+    fn reasoning_summary_and_text_stream_inside_their_items() {
         let steps = ResponseSteps::new()
             .reasoning(["Liczę ", "17×23."])
             .text(["17 × 23", " = 391"])
             .build();
 
+        // The order of transcript 1 in docs/api-transcripts.md.
         assert_eq!(
             event_types(&steps),
             [
@@ -313,13 +315,14 @@ mod tests {
     }
 
     #[test]
-    fn two_tool_calls_follow_transcript_7() {
+    fn each_tool_call_is_its_own_item_with_its_own_arguments() {
         let steps = ResponseSteps::new()
             .reasoning([])
             .tool_call("read", r#"{"path":"Cargo.toml"}"#)
             .tool_call("read", r#"{"path":"src/main.rs"}"#)
             .build();
 
+        // The order of transcript 7 in docs/api-transcripts.md.
         assert_eq!(
             event_types(&steps),
             [
@@ -341,13 +344,14 @@ mod tests {
     }
 
     #[test]
-    fn text_then_tool_call_follows_transcript_8() {
+    fn items_stream_one_after_another_in_the_order_of_the_calls() {
         let steps = ResponseSteps::new()
             .reasoning([])
             .text(["Sprawdzę plik."])
             .tool_call("read", r#"{"path":"src/main.rs"}"#)
             .build();
 
+        // The order of transcript 8 in docs/api-transcripts.md.
         assert_eq!(
             event_types(&steps),
             [
