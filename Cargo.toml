@@ -5,12 +5,13 @@ edition = "2024"
 
 [dependencies]
 async-trait = "0.1.92"
-crossterm = "0.29.0"
+crossterm = { version = "0.29.0", features = ["event-stream", "osc52"] }
 dotenvy = "0.15.7"
 futures-util = "0.3.34"
 globset = "0.4.21"
 ignore = "0.4.34"
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
+ratatui-textarea = "0.9.4"
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -20,8 +21,15 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time"] }
+tui-test-rs = "0.1.1"
 
-[lints.clippy]
+[workspace]
+members = ["crates/fake-azure"]
+
+[lints]
+workspace = true
+
+[workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 # Pedantic lints that ruff and uv both allow as too noisy.
 if_not_else = "allow"
@@ -41,7 +49,7 @@ todo = "warn"
 dbg_macro = "warn"
 allow_attributes_without_reason = "warn"
 too_many_lines = "warn"
-mod_module_files = "warn"
+self_named_module_files = "warn"
 format_push_string = "warn"
 implicit_clone = "warn"
 inefficient_to_string = "warn"
@@ -65,7 +73,7 @@ iter_over_hash_type = "warn"
 rc_buffer = "warn"
 wildcard_enum_match_arm = "warn"
 
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 unused_qualifications = "warn"
 unreachable_pub = "warn"
