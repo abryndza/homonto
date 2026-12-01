@@ -11,6 +11,6 @@ mod server;
 
 /// Re-exported so callers build a `Reply` without depending on axum.
 pub use axum::http::StatusCode;
-pub use responses::{OutputItem, ResponseSteps, USAGE, Usage};
+pub use responses::{ResponseSteps, USAGE, Usage};
 pub use scenario::{Chunking, Reply, Scenario, Step};
 pub use server::{API_KEY, FakeAzure};

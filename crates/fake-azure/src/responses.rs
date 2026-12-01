@@ -16,10 +16,7 @@ const RESPONSE_ID: &str = "resp_1";
 #[must_use]
 pub struct ResponseSteps {
     steps: Vec<Step>,
-    output: Vec<OutputItem>,
-    reasoning_count: usize,
-    message_count: usize,
-    tool_call_count: usize,
+    output: Vec<Value>,
 }
 
 impl ResponseSteps {
@@ -30,77 +27,59 @@ impl ResponseSteps {
                 Step::response_in_progress(RESPONSE_ID),
             ],
             output: Vec::new(),
-            reasoning_count: 0,
-            message_count: 0,
-            tool_call_count: 0,
         }
     }
 
     /// One reasoning item with one summary part, one delta per piece. No pieces give a
     /// reasoning item without a summary.
     pub fn reasoning<'a>(mut self, pieces: impl IntoIterator<Item = &'a str>) -> Self {
-        self.reasoning_count += 1;
-        let id = format!("rs_{}", self.reasoning_count);
+        let id = format!("rs_{}", self.next_number("reasoning"));
         let pieces: Vec<&str> = pieces.into_iter().collect();
+        let text = pieces.concat();
         let summary = if pieces.is_empty() {
-            Vec::new()
+            vec![]
         } else {
-            vec![pieces.concat()]
-        };
-        let item = OutputItem::Reasoning {
-            id: id.clone(),
-            summary: summary.clone(),
-            encrypted_content: format!("encrypted_{id}"),
+            vec![text.as_str()]
         };
 
-        self.steps.push(Step::item_added(&item));
-        if let [text] = summary.as_slice() {
+        self.steps.push(Step::reasoning_added(&id));
+        if !pieces.is_empty() {
             self.steps.push(Step::summary_part_added(&id));
             self.steps.extend(
                 pieces
                     .iter()
                     .map(|piece| Step::summary_text_delta(&id, piece)),
             );
-            self.steps.push(Step::summary_text_done(&id, text));
+            self.steps.push(Step::summary_text_done(&id, &text));
             self.steps.push(Step::summary_part_done(&id));
         }
-        self.push_done(item)
+        self.push_done(reasoning_item(&id, &summary))
     }
 
     /// One message item, one delta per piece.
     pub fn text<'a>(mut self, pieces: impl IntoIterator<Item = &'a str>) -> Self {
-        self.message_count += 1;
-        let id = format!("msg_{}", self.message_count);
+        let id = format!("msg_{}", self.next_number("message"));
         let pieces: Vec<&str> = pieces.into_iter().collect();
-        let item = OutputItem::Message {
-            id: id.clone(),
-            text: pieces.concat(),
-        };
 
-        self.steps.push(Step::item_added(&item));
+        self.steps.push(Step::message_added(&id));
         self.steps.push(Step::content_part_added(&id));
         self.steps
             .extend(pieces.iter().map(|piece| Step::text_delta(&id, piece)));
         self.steps.push(Step::text_done(&id));
         self.steps.push(Step::content_part_done(&id));
-        self.push_done(item)
+        self.push_done(message_item(&id, Some(&pieces.concat())))
     }
 
     /// One tool call whose arguments arrive in one delta.
     pub fn tool_call(mut self, name: &str, arguments: &str) -> Self {
-        self.tool_call_count += 1;
-        let id = format!("fc_{}", self.tool_call_count);
-        let item = OutputItem::FunctionCall {
-            id: id.clone(),
-            call_id: format!("call_{}", self.tool_call_count),
-            name: name.to_owned(),
-            arguments: arguments.to_owned(),
-        };
+        let number = self.next_number("function_call");
+        let (id, call_id) = (format!("fc_{number}"), format!("call_{number}"));
 
-        self.steps.push(Step::item_added(&item));
+        self.steps
+            .push(Step::function_call_added(&id, &call_id, name));
         self.steps.push(Step::arguments_delta(&id, arguments));
         self.steps.push(Step::arguments_done(&id));
-        self.push_done(item)
+        self.push_done(function_call_item(&id, &call_id, name, arguments))
     }
 
     pub fn build(mut self) -> Vec<Step> {
@@ -109,8 +88,18 @@ impl ResponseSteps {
         self.steps
     }
 
-    fn push_done(mut self, item: OutputItem) -> Self {
-        self.steps.push(Step::item_done(&item));
+    /// The number of the next item of this `type`, counted from 1.
+    fn next_number(&self, kind: &str) -> usize {
+        self.output
+            .iter()
+            .filter(|item| item["type"] == kind)
+            .count()
+            + 1
+    }
+
+    fn push_done(mut self, item: Value) -> Self {
+        self.steps
+            .push(item_event("response.output_item.done", &item));
         self.output.push(item);
         self
     }
@@ -122,77 +111,25 @@ impl Default for ResponseSteps {
     }
 }
 
-/// One output item of a response, in the shape `response.output_item.done` and
-/// `response.completed` carry it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OutputItem {
-    Reasoning {
-        id: String,
-        summary: Vec<String>,
-        encrypted_content: String,
-    },
-    Message {
-        id: String,
-        text: String,
-    },
-    FunctionCall {
-        id: String,
-        call_id: String,
-        name: String,
-        arguments: String,
-    },
+fn reasoning_item(id: &str, summary: &[&str]) -> Value {
+    let summary: Vec<Value> = summary
+        .iter()
+        .map(|text| json!({ "type": "summary_text", "text": text }))
+        .collect();
+    json!({ "type": "reasoning", "id": id, "summary": summary, "encrypted_content": format!("encrypted_{id}") })
 }
 
-impl OutputItem {
-    fn to_json(&self) -> Value {
-        match self {
-            Self::Reasoning {
-                id,
-                summary,
-                encrypted_content,
-            } => {
-                let summary: Vec<Value> = summary
-                    .iter()
-                    .map(|text| json!({ "type": "summary_text", "text": text }))
-                    .collect();
-                json!({ "type": "reasoning", "id": id, "summary": summary, "encrypted_content": encrypted_content })
-            }
-            Self::Message { id, text } => json!({
-                "type": "message", "id": id, "role": "assistant",
-                "content": [{ "type": "output_text", "text": text }],
-            }),
-            Self::FunctionCall {
-                id,
-                call_id,
-                name,
-                arguments,
-            } => json!({
-                "type": "function_call", "id": id, "call_id": call_id, "name": name, "arguments": arguments,
-            }),
-        }
-    }
+/// `None` is a message before its text has streamed.
+fn message_item(id: &str, text: Option<&str>) -> Value {
+    let content: Vec<Value> = text
+        .map(|text| json!({ "type": "output_text", "text": text }))
+        .into_iter()
+        .collect();
+    json!({ "type": "message", "id": id, "role": "assistant", "content": content })
+}
 
-    /// The item before any of its content has streamed, as `response.output_item.added`
-    /// carries it.
-    fn to_added_json(&self) -> Value {
-        match self {
-            Self::Reasoning {
-                id,
-                encrypted_content,
-                ..
-            } => {
-                json!({ "type": "reasoning", "id": id, "summary": [], "encrypted_content": encrypted_content })
-            }
-            Self::Message { id, .. } => {
-                json!({ "type": "message", "id": id, "role": "assistant", "content": [] })
-            }
-            Self::FunctionCall {
-                id, call_id, name, ..
-            } => json!({
-                "type": "function_call", "id": id, "call_id": call_id, "name": name, "arguments": "",
-            }),
-        }
-    }
+fn function_call_item(id: &str, call_id: &str, name: &str, arguments: &str) -> Value {
+    json!({ "type": "function_call", "id": id, "call_id": call_id, "name": name, "arguments": arguments })
 }
 
 /// The usage every response from [`ResponseSteps`] reports. The numbers differ, so a test
@@ -227,7 +164,8 @@ impl Usage {
 }
 
 /// One constructor per event type [`ResponseSteps`] emits, so a test can also write a
-/// broken stream by hand.
+/// broken stream by hand. The `*_added` steps carry the item before its content has
+/// streamed; the `*_done` steps carry it whole.
 impl Step {
     pub fn response_created(response_id: &str) -> Self {
         event(
@@ -243,15 +181,37 @@ impl Step {
         )
     }
 
-    pub fn item_added(item: &OutputItem) -> Self {
-        event(
-            "response.output_item.added",
-            [("item", item.to_added_json())],
+    pub fn reasoning_added(item_id: &str) -> Self {
+        item_event("response.output_item.added", &reasoning_item(item_id, &[]))
+    }
+
+    pub fn message_added(item_id: &str) -> Self {
+        item_event("response.output_item.added", &message_item(item_id, None))
+    }
+
+    pub fn function_call_added(item_id: &str, call_id: &str, name: &str) -> Self {
+        let item = function_call_item(item_id, call_id, name, "");
+        item_event("response.output_item.added", &item)
+    }
+
+    /// `summary` holds the one summary part, or nothing.
+    pub fn reasoning_done(item_id: &str, summary: &[&str]) -> Self {
+        item_event(
+            "response.output_item.done",
+            &reasoning_item(item_id, summary),
         )
     }
 
-    pub fn item_done(item: &OutputItem) -> Self {
-        event("response.output_item.done", [("item", item.to_json())])
+    pub fn message_done(item_id: &str, text: &str) -> Self {
+        item_event(
+            "response.output_item.done",
+            &message_item(item_id, Some(text)),
+        )
+    }
+
+    pub fn function_call_done(item_id: &str, call_id: &str, name: &str, arguments: &str) -> Self {
+        let item = function_call_item(item_id, call_id, name, arguments);
+        item_event("response.output_item.done", &item)
     }
 
     /// `summary_index` is always 0: a reasoning item from [`ResponseSteps`] has one summary
@@ -325,13 +285,17 @@ impl Step {
         )
     }
 
-    pub fn response_completed(response_id: &str, output: &[OutputItem]) -> Self {
-        let output: Vec<Value> = output.iter().map(OutputItem::to_json).collect();
+    /// `output` holds the items as `*_done` carries them.
+    pub fn response_completed(response_id: &str, output: &[Value]) -> Self {
         let response = json!({
             "id": response_id, "status": "completed", "output": output, "usage": USAGE.to_json(),
         });
         event("response.completed", [("response", response)])
     }
+}
+
+fn item_event(name: &str, item: &Value) -> Step {
+    event(name, [("item", item.clone())])
 }
 
 /// An event whose `data` has `type` set to the event name, as in the recordings.
