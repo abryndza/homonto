@@ -23,7 +23,10 @@ pub(super) struct Reasoning {
 #[serde(untagged)]
 pub(super) enum InputItem {
     /// The short form `{role, content}`, which the API takes without a `type`.
-    Message { role: Role, content: String },
+    Message {
+        role: Role,
+        content: String,
+    },
     Typed(TypedItem),
 }
 
