@@ -1,0 +1,165 @@
+use crate::provider::azure::api::{InputItem, Role, TypedItem};
+use crate::provider::{ConversationItem, Input};
+
+#[derive(Debug)]
+pub(super) struct AzureConversation {
+    items: Vec<InputItem>,
+}
+
+impl AzureConversation {
+    pub(super) fn from_history(history: &[ConversationItem]) -> Self {
+        Self {
+            items: history.iter().map(input_item).collect(),
+        }
+    }
+
+    pub(super) fn push(&mut self, input: Input) {
+        match input {
+            Input::UserMessage(text) => self.items.push(message(Role::User, text)),
+            Input::ToolAnswer { call_id, text } => self.items.push(tool_answer(call_id, text)),
+        }
+    }
+
+    pub(super) fn items(&self) -> &[InputItem] {
+        &self.items
+    }
+}
+
+fn input_item(item: &ConversationItem) -> InputItem {
+    match item {
+        ConversationItem::User { text } => message(Role::User, text.clone()),
+        ConversationItem::Assistant { text } => message(Role::Assistant, text.clone()),
+        ConversationItem::ToolCall {
+            call_id,
+            name,
+            arguments,
+        } => InputItem::Typed(TypedItem::FunctionCall {
+            call_id: call_id.clone(),
+            name: name.clone(),
+            arguments: arguments.clone(),
+        }),
+        ConversationItem::ToolAnswer { call_id, text } => {
+            tool_answer(call_id.clone(), text.clone())
+        }
+    }
+}
+
+fn message(role: Role, content: String) -> InputItem {
+    InputItem::Message { role, content }
+}
+
+fn tool_answer(call_id: String, output: String) -> InputItem {
+    InputItem::Typed(TypedItem::FunctionCallOutput { call_id, output })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    #[test]
+    fn history_user_message_is_a_user_message() {
+        let conversation = AzureConversation::from_history(&[user("Read src/main.rs")]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([{"role": "user", "content": "Read src/main.rs"}])
+        );
+    }
+
+    #[test]
+    fn history_assistant_message_is_an_assistant_message() {
+        let conversation = AzureConversation::from_history(&[ConversationItem::Assistant {
+            text: "It prints nothing.".to_owned(),
+        }]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([{"role": "assistant", "content": "It prints nothing."}])
+        );
+    }
+
+    #[test]
+    fn history_tool_call_is_a_function_call() {
+        let conversation = AzureConversation::from_history(&[ConversationItem::ToolCall {
+            call_id: "call_1".to_owned(),
+            name: "read".to_owned(),
+            arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+        }]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([{"type": "function_call", "call_id": "call_1", "name": "read",
+                    "arguments": "{\"path\":\"src/main.rs\"}"}])
+        );
+    }
+
+    #[test]
+    fn history_tool_answer_is_a_function_call_output() {
+        let conversation = AzureConversation::from_history(&[ConversationItem::ToolAnswer {
+            call_id: "call_1".to_owned(),
+            text: "fn main() {}".to_owned(),
+        }]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([{"type": "function_call_output", "call_id": "call_1", "output": "fn main() {}"}])
+        );
+    }
+
+    #[test]
+    fn history_keeps_its_order() {
+        let conversation = AzureConversation::from_history(&[user("first"), user("second")]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([
+                {"role": "user", "content": "first"},
+                {"role": "user", "content": "second"},
+            ])
+        );
+    }
+
+    #[test]
+    fn a_pushed_user_message_comes_after_the_history() {
+        let mut conversation = AzureConversation::from_history(&[user("Hi")]);
+
+        conversation.push(Input::UserMessage("What is 17*23?".to_owned()));
+
+        assert_eq!(
+            sent(&conversation),
+            json!([
+                {"role": "user", "content": "Hi"},
+                {"role": "user", "content": "What is 17*23?"},
+            ])
+        );
+    }
+
+    #[test]
+    fn a_pushed_tool_answer_is_a_function_call_output() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        conversation.push(Input::ToolAnswer {
+            call_id: "call_1".to_owned(),
+            text: "fn main() {}".to_owned(),
+        });
+
+        assert_eq!(
+            sent(&conversation),
+            json!([
+                {"type": "function_call_output", "call_id": "call_1", "output": "fn main() {}"},
+            ])
+        );
+    }
+
+    fn user(text: &str) -> ConversationItem {
+        ConversationItem::User {
+            text: text.to_owned(),
+        }
+    }
+
+    fn sent(conversation: &AzureConversation) -> Value {
+        serde_json::to_value(conversation.items()).unwrap()
+    }
+}
