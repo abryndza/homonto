@@ -126,7 +126,9 @@ pub(super) enum OutputItem {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(super) enum ContentPart {
-    OutputText { text: String },
+    OutputText {
+        text: String,
+    },
     #[serde(other)]
     Other,
 }

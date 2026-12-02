@@ -8,11 +8,10 @@ pub(super) fn map_event(
     conversation: &mut AzureConversation,
     data: &str,
 ) -> Result<Option<ModelEvent>, ProviderError> {
-    let event: StreamEvent = serde_json::from_str(data).map_err(|error| {
-        ProviderError::InvalidResponse {
+    let event: StreamEvent =
+        serde_json::from_str(data).map_err(|error| ProviderError::InvalidResponse {
             source: Box::new(error),
-        }
-    })?;
+        })?;
 
     Ok(match event {
         StreamEvent::TextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
@@ -181,6 +180,37 @@ mod tests {
                 }
             })
         );
+    }
+
+    #[test]
+    fn a_failed_response_is_an_error_by_its_code() {
+        let cases = [
+            (
+                "rate_limit_exceeded",
+                r#"RateLimited { message: "Try again.", retry_after: None }"#,
+            ),
+            (
+                "insufficient_quota",
+                r#"QuotaExceeded { message: "Try again." }"#,
+            ),
+            (
+                "context_length_exceeded",
+                r#"ContextTooLong { message: "Try again." }"#,
+            ),
+            ("server_error", r#"Unknown { message: "Try again." }"#),
+        ];
+
+        for (code, expected) in cases {
+            let data = json!({
+                "type": "response.failed",
+                "response": {"error": {"code": code, "message": "Try again."}},
+            });
+
+            let error = map_event(&mut AzureConversation::from_history(&[]), &data.to_string())
+                .unwrap_err();
+
+            assert_eq!(format!("{error:?}"), expected, "code {code}");
+        }
     }
 
     /// The events of a whole response, without the skipped ones.
