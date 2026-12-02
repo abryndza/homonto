@@ -100,7 +100,14 @@ pub(super) enum StreamEvent {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(super) enum OutputItem {
-    Message { content: Vec<ContentPart> },
+    Message {
+        content: Vec<ContentPart>,
+    },
+    FunctionCall {
+        call_id: String,
+        name: String,
+        arguments: String,
+    },
     #[serde(other)]
     Other,
 }

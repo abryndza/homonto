@@ -30,6 +30,15 @@ fn completed_item(item: OutputItem) -> Option<ConversationItem> {
         OutputItem::Message { content } => Some(ConversationItem::Assistant {
             text: content.into_iter().filter_map(output_text).collect(),
         }),
+        OutputItem::FunctionCall {
+            call_id,
+            name,
+            arguments,
+        } => Some(ConversationItem::ToolCall {
+            call_id,
+            name,
+            arguments,
+        }),
         OutputItem::Other => None,
     }
 }
