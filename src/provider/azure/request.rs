@@ -79,6 +79,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_pushed_tool_answer_is_a_function_call_output() {
+        let mut conversation = Conversation::default();
+
+        conversation.push(Input::ToolAnswer {
+            call_id: "call_1".to_owned(),
+            text: "fn main() {}".to_owned(),
+        });
+
+        assert_eq!(
+            input(&conversation),
+            json!([
+                {"type": "function_call_output", "call_id": "call_1", "output": "fn main() {}"},
+            ])
+        );
+    }
+
     fn user(text: &str) -> ConversationItem {
         ConversationItem::User {
             text: text.to_owned(),
