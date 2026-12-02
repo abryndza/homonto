@@ -24,3 +24,5 @@ cargo run -p fake-azure -- --scenario crates/fake-azure/scenarios/<file> --port 
 With `--loop`, the server starts again from the first reply after the last one, so a manual run of the TUI can send as many messages as it needs. Without it, every request after the last reply gets a 500.
 
 With `--print-requests`, the server prints the body of each request it accepts on stdout, one JSON Lines line per request, so a manual run can check what homonto sent: `… --print-requests > requests.jsonl`, then e.g. `jq -s '.[1].input' requests.jsonl`. The address and the key go to stderr.
+
+A `json` reply can send headers besides `Content-Type`, as an object of strings, e.g. `"headers": { "retry-after": "7" }` with a 429.
