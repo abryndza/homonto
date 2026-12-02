@@ -11,8 +11,14 @@ pub(super) struct Request<'a> {
     pub(super) input: &'a [InputItem],
     pub(super) stream: bool,
     pub(super) store: bool,
-    pub(super) include: [&'static str; 1],
+    pub(super) include: [Include; 1],
     pub(super) reasoning: Reasoning,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) enum Include {
+    #[serde(rename = "reasoning.encrypted_content")]
+    ReasoningEncryptedContent,
 }
 
 #[derive(Debug, Serialize)]
