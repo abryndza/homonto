@@ -20,6 +20,9 @@ pub(super) fn map_event(
             Some(ModelEvent::ReasoningSummaryChunk(delta))
         }
         StreamEvent::ItemDone { item } => record_item(conversation, item),
+        StreamEvent::Completed { response } => Some(ModelEvent::Completed {
+            usage: response.usage.into(),
+        }),
         StreamEvent::Other => None,
     })
 }

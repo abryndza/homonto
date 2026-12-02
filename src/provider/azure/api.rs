@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::provider::Effort;
+use crate::provider::{Effort, Usage};
 
 #[derive(Debug, Serialize)]
 pub(super) struct Request<'a> {
@@ -99,6 +99,8 @@ pub(super) enum StreamEvent {
     ReasoningSummaryDelta { delta: String },
     #[serde(rename = "response.output_item.done")]
     ItemDone { item: OutputItem },
+    #[serde(rename = "response.completed")]
+    Completed { response: CompletedResponse },
     #[serde(other)]
     Other,
 }
@@ -127,4 +129,39 @@ pub(super) enum ContentPart {
     OutputText { text: String },
     #[serde(other)]
     Other,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct CompletedResponse {
+    pub(super) usage: ResponseUsage,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ResponseUsage {
+    /// Includes the cached tokens.
+    pub(super) input_tokens: u64,
+    pub(super) input_tokens_details: InputTokensDetails,
+    pub(super) output_tokens: u64,
+    pub(super) output_tokens_details: OutputTokensDetails,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct InputTokensDetails {
+    pub(super) cached_tokens: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct OutputTokensDetails {
+    pub(super) reasoning_tokens: u64,
+}
+
+impl From<ResponseUsage> for Usage {
+    fn from(usage: ResponseUsage) -> Self {
+        Self {
+            input_tokens: usage.input_tokens,
+            cached_input_tokens: usage.input_tokens_details.cached_tokens,
+            output_tokens: usage.output_tokens,
+            reasoning_tokens: usage.output_tokens_details.reasoning_tokens,
+        }
+    }
 }
