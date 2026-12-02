@@ -65,6 +65,7 @@ fn api_error(ApiError { code, message }: ApiError) -> ProviderError {
         },
         Some(ErrorCode::InsufficientQuota) => ProviderError::QuotaExceeded { message },
         Some(ErrorCode::ContextLengthExceeded) => ProviderError::ContextTooLong { message },
+        Some(ErrorCode::ServerError) => ProviderError::Unavailable { message },
         Some(ErrorCode::Other) | None => ProviderError::Unknown { message },
     }
 }
@@ -232,6 +233,10 @@ mod tests {
         ));
         assert!(matches!(
             failed_with_code("server_error"),
+            ProviderError::Unavailable { .. }
+        ));
+        assert!(matches!(
+            failed_with_code("invalid_prompt"),
             ProviderError::Unknown { .. }
         ));
     }

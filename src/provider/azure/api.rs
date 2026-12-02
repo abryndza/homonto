@@ -189,6 +189,7 @@ pub(super) enum ErrorCode {
     RateLimitExceeded,
     InsufficientQuota,
     ContextLengthExceeded,
+    ServerError,
     #[serde(other)]
     Other,
 }
