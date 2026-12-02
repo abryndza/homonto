@@ -96,6 +96,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_body_streams_without_storing_and_asks_for_encrypted_reasoning() {
+        let mut body = body(&Conversation::from_history(&[user("Hi")]), Effort::Low);
+        body["input"].take();
+
+        assert_eq!(
+            body,
+            json!({
+                "model": "gpt-5-mini",
+                "instructions": "Be brief.",
+                "input": null,
+                "stream": true,
+                "store": false,
+                "include": ["reasoning.encrypted_content"],
+                "reasoning": {"effort": "low", "summary": "auto"},
+            })
+        );
+    }
+
+    #[test]
+    fn effort_is_sent_by_name() {
+        let conversation = Conversation::default();
+
+        let sent = [Effort::Low, Effort::Medium, Effort::High]
+            .map(|effort| body(&conversation, effort)["reasoning"]["effort"].take());
+
+        assert_eq!(sent, [json!("low"), json!("medium"), json!("high")]);
+    }
+
     fn user(text: &str) -> ConversationItem {
         ConversationItem::User {
             text: text.to_owned(),
