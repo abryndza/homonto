@@ -1,8 +1,7 @@
 use crate::provider::azure::api::{InputItem, Role, TypedItem};
 use crate::provider::{ConversationItem, Input};
 
-/// The conversation as input items, ready to be sent with each request.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Conversation {
     items: Vec<InputItem>,
 }
@@ -51,4 +50,116 @@ fn message(role: Role, content: String) -> InputItem {
 
 fn tool_answer(call_id: String, output: String) -> InputItem {
     InputItem::Typed(TypedItem::FunctionCallOutput { call_id, output })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    #[test]
+    fn history_user_message_is_a_user_message() {
+        let conversation = Conversation::from_history(&[user("Read src/main.rs")]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([{"role": "user", "content": "Read src/main.rs"}])
+        );
+    }
+
+    #[test]
+    fn history_assistant_message_is_an_assistant_message() {
+        let conversation = Conversation::from_history(&[ConversationItem::Assistant {
+            text: "It prints nothing.".to_owned(),
+        }]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([{"role": "assistant", "content": "It prints nothing."}])
+        );
+    }
+
+    #[test]
+    fn history_tool_call_is_a_function_call() {
+        let conversation = Conversation::from_history(&[ConversationItem::ToolCall {
+            call_id: "call_1".to_owned(),
+            name: "read".to_owned(),
+            arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+        }]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([{"type": "function_call", "call_id": "call_1", "name": "read",
+                    "arguments": "{\"path\":\"src/main.rs\"}"}])
+        );
+    }
+
+    #[test]
+    fn history_tool_answer_is_a_function_call_output() {
+        let conversation = Conversation::from_history(&[ConversationItem::ToolAnswer {
+            call_id: "call_1".to_owned(),
+            text: "fn main() {}".to_owned(),
+        }]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([{"type": "function_call_output", "call_id": "call_1", "output": "fn main() {}"}])
+        );
+    }
+
+    #[test]
+    fn history_keeps_its_order() {
+        let conversation = Conversation::from_history(&[user("first"), user("second")]);
+
+        assert_eq!(
+            sent(&conversation),
+            json!([
+                {"role": "user", "content": "first"},
+                {"role": "user", "content": "second"},
+            ])
+        );
+    }
+
+    #[test]
+    fn a_pushed_user_message_comes_after_the_history() {
+        let mut conversation = Conversation::from_history(&[user("Hi")]);
+
+        conversation.push(Input::UserMessage("What is 17*23?".to_owned()));
+
+        assert_eq!(
+            sent(&conversation),
+            json!([
+                {"role": "user", "content": "Hi"},
+                {"role": "user", "content": "What is 17*23?"},
+            ])
+        );
+    }
+
+    #[test]
+    fn a_pushed_tool_answer_is_a_function_call_output() {
+        let mut conversation = Conversation::from_history(&[]);
+
+        conversation.push(Input::ToolAnswer {
+            call_id: "call_1".to_owned(),
+            text: "fn main() {}".to_owned(),
+        });
+
+        assert_eq!(
+            sent(&conversation),
+            json!([
+                {"type": "function_call_output", "call_id": "call_1", "output": "fn main() {}"},
+            ])
+        );
+    }
+
+    fn user(text: &str) -> ConversationItem {
+        ConversationItem::User {
+            text: text.to_owned(),
+        }
+    }
+
+    fn sent(conversation: &Conversation) -> Value {
+        serde_json::to_value(conversation.items()).unwrap()
+    }
 }
