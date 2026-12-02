@@ -1,0 +1,43 @@
+//! Helpers shared by the `AzureProvider` test targets.
+
+use fake_azure::{API_KEY, FakeAzure, Reply, Scenario};
+use futures_util::StreamExt;
+use homonto::provider::{
+    AzureConfig, AzureProvider, Effort, Input, ModelEvent, Provider, ProviderError,
+};
+
+pub(crate) const MODEL: &str = "gpt-5-mini";
+
+pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeAzure {
+    FakeAzure::start(Scenario::new(replies)).unwrap()
+}
+
+pub(crate) fn provider(server: &FakeAzure) -> AzureProvider {
+    provider_with_key(server, API_KEY)
+}
+
+pub(crate) fn provider_with_key(server: &FakeAzure, api_key: &str) -> AzureProvider {
+    let config = AzureConfig::new(server.url(), api_key.to_owned()).unwrap();
+    AzureProvider::new(reqwest::Client::new(), config, "Be brief.", &[])
+}
+
+/// Pushes a user message and reads the whole stream: the events, then the error it ended
+/// with, if any.
+pub(crate) async fn answer(
+    provider: &mut AzureProvider,
+    message: &str,
+) -> (Vec<ModelEvent>, Option<ProviderError>) {
+    provider.push(Input::UserMessage(message.to_owned()));
+    let mut events = Vec::new();
+    let mut stream = match provider.stream(MODEL, Effort::Low).await {
+        Ok(stream) => stream,
+        Err(error) => return (events, Some(error)),
+    };
+    while let Some(event) = stream.next().await {
+        match event {
+            Ok(event) => events.push(event),
+            Err(error) => return (events, Some(error)),
+        }
+    }
+    (events, None)
+}
