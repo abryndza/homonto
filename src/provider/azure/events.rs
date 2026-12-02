@@ -1,5 +1,6 @@
+use crate::provider::azure::api::{ContentPart, OutputItem, StreamEvent};
 use crate::provider::azure::conversation::AzureConversation;
-use crate::provider::{ModelEvent, ProviderError};
+use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
 /// Maps the data of one SSE event to what the caller sees. Completed items go into the
 /// conversation before their event is returned. Events the caller doesn't need give `None`.
@@ -7,8 +8,34 @@ pub(super) fn map_event(
     conversation: &mut AzureConversation,
     data: &str,
 ) -> Result<Option<ModelEvent>, ProviderError> {
-    let _ = (conversation, data);
-    Ok(None)
+    let _ = conversation;
+    let event: StreamEvent = serde_json::from_str(data).map_err(|error| {
+        ProviderError::InvalidResponse {
+            source: Box::new(error),
+        }
+    })?;
+
+    Ok(match event {
+        StreamEvent::TextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
+        StreamEvent::ItemDone { item } => completed_item(item).map(ModelEvent::ItemCompleted),
+        StreamEvent::Other => None,
+    })
+}
+
+fn completed_item(item: OutputItem) -> Option<ConversationItem> {
+    match item {
+        OutputItem::Message { content } => Some(ConversationItem::Assistant {
+            text: content.into_iter().filter_map(output_text).collect(),
+        }),
+        OutputItem::Other => None,
+    }
+}
+
+fn output_text(part: ContentPart) -> Option<String> {
+    match part {
+        ContentPart::OutputText { text } => Some(text),
+        ContentPart::Other => None,
+    }
 }
 
 #[cfg(test)]
