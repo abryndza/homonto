@@ -242,7 +242,7 @@ mod tests {
             json!({"message": "Try again."}),
             json!({"code": null, "message": "Try again."}),
         ] {
-            let error = failed_with(error);
+            let error = failed_with(&error);
 
             assert!(matches!(error, ProviderError::Unknown { .. }), "{error:?}");
         }
@@ -279,10 +279,10 @@ mod tests {
     }
 
     fn failed_with_code(code: &str) -> ProviderError {
-        failed_with(json!({"code": code, "message": "Try again."}))
+        failed_with(&json!({"code": code, "message": "Try again."}))
     }
 
-    fn failed_with(error: serde_json::Value) -> ProviderError {
+    fn failed_with(error: &serde_json::Value) -> ProviderError {
         let data = json!({"type": "response.failed", "response": {"error": error}});
 
         map_event(&mut AzureConversation::from_history(&[]), &data.to_string()).unwrap_err()
