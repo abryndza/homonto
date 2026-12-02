@@ -1,4 +1,4 @@
-use crate::provider::azure::api::{ContentPart, OutputItem, StreamEvent};
+use crate::provider::azure::api::{ApiError, ContentPart, OutputItem, StreamEvent};
 use crate::provider::azure::conversation::AzureConversation;
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
@@ -22,6 +22,7 @@ pub(super) fn map_event(
         StreamEvent::Completed { response } => Some(ModelEvent::Completed {
             usage: response.usage.into(),
         }),
+        StreamEvent::Failed { response } => return Err(api_error(response.error)),
         StreamEvent::Other => None,
     })
 }
@@ -49,6 +50,18 @@ fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option
     };
     conversation.push_completed(&item);
     Some(ModelEvent::ItemCompleted(item))
+}
+
+fn api_error(ApiError { code, message }: ApiError) -> ProviderError {
+    match code.as_deref() {
+        Some("rate_limit_exceeded") => ProviderError::RateLimited {
+            message,
+            retry_after: None,
+        },
+        Some("insufficient_quota") => ProviderError::QuotaExceeded { message },
+        Some("context_length_exceeded") => ProviderError::ContextTooLong { message },
+        _ => ProviderError::Unknown { message },
+    }
 }
 
 fn output_text(part: ContentPart) -> Option<String> {
