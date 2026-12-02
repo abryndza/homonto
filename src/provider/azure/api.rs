@@ -179,8 +179,18 @@ pub(super) struct FailedResponse {
 
 #[derive(Debug, Deserialize)]
 pub(super) struct ApiError {
-    pub(super) code: Option<String>,
+    pub(super) code: Option<ErrorCode>,
     pub(super) message: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ErrorCode {
+    RateLimitExceeded,
+    InsufficientQuota,
+    ContextLengthExceeded,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Debug, Deserialize)]
