@@ -2,11 +2,12 @@ use async_trait::async_trait;
 
 use crate::provider::azure::AzureConfig;
 use crate::provider::azure::conversation::Conversation;
+use crate::provider::azure::request::request;
 use crate::provider::{ConversationItem, Effort, Input, ModelEvents, Provider, ProviderError};
 
 #[expect(
     dead_code,
-    reason = "stream reads the client, config and system prompt once it is implemented"
+    reason = "stream reads the client and config once it sends the request"
 )]
 pub(crate) struct AzureProvider {
     client: reqwest::Client,
@@ -43,7 +44,7 @@ impl Provider for AzureProvider {
         model: &str,
         effort: Effort,
     ) -> Result<ModelEvents<'a>, ProviderError> {
-        let _ = (model, effort);
-        unimplemented!("stream a response from Azure")
+        let _body = request(&self.conversation, self.system_prompt, model, effort);
+        unimplemented!("send the request to Azure")
     }
 }

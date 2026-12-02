@@ -107,14 +107,13 @@ mod tests {
     #[test]
     fn the_body_streams_without_storing_and_asks_for_encrypted_reasoning() {
         let mut body = body(&Conversation::from_history(&[user("Hi")]), Effort::Low);
-        body["input"].take();
+        body.as_object_mut().unwrap().remove("input");
 
         assert_eq!(
             body,
             json!({
                 "model": "gpt-5-mini",
                 "instructions": "Be brief.",
-                "input": null,
                 "stream": true,
                 "store": false,
                 "include": ["reasoning.encrypted_content"],
@@ -128,7 +127,7 @@ mod tests {
         let conversation = Conversation::default();
 
         let sent = [Effort::Low, Effort::Medium, Effort::High]
-            .map(|effort| body(&conversation, effort)["reasoning"]["effort"].take());
+            .map(|effort| field(body(&conversation, effort), "/reasoning/effort"));
 
         assert_eq!(sent, [json!("low"), json!("medium"), json!("high")]);
     }
@@ -140,7 +139,11 @@ mod tests {
     }
 
     fn input(conversation: &Conversation) -> Value {
-        body(conversation, Effort::Low)["input"].take()
+        field(body(conversation, Effort::Low), "/input")
+    }
+
+    fn field(mut body: Value, pointer: &str) -> Value {
+        body.pointer_mut(pointer).map(Value::take).unwrap()
     }
 
     fn body(conversation: &Conversation, effort: Effort) -> Value {
