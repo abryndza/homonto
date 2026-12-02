@@ -21,11 +21,12 @@ impl AzureConfig {
             http_url(endpoint).ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
         // `Url::join` would replace the last segment of an endpoint without a trailing `/`,
         // which loses the path of a gateway in front of Azure.
-        responses_url
-            .path_segments_mut()
-            .expect("an http(s) URL can be a base")
-            .pop_if_empty()
-            .extend(RESPONSES_PATH.split('/'));
+        // An http(s) URL always has path segments, so this `else` is not reachable.
+        let Ok(mut segments) = responses_url.path_segments_mut() else {
+            return Err(EndpointError::NotHttpUrl(endpoint.to_owned()));
+        };
+        segments.pop_if_empty().extend(RESPONSES_PATH.split('/'));
+        drop(segments);
         Ok(Self {
             responses_url,
             api_key,
