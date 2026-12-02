@@ -1,15 +1,12 @@
 //! `AzureProvider` against fake-azure: how an HTTP error before the stream maps to a
 //! `ProviderError`.
 
-#[path = "../azure_support/mod.rs"]
-mod support;
-
 use std::time::Duration;
 
+use crate::support::{answer, provider, provider_with_key, start};
 use fake_azure::{HeaderMap, HeaderValue, Reply, StatusCode, header};
 use homonto::provider::ProviderError;
 use serde_json::json;
-use support::{answer, provider, provider_with_key, start};
 
 #[tokio::test]
 async fn a_wrong_key_is_an_auth_error() {

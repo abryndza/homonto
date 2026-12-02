@@ -107,7 +107,6 @@ impl EventReader<'_> {
     }
 }
 
-/// Passes a successful response on; turns any other into the error its body describes.
 async fn fail_on_http_error(
     response: reqwest::Response,
 ) -> Result<reqwest::Response, ProviderError> {

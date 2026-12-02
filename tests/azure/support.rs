@@ -1,4 +1,4 @@
-//! Helpers shared by the `AzureProvider` test targets.
+//! Helpers shared by the `AzureProvider` tests.
 
 use fake_azure::{API_KEY, FakeAzure, Reply, Scenario};
 use futures_util::StreamExt;

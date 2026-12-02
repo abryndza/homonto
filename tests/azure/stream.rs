@@ -1,16 +1,13 @@
 //! `AzureProvider` against fake-azure: what the server answers goes in, the events of the
 //! stream come out.
 
-#[path = "../azure_support/mod.rs"]
-mod support;
-
+use crate::support::{MODEL, answer, provider, start};
 use fake_azure::{FakeAzure, Reply, ResponseSteps, StatusCode, Step};
 use futures_util::StreamExt;
 use homonto::provider::{
     ConversationItem, Effort, Input, ModelEvent, Provider, ProviderError, Usage,
 };
 use serde_json::{Value, json};
-use support::{MODEL, answer, provider, start};
 
 #[tokio::test]
 async fn a_streamed_answer_ends_with_its_items_and_usage() {

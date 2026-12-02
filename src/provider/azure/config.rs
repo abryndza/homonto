@@ -16,17 +16,20 @@ pub struct AzureConfig {
 
 impl AzureConfig {
     /// `endpoint` is the resource URL, e.g. `https://example.openai.azure.com`.
+    #[expect(
+        clippy::expect_used,
+        reason = "`http_url` lets only http(s) URLs through, and those can always be a base"
+    )]
     pub fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
         let mut responses_url =
             http_url(endpoint).ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
         // `Url::join` would replace the last segment of an endpoint without a trailing `/`,
         // which loses the path of a gateway in front of Azure.
-        // An http(s) URL always has path segments, so this `else` is not reachable.
-        let Ok(mut segments) = responses_url.path_segments_mut() else {
-            return Err(EndpointError::NotHttpUrl(endpoint.to_owned()));
-        };
-        segments.pop_if_empty().extend(RESPONSES_PATH.split('/'));
-        drop(segments);
+        responses_url
+            .path_segments_mut()
+            .expect("an http(s) URL can be a base")
+            .pop_if_empty()
+            .extend(RESPONSES_PATH.split('/'));
         Ok(Self {
             responses_url,
             api_key,
