@@ -17,10 +17,11 @@ pub struct AzureConfig {
 impl AzureConfig {
     /// `endpoint` is the resource URL, e.g. `https://example.openai.azure.com`.
     pub fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
-        let not_http_url = || EndpointError::NotHttpUrl(endpoint.to_owned());
-        let endpoint = http_url(endpoint).ok_or_else(not_http_url)?;
+        let responses_url = http_url(endpoint)
+            .and_then(|endpoint| endpoint.join(RESPONSES_PATH).ok())
+            .ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
         Ok(Self {
-            responses_url: endpoint.join(RESPONSES_PATH).map_err(|_| not_http_url())?,
+            responses_url,
             api_key,
         })
     }

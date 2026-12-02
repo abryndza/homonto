@@ -64,10 +64,7 @@ impl Provider for AzureProvider {
                 effort,
             ))
             .send();
-        let response = timeout(IDLE_TIMEOUT, request)
-            .await
-            .map_err(|_| ProviderError::Timeout)?
-            .map_err(network)?;
+        let response = idle_timeout(request).await?.map_err(network)?;
 
         let reader = EventReader {
             response,
@@ -100,14 +97,19 @@ impl EventReader<'_> {
                     return Ok(event);
                 }
             }
-            let chunk = timeout(IDLE_TIMEOUT, self.response.chunk())
-                .await
-                .map_err(|_| ProviderError::Timeout)?
+            let chunk = idle_timeout(self.response.chunk())
+                .await?
                 .map_err(network)?
                 .ok_or(ProviderError::StreamClosed)?;
             self.parser.push(&chunk);
         }
     }
+}
+
+async fn idle_timeout<T>(future: impl Future<Output = T>) -> Result<T, ProviderError> {
+    timeout(IDLE_TIMEOUT, future)
+        .await
+        .map_err(|_elapsed| ProviderError::Timeout)
 }
 
 fn network(error: impl Error + Send + Sync + 'static) -> ProviderError {
