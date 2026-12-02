@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use crate::provider::azure::AzureConfig;
-use crate::provider::azure::conversation::Conversation;
+use crate::provider::azure::conversation::AzureConversation;
 use crate::provider::azure::request::request_body;
 use crate::provider::{ConversationItem, Effort, Input, ModelEvents, Provider, ProviderError};
 
@@ -13,7 +13,7 @@ pub(crate) struct AzureProvider {
     client: reqwest::Client,
     config: AzureConfig,
     system_prompt: &'static str,
-    conversation: Conversation,
+    conversation: AzureConversation,
 }
 
 impl AzureProvider {
@@ -28,7 +28,7 @@ impl AzureProvider {
             client,
             config,
             system_prompt,
-            conversation: Conversation::from_history(history),
+            conversation: AzureConversation::from_history(history),
         }
     }
 }

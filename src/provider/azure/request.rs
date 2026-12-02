@@ -1,11 +1,11 @@
 use crate::provider::Effort;
 use crate::provider::azure::api::{Include, Reasoning, Request, Summary};
-use crate::provider::azure::conversation::Conversation;
+use crate::provider::azure::conversation::AzureConversation;
 
 /// The body of the next request: the whole conversation, since nothing is stored on the
 /// server (`store: false`).
 pub(super) fn request_body<'a>(
-    conversation: &'a Conversation,
+    conversation: &'a AzureConversation,
     system_prompt: &'a str,
     model: &'a str,
     effort: Effort,
@@ -36,7 +36,7 @@ mod tests {
 
     #[test]
     fn the_body_streams_without_storing_and_asks_for_encrypted_reasoning() {
-        let conversation = Conversation::from_history(&[ConversationItem::User {
+        let conversation = AzureConversation::from_history(&[ConversationItem::User {
             text: "Hi".to_owned(),
         }]);
 
@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn effort_is_sent_by_name() {
-        let conversation = Conversation::from_history(&[]);
+        let conversation = AzureConversation::from_history(&[]);
 
         let sent = [Effort::Low, Effort::Medium, Effort::High].map(|effort| {
             body(&conversation, effort)
@@ -68,7 +68,7 @@ mod tests {
         assert_eq!(sent, [json!("low"), json!("medium"), json!("high")]);
     }
 
-    fn body(conversation: &Conversation, effort: Effort) -> Value {
+    fn body(conversation: &AzureConversation, effort: Effort) -> Value {
         serde_json::to_value(request_body(
             conversation,
             "Be brief.",
