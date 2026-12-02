@@ -53,6 +53,7 @@ fn output_text(part: ContentPart) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use fake_azure::{ResponseSteps, Step};
+    use serde_json::json;
 
     use super::*;
     use crate::provider::ConversationItem;
@@ -124,6 +125,33 @@ mod tests {
                 name: "read".to_owned(),
                 arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
             }))
+        );
+    }
+
+    #[test]
+    fn completed_items_and_encrypted_reasoning_go_back_in_the_next_request() {
+        let mut conversation = AzureConversation::from_history(&[ConversationItem::User {
+            text: "What is in src/main.rs?".to_owned(),
+        }]);
+
+        map_steps(
+            &mut conversation,
+            ResponseSteps::new()
+                .reasoning(["Reading the file."])
+                .text(["I will read it."])
+                .tool_call("read", r#"{"path":"src/main.rs"}"#)
+                .build(),
+        );
+
+        assert_eq!(
+            serde_json::to_value(conversation.items()).unwrap(),
+            json!([
+                {"role": "user", "content": "What is in src/main.rs?"},
+                {"type": "reasoning", "summary": [], "encrypted_content": "encrypted_rs_1"},
+                {"role": "assistant", "content": "I will read it."},
+                {"type": "function_call", "call_id": "call_1", "name": "read",
+                 "arguments": "{\"path\":\"src/main.rs\"}"},
+            ])
         );
     }
 
