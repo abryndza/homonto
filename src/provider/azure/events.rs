@@ -1,4 +1,4 @@
-use crate::provider::azure::api::{ApiError, ContentPart, OutputItem, StreamEvent};
+use crate::provider::azure::api::{ApiError, ContentPart, ErrorCode, OutputItem, StreamEvent};
 use crate::provider::azure::conversation::AzureConversation;
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
@@ -58,14 +58,14 @@ fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option
 }
 
 fn api_error(ApiError { code, message }: ApiError) -> ProviderError {
-    match code.as_deref() {
-        Some("rate_limit_exceeded") => ProviderError::RateLimited {
+    match code {
+        Some(ErrorCode::RateLimitExceeded) => ProviderError::RateLimited {
             message,
             retry_after: None,
         },
-        Some("insufficient_quota") => ProviderError::QuotaExceeded { message },
-        Some("context_length_exceeded") => ProviderError::ContextTooLong { message },
-        _ => ProviderError::Unknown { message },
+        Some(ErrorCode::InsufficientQuota) => ProviderError::QuotaExceeded { message },
+        Some(ErrorCode::ContextLengthExceeded) => ProviderError::ContextTooLong { message },
+        Some(ErrorCode::Other) | None => ProviderError::Unknown { message },
     }
 }
 
@@ -109,27 +109,40 @@ mod tests {
     }
 
     #[test]
-    fn reasoning_summary_streams_in_chunks_and_reasoning_is_no_completed_item() {
+    fn reasoning_summary_streams_in_chunks() {
         let mut conversation = AzureConversation::from_history(&[]);
 
         let events = map_steps(
             &mut conversation,
-            ResponseSteps::new()
-                .reasoning(["Liczę ", "17×23."])
-                .text(["391"])
-                .build(),
+            ResponseSteps::new().reasoning(["Liczę ", "17×23."]).build(),
         );
 
         assert_eq!(
-            events.get(..3),
+            events.get(..2),
             Some(
                 [
                     ModelEvent::ReasoningSummaryChunk("Liczę ".to_owned()),
                     ModelEvent::ReasoningSummaryChunk("17×23.".to_owned()),
-                    ModelEvent::TextChunk("391".to_owned()),
                 ]
                 .as_slice()
             )
+        );
+    }
+
+    #[test]
+    fn reasoning_is_no_completed_item() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        let events = map_steps(
+            &mut conversation,
+            ResponseSteps::new().reasoning(["Liczę."]).build(),
+        );
+
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, ModelEvent::ItemCompleted(_))),
+            "{events:?}"
         );
     }
 
@@ -202,32 +215,43 @@ mod tests {
 
     #[test]
     fn a_failed_response_is_an_error_by_its_code() {
-        let cases = [
-            (
-                "rate_limit_exceeded",
-                r#"RateLimited { message: "Try again.", retry_after: None }"#,
-            ),
-            (
-                "insufficient_quota",
-                r#"QuotaExceeded { message: "Try again." }"#,
-            ),
-            (
-                "context_length_exceeded",
-                r#"ContextTooLong { message: "Try again." }"#,
-            ),
-            ("server_error", r#"Unknown { message: "Try again." }"#),
+        let cases: [(&str, fn(&ProviderError) -> bool); 4] = [
+            ("rate_limit_exceeded", |e| {
+                matches!(
+                    e,
+                    ProviderError::RateLimited {
+                        retry_after: None,
+                        ..
+                    }
+                )
+            }),
+            ("insufficient_quota", |e| {
+                matches!(e, ProviderError::QuotaExceeded { .. })
+            }),
+            ("context_length_exceeded", |e| {
+                matches!(e, ProviderError::ContextTooLong { .. })
+            }),
+            ("server_error", |e| {
+                matches!(e, ProviderError::Unknown { .. })
+            }),
         ];
 
-        for (code, expected) in cases {
-            let data = json!({
-                "type": "response.failed",
-                "response": {"error": {"code": code, "message": "Try again."}},
-            });
+        for (code, is_expected) in cases {
+            let error = failed_with(json!({"code": code, "message": "Try again."}));
 
-            let error = map_event(&mut AzureConversation::from_history(&[]), &data.to_string())
-                .unwrap_err();
+            assert!(is_expected(&error), "code {code}: {error:?}");
+        }
+    }
 
-            assert_eq!(format!("{error:?}"), expected, "code {code}");
+    #[test]
+    fn a_failed_response_without_a_code_is_unknown() {
+        for error in [
+            json!({"message": "Try again."}),
+            json!({"code": null, "message": "Try again."}),
+        ] {
+            let error = failed_with(error);
+
+            assert!(matches!(error, ProviderError::Unknown { .. }), "{error:?}");
         }
     }
 
@@ -241,9 +265,9 @@ mod tests {
         let error =
             map_event(&mut AzureConversation::from_history(&[]), &data.to_string()).unwrap_err();
 
-        assert_eq!(
-            format!("{error:?}"),
-            r#"Incomplete { reason: "max_output_tokens" }"#
+        assert!(
+            matches!(&error, ProviderError::Incomplete { reason } if reason == "max_output_tokens"),
+            "{error:?}"
         );
     }
 
@@ -259,6 +283,12 @@ mod tests {
             matches!(error, ProviderError::InvalidResponse { .. }),
             "{error:?}"
         );
+    }
+
+    fn failed_with(error: serde_json::Value) -> ProviderError {
+        let data = json!({"type": "response.failed", "response": {"error": error}});
+
+        map_event(&mut AzureConversation::from_history(&[]), &data.to_string()).unwrap_err()
     }
 
     /// The events of a whole response, without the skipped ones.

@@ -46,7 +46,8 @@ impl Provider for AzureProvider {
         effort: Effort,
     ) -> Result<ModelEvents<'a>, ProviderError> {
         let _body = request_body(&self.conversation, self.system_prompt, model, effort);
-        // Each SSE event of the response goes through it.
+        // Keeps `map_event` used, so the dead_code lint passes until the request is sent (#108).
+        // Each SSE event of the response will go through it.
         let _map_event = map_event;
         unimplemented!("send the request to Azure")
     }
