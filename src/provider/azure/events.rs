@@ -17,6 +17,9 @@ pub(super) fn map_event(
 
     Ok(match event {
         StreamEvent::TextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
+        StreamEvent::ReasoningSummaryDelta { delta } => {
+            Some(ModelEvent::ReasoningSummaryChunk(delta))
+        }
         StreamEvent::ItemDone { item } => completed_item(item).map(ModelEvent::ItemCompleted),
         StreamEvent::Other => None,
     })
