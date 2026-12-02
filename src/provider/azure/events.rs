@@ -8,39 +8,47 @@ pub(super) fn map_event(
     conversation: &mut AzureConversation,
     data: &str,
 ) -> Result<Option<ModelEvent>, ProviderError> {
-    let _ = conversation;
-    let event: StreamEvent = serde_json::from_str(data).map_err(|error| {
-        ProviderError::InvalidResponse {
+    let event: StreamEvent =
+        serde_json::from_str(data).map_err(|error| ProviderError::InvalidResponse {
             source: Box::new(error),
-        }
-    })?;
+        })?;
 
     Ok(match event {
         StreamEvent::TextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
         StreamEvent::ReasoningSummaryDelta { delta } => {
             Some(ModelEvent::ReasoningSummaryChunk(delta))
         }
-        StreamEvent::ItemDone { item } => completed_item(item).map(ModelEvent::ItemCompleted),
+        StreamEvent::ItemDone { item } => record_item(conversation, item),
+        StreamEvent::Completed { response } => Some(ModelEvent::Completed {
+            usage: response.usage.into(),
+        }),
         StreamEvent::Other => None,
     })
 }
 
-fn completed_item(item: OutputItem) -> Option<ConversationItem> {
-    match item {
-        OutputItem::Message { content } => Some(ConversationItem::Assistant {
+/// Encrypted reasoning only goes back to the model, so it gives no event.
+fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option<ModelEvent> {
+    let item = match item {
+        OutputItem::Message { content } => ConversationItem::Assistant {
             text: content.into_iter().filter_map(output_text).collect(),
-        }),
+        },
         OutputItem::FunctionCall {
             call_id,
             name,
             arguments,
-        } => Some(ConversationItem::ToolCall {
+        } => ConversationItem::ToolCall {
             call_id,
             name,
             arguments,
-        }),
-        OutputItem::Other => None,
-    }
+        },
+        OutputItem::Reasoning { encrypted_content } => {
+            conversation.push_reasoning(encrypted_content);
+            return None;
+        }
+        OutputItem::Other => return None,
+    };
+    conversation.push_completed(&item);
+    Some(ModelEvent::ItemCompleted(item))
 }
 
 fn output_text(part: ContentPart) -> Option<String> {
@@ -52,10 +60,11 @@ fn output_text(part: ContentPart) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use fake_azure::{ResponseSteps, Step};
+    use fake_azure::{ResponseSteps, Step, USAGE};
+    use serde_json::json;
 
     use super::*;
-    use crate::provider::ConversationItem;
+    use crate::provider::{ConversationItem, Usage};
 
     #[test]
     fn text_chunks_join_into_the_completed_message() {
@@ -127,15 +136,64 @@ mod tests {
         );
     }
 
+    #[test]
+    fn completed_items_and_encrypted_reasoning_go_back_in_the_next_request() {
+        let mut conversation = AzureConversation::from_history(&[ConversationItem::User {
+            text: "What is in src/main.rs?".to_owned(),
+        }]);
+
+        map_steps(
+            &mut conversation,
+            ResponseSteps::new()
+                .reasoning(["Reading the file."])
+                .text(["I will read it."])
+                .tool_call("read", r#"{"path":"src/main.rs"}"#)
+                .build(),
+        );
+
+        assert_eq!(
+            serde_json::to_value(conversation.items()).unwrap(),
+            json!([
+                {"role": "user", "content": "What is in src/main.rs?"},
+                {"type": "reasoning", "summary": [], "encrypted_content": "encrypted_rs_1"},
+                {"role": "assistant", "content": "I will read it."},
+                {"type": "function_call", "call_id": "call_1", "name": "read",
+                 "arguments": "{\"path\":\"src/main.rs\"}"},
+            ])
+        );
+    }
+
+    #[test]
+    fn the_response_completes_with_its_usage() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        let events = map_steps(&mut conversation, ResponseSteps::new().text(["Hi"]).build());
+
+        assert_eq!(
+            events.last(),
+            Some(&ModelEvent::Completed {
+                usage: Usage {
+                    input_tokens: USAGE.input_tokens,
+                    cached_input_tokens: USAGE.cached_input_tokens,
+                    output_tokens: USAGE.output_tokens,
+                    reasoning_tokens: USAGE.reasoning_tokens,
+                }
+            })
+        );
+    }
+
     /// The events of a whole response, without the skipped ones.
     fn map_steps(conversation: &mut AzureConversation, steps: Vec<Step>) -> Vec<ModelEvent> {
         steps
             .into_iter()
-            .filter_map(|step| match step {
-                Step::Event {
+            .filter_map(|step| {
+                let Step::Event {
                     data: Some(data), ..
-                } => map_event(conversation, &data).unwrap(),
-                other => panic!("ResponseSteps gave a step without data: {other:?}"),
+                } = step
+                else {
+                    panic!("ResponseSteps gave a step without data: {step:?}");
+                };
+                map_event(conversation, &data).unwrap()
             })
             .collect()
     }
