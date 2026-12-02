@@ -3,6 +3,7 @@
 mod api;
 mod config;
 mod conversation;
+mod error;
 mod events;
 mod provider;
 mod request;
