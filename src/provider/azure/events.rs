@@ -58,11 +58,11 @@ fn output_text(part: ContentPart) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use fake_azure::{ResponseSteps, Step};
+    use fake_azure::{ResponseSteps, Step, USAGE};
     use serde_json::json;
 
     use super::*;
-    use crate::provider::ConversationItem;
+    use crate::provider::{ConversationItem, Usage};
 
     #[test]
     fn text_chunks_join_into_the_completed_message() {
@@ -158,6 +158,25 @@ mod tests {
                 {"type": "function_call", "call_id": "call_1", "name": "read",
                  "arguments": "{\"path\":\"src/main.rs\"}"},
             ])
+        );
+    }
+
+    #[test]
+    fn the_response_completes_with_its_usage() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        let events = map_steps(&mut conversation, ResponseSteps::new().text(["Hi"]).build());
+
+        assert_eq!(
+            events.last(),
+            Some(&ModelEvent::Completed {
+                usage: Usage {
+                    input_tokens: USAGE.input_tokens,
+                    cached_input_tokens: USAGE.cached_input_tokens,
+                    output_tokens: USAGE.output_tokens,
+                    reasoning_tokens: USAGE.reasoning_tokens,
+                }
+            })
         );
     }
 
