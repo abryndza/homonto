@@ -97,6 +97,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_tool_call_completes_as_a_tool_call() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        let events = map_steps(
+            &mut conversation,
+            ResponseSteps::new()
+                .tool_call("read", r#"{"path":"src/main.rs"}"#)
+                .build(),
+        );
+
+        assert_eq!(
+            events.first(),
+            Some(&ModelEvent::ItemCompleted(ConversationItem::ToolCall {
+                call_id: "call_1".to_owned(),
+                name: "read".to_owned(),
+                arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+            }))
+        );
+    }
+
     /// The events of a whole response, without the skipped ones.
     fn map_steps(conversation: &mut AzureConversation, steps: Vec<Step>) -> Vec<ModelEvent> {
         steps
