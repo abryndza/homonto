@@ -32,7 +32,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::provider::ConversationItem;
+    use crate::provider::{ConversationItem, Input};
 
     #[test]
     fn history_comes_first_in_the_short_form() {
@@ -60,6 +60,21 @@ mod tests {
                  "arguments": "{\"path\":\"src/main.rs\"}"},
                 {"type": "function_call_output", "call_id": "call_1", "output": "fn main() {}"},
                 {"role": "assistant", "content": "It prints nothing."},
+            ])
+        );
+    }
+
+    #[test]
+    fn a_pushed_user_message_comes_after_the_history() {
+        let mut conversation = Conversation::from_history(&[user("Hi")]);
+
+        conversation.push(Input::UserMessage("What is 17*23?".to_owned()));
+
+        assert_eq!(
+            input(&conversation),
+            json!([
+                {"role": "user", "content": "Hi"},
+                {"role": "user", "content": "What is 17*23?"},
             ])
         );
     }
