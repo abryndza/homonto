@@ -1,8 +1,8 @@
-//! API types for the request side of the Azure Responses API.
+//! API types of the Azure Responses API: the request body and the streamed events.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::provider::Effort;
+use crate::provider::{Effort, Usage};
 
 #[derive(Debug, Serialize)]
 pub(super) struct Request<'a> {
@@ -81,4 +81,125 @@ pub(super) enum TypedItem {
         call_id: String,
         output: String,
     },
+    /// Reasoning from an earlier response of this turn, so the model goes on from it.
+    Reasoning {
+        /// The API requires the field. The summary was already shown, so it goes back empty.
+        summary: [String; 0],
+        encrypted_content: String,
+    },
+}
+
+/// The `data` of one SSE event, by its `type`. Only the fields the provider reads.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type")]
+pub(super) enum StreamEvent {
+    #[serde(rename = "response.output_text.delta")]
+    TextDelta { delta: String },
+    #[serde(rename = "response.reasoning_summary_text.delta")]
+    ReasoningSummaryDelta { delta: String },
+    #[serde(rename = "response.output_item.done")]
+    ItemDone { item: OutputItem },
+    #[serde(rename = "response.completed")]
+    Completed { response: CompletedResponse },
+    #[serde(rename = "response.failed")]
+    Failed { response: FailedResponse },
+    #[serde(rename = "response.incomplete")]
+    Incomplete { response: IncompleteResponse },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum OutputItem {
+    Message {
+        content: Vec<ContentPart>,
+    },
+    FunctionCall {
+        call_id: String,
+        name: String,
+        arguments: String,
+    },
+    Reasoning {
+        encrypted_content: String,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum ContentPart {
+    OutputText {
+        text: String,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct CompletedResponse {
+    pub(super) usage: ResponseUsage,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ResponseUsage {
+    /// Includes the cached tokens.
+    pub(super) input_tokens: u64,
+    pub(super) input_tokens_details: InputTokensDetails,
+    pub(super) output_tokens: u64,
+    pub(super) output_tokens_details: OutputTokensDetails,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct InputTokensDetails {
+    pub(super) cached_tokens: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct OutputTokensDetails {
+    pub(super) reasoning_tokens: u64,
+}
+
+impl From<ResponseUsage> for Usage {
+    fn from(usage: ResponseUsage) -> Self {
+        Self {
+            input_tokens: usage.input_tokens,
+            cached_input_tokens: usage.input_tokens_details.cached_tokens,
+            output_tokens: usage.output_tokens,
+            reasoning_tokens: usage.output_tokens_details.reasoning_tokens,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct FailedResponse {
+    pub(super) error: ApiError,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ApiError {
+    pub(super) code: Option<ErrorCode>,
+    pub(super) message: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ErrorCode {
+    RateLimitExceeded,
+    InsufficientQuota,
+    ContextLengthExceeded,
+    ServerError,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct IncompleteResponse {
+    pub(super) incomplete_details: IncompleteDetails,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct IncompleteDetails {
+    pub(super) reason: String,
 }

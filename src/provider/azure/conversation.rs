@@ -20,6 +20,18 @@ impl AzureConversation {
         }
     }
 
+    /// An item the model completed in the current response.
+    pub(super) fn push_completed(&mut self, item: &ConversationItem) {
+        self.items.push(input_item(item));
+    }
+
+    pub(super) fn push_reasoning(&mut self, encrypted_content: String) {
+        self.items.push(InputItem::Typed(TypedItem::Reasoning {
+            summary: [],
+            encrypted_content,
+        }));
+    }
+
     pub(super) fn items(&self) -> &[InputItem] {
         &self.items
     }
