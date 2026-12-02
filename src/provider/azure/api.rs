@@ -177,6 +177,12 @@ pub(super) struct FailedResponse {
     pub(super) error: ApiError,
 }
 
+/// The body of an HTTP error before the stream.
+#[derive(Debug, Deserialize)]
+pub(super) struct ErrorBody {
+    pub(super) error: ApiError,
+}
+
 #[derive(Debug, Deserialize)]
 pub(super) struct ApiError {
     pub(super) code: Option<ErrorCode>,
