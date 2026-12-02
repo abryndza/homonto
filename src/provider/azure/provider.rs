@@ -10,7 +10,7 @@ use crate::provider::{ConversationItem, Effort, Input, ModelEvents, Provider, Pr
     dead_code,
     reason = "stream reads the client and config once it sends the request"
 )]
-pub(crate) struct AzureProvider {
+pub struct AzureProvider {
     client: reqwest::Client,
     config: AzureConfig,
     system_prompt: &'static str,
@@ -19,7 +19,7 @@ pub(crate) struct AzureProvider {
 
 impl AzureProvider {
     /// `client` is shared by every provider, so they reuse its open connections.
-    pub(crate) fn new(
+    pub fn new(
         client: reqwest::Client,
         config: AzureConfig,
         system_prompt: &'static str,
