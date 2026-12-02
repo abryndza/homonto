@@ -79,7 +79,7 @@ fn output_text(part: ContentPart) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use fake_azure::{ResponseSteps, Step, USAGE};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::provider::{ConversationItem, Usage};
@@ -238,11 +238,11 @@ mod tests {
 
     #[test]
     fn a_failed_response_without_a_code_is_unknown() {
-        for error in [
+        for body in [
             json!({"message": "Try again."}),
             json!({"code": null, "message": "Try again."}),
         ] {
-            let error = failed_with(&error);
+            let error = failed_with(&body);
 
             assert!(matches!(error, ProviderError::Unknown { .. }), "{error:?}");
         }
@@ -282,7 +282,7 @@ mod tests {
         failed_with(&json!({"code": code, "message": "Try again."}))
     }
 
-    fn failed_with(error: &serde_json::Value) -> ProviderError {
+    fn failed_with(error: &Value) -> ProviderError {
         let data = json!({"type": "response.failed", "response": {"error": error}});
 
         map_event(&mut AzureConversation::from_history(&[]), &data.to_string()).unwrap_err()
