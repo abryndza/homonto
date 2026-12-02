@@ -23,7 +23,7 @@ pub(super) fn http_error(
         (401 | 403, _) => ProviderError::Auth {
             message: error.message,
         },
-        (_, Some(code)) if *code != ErrorCode::Other => api_error(error, retry_after),
+        (_, Some(code)) if !matches!(code, ErrorCode::Other) => api_error(error, retry_after),
         (429, _) => ProviderError::RateLimited {
             message: error.message,
             retry_after,
