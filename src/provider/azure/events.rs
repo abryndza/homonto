@@ -215,32 +215,25 @@ mod tests {
 
     #[test]
     fn a_failed_response_is_an_error_by_its_code() {
-        let cases: [(&str, fn(&ProviderError) -> bool); 4] = [
-            ("rate_limit_exceeded", |e| {
-                matches!(
-                    e,
-                    ProviderError::RateLimited {
-                        retry_after: None,
-                        ..
-                    }
-                )
-            }),
-            ("insufficient_quota", |e| {
-                matches!(e, ProviderError::QuotaExceeded { .. })
-            }),
-            ("context_length_exceeded", |e| {
-                matches!(e, ProviderError::ContextTooLong { .. })
-            }),
-            ("server_error", |e| {
-                matches!(e, ProviderError::Unknown { .. })
-            }),
-        ];
-
-        for (code, is_expected) in cases {
-            let error = failed_with(json!({"code": code, "message": "Try again."}));
-
-            assert!(is_expected(&error), "code {code}: {error:?}");
-        }
+        assert!(matches!(
+            failed_with_code("rate_limit_exceeded"),
+            ProviderError::RateLimited {
+                retry_after: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            failed_with_code("insufficient_quota"),
+            ProviderError::QuotaExceeded { .. }
+        ));
+        assert!(matches!(
+            failed_with_code("context_length_exceeded"),
+            ProviderError::ContextTooLong { .. }
+        ));
+        assert!(matches!(
+            failed_with_code("server_error"),
+            ProviderError::Unknown { .. }
+        ));
     }
 
     #[test]
@@ -283,6 +276,10 @@ mod tests {
             matches!(error, ProviderError::InvalidResponse { .. }),
             "{error:?}"
         );
+    }
+
+    fn failed_with_code(code: &str) -> ProviderError {
+        failed_with(json!({"code": code, "message": "Try again."}))
     }
 
     fn failed_with(error: serde_json::Value) -> ProviderError {
