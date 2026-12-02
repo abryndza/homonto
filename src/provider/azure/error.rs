@@ -7,7 +7,11 @@ use crate::provider::ProviderError;
 use crate::provider::azure::api::{ApiError, ErrorBody, ErrorCode};
 
 /// The error of a response that failed with `status` before the stream started.
-pub(super) fn http_error(status: StatusCode, headers: &HeaderMap, body: &str) -> ProviderError {
+pub(super) fn http_error(
+    status: StatusCode,
+    retry_after: Option<Duration>,
+    body: &str,
+) -> ProviderError {
     let error = serde_json::from_str(body).map_or_else(
         |_not_json| ApiError {
             code: None,
@@ -15,7 +19,6 @@ pub(super) fn http_error(status: StatusCode, headers: &HeaderMap, body: &str) ->
         },
         |ErrorBody { error }| error,
     );
-    let retry_after = retry_after(headers);
 
     match (status.as_u16(), &error.code) {
         (401 | 403, _) => ProviderError::Auth {
@@ -61,7 +64,7 @@ pub(super) fn api_error(
 }
 
 /// `retry-after` in seconds. The HTTP date form gives `None`.
-fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+pub(super) fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let seconds = headers.get(RETRY_AFTER)?.to_str().ok()?.parse().ok()?;
     Some(Duration::from_secs(seconds))
 }
