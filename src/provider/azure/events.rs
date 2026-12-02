@@ -8,7 +8,6 @@ pub(super) fn map_event(
     conversation: &mut AzureConversation,
     data: &str,
 ) -> Result<Option<ModelEvent>, ProviderError> {
-    let _ = conversation;
     let event: StreamEvent = serde_json::from_str(data).map_err(|error| {
         ProviderError::InvalidResponse {
             source: Box::new(error),
@@ -20,27 +19,34 @@ pub(super) fn map_event(
         StreamEvent::ReasoningSummaryDelta { delta } => {
             Some(ModelEvent::ReasoningSummaryChunk(delta))
         }
-        StreamEvent::ItemDone { item } => completed_item(item).map(ModelEvent::ItemCompleted),
+        StreamEvent::ItemDone { item } => record_item(conversation, item),
         StreamEvent::Other => None,
     })
 }
 
-fn completed_item(item: OutputItem) -> Option<ConversationItem> {
-    match item {
-        OutputItem::Message { content } => Some(ConversationItem::Assistant {
+/// Encrypted reasoning only goes back to the model, so it gives no event.
+fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option<ModelEvent> {
+    let item = match item {
+        OutputItem::Message { content } => ConversationItem::Assistant {
             text: content.into_iter().filter_map(output_text).collect(),
-        }),
+        },
         OutputItem::FunctionCall {
             call_id,
             name,
             arguments,
-        } => Some(ConversationItem::ToolCall {
+        } => ConversationItem::ToolCall {
             call_id,
             name,
             arguments,
-        }),
-        OutputItem::Other => None,
-    }
+        },
+        OutputItem::Reasoning { encrypted_content } => {
+            conversation.push_reasoning(encrypted_content);
+            return None;
+        }
+        OutputItem::Other => return None,
+    };
+    conversation.push_completed(&item);
+    Some(ModelEvent::ItemCompleted(item))
 }
 
 fn output_text(part: ContentPart) -> Option<String> {

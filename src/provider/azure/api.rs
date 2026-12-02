@@ -81,6 +81,12 @@ pub(super) enum TypedItem {
         call_id: String,
         output: String,
     },
+    /// Reasoning from an earlier response of this turn, so the model goes on from it.
+    Reasoning {
+        /// The API requires the field. The summary was already shown, so it goes back empty.
+        summary: [String; 0],
+        encrypted_content: String,
+    },
 }
 
 /// The `data` of one SSE event, by its `type`. Only the fields the provider reads.
@@ -107,6 +113,9 @@ pub(super) enum OutputItem {
         call_id: String,
         name: String,
         arguments: String,
+    },
+    Reasoning {
+        encrypted_content: String,
     },
     #[serde(other)]
     Other,
