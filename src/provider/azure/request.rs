@@ -20,10 +20,18 @@ pub(super) fn request<'a>(
         // requests have to send back.
         include: ["reasoning.encrypted_content"],
         reasoning: Reasoning {
-            effort: "low",
+            effort: effort_name(effort),
             // Without it, the stream has no reasoning summary events.
             summary: "auto",
         },
+    }
+}
+
+fn effort_name(effort: Effort) -> &'static str {
+    match effort {
+        Effort::Low => "low",
+        Effort::Medium => "medium",
+        Effort::High => "high",
     }
 }
 
