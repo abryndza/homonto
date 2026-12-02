@@ -131,11 +131,14 @@ mod tests {
     fn map_steps(conversation: &mut AzureConversation, steps: Vec<Step>) -> Vec<ModelEvent> {
         steps
             .into_iter()
-            .filter_map(|step| match step {
-                Step::Event {
+            .filter_map(|step| {
+                let Step::Event {
                     data: Some(data), ..
-                } => map_event(conversation, &data).unwrap(),
-                other => panic!("ResponseSteps gave a step without data: {other:?}"),
+                } = step
+                else {
+                    panic!("ResponseSteps gave a step without data: {step:?}");
+                };
+                map_event(conversation, &data).unwrap()
             })
             .collect()
     }
