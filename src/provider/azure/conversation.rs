@@ -15,7 +15,10 @@ impl Conversation {
     }
 
     pub(super) fn push(&mut self, input: Input) {
-        let _ = input;
+        match input {
+            Input::UserMessage(text) => self.items.push(message(Role::User, text)),
+            Input::ToolAnswer { .. } => {}
+        }
     }
 
     pub(super) fn items(&self) -> &[InputItem] {
