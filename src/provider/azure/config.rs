@@ -17,9 +17,15 @@ pub struct AzureConfig {
 impl AzureConfig {
     /// `endpoint` is the resource URL, e.g. `https://example.openai.azure.com`.
     pub fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
-        let responses_url = http_url(endpoint)
-            .and_then(|endpoint| endpoint.join(RESPONSES_PATH).ok())
-            .ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
+        let mut responses_url =
+            http_url(endpoint).ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
+        // `Url::join` would replace the last segment of an endpoint without a trailing `/`,
+        // which loses the path of a gateway in front of Azure.
+        responses_url
+            .path_segments_mut()
+            .expect("an http(s) URL can be a base")
+            .pop_if_empty()
+            .extend(RESPONSES_PATH.split('/'));
         Ok(Self {
             responses_url,
             api_key,
@@ -36,7 +42,6 @@ impl AzureConfig {
         })
     }
 
-    /// The URL of the Responses API on the endpoint.
     pub(crate) fn responses_url(&self) -> &Url {
         &self.responses_url
     }
@@ -94,6 +99,19 @@ mod tests {
             config.map(|config| config.responses_url().as_str().to_owned()),
             Ok("https://example.openai.azure.com/openai/v1/responses".to_owned())
         );
+    }
+
+    #[test]
+    fn the_path_of_an_endpoint_is_kept_with_or_without_a_trailing_slash() {
+        for endpoint in ["https://host/proxy", "https://host/proxy/"] {
+            let config = AzureConfig::new(endpoint, "key".to_owned());
+
+            assert_eq!(
+                config.map(|config| config.responses_url().as_str().to_owned()),
+                Ok("https://host/proxy/openai/v1/responses".to_owned()),
+                "{endpoint}"
+            );
+        }
     }
 
     #[test]

@@ -65,13 +65,8 @@ impl Provider for AzureProvider {
                 effort,
             ))
             .send();
-        let response = idle_timeout(request).await?.map_err(network)?;
-        let status = response.status();
-        if !status.is_success() {
-            let retry_after = retry_after(response.headers());
-            let body = response.text().await.map_err(network)?;
-            return Err(http_error(status, retry_after, &body));
-        }
+        let response = with_idle_timeout(request).await?.map_err(network_error)?;
+        let response = fail_on_http_error(response).await?;
 
         let reader = EventReader {
             response,
@@ -89,7 +84,6 @@ impl Provider for AzureProvider {
     }
 }
 
-/// Reads the SSE body of one response and turns it into events.
 struct EventReader<'a> {
     response: reqwest::Response,
     parser: SseParser,
@@ -104,22 +98,35 @@ impl EventReader<'_> {
                     return Ok(event);
                 }
             }
-            let chunk = idle_timeout(self.response.chunk())
+            let chunk = with_idle_timeout(self.response.chunk())
                 .await?
-                .map_err(network)?
+                .map_err(network_error)?
                 .ok_or(ProviderError::StreamClosed)?;
             self.parser.push(&chunk);
         }
     }
 }
 
-async fn idle_timeout<T>(future: impl Future<Output = T>) -> Result<T, ProviderError> {
+/// Passes a successful response on; turns any other into the error its body describes.
+async fn fail_on_http_error(
+    response: reqwest::Response,
+) -> Result<reqwest::Response, ProviderError> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    let retry_after = retry_after(response.headers());
+    let body = response.text().await.map_err(network_error)?;
+    Err(http_error(status, retry_after, &body))
+}
+
+async fn with_idle_timeout<T>(future: impl Future<Output = T>) -> Result<T, ProviderError> {
     timeout(IDLE_TIMEOUT, future)
         .await
         .map_err(|_elapsed| ProviderError::Timeout)
 }
 
-fn network(error: impl Error + Send + Sync + 'static) -> ProviderError {
+fn network_error(error: impl Error + Send + Sync + 'static) -> ProviderError {
     ProviderError::Network {
         source: Box::new(error),
     }
