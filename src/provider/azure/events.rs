@@ -226,6 +226,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_incomplete_response_is_an_error_with_its_reason() {
+        let data = json!({
+            "type": "response.incomplete",
+            "response": {"incomplete_details": {"reason": "max_output_tokens"}},
+        });
+
+        let error =
+            map_event(&mut AzureConversation::from_history(&[]), &data.to_string()).unwrap_err();
+
+        assert_eq!(
+            format!("{error:?}"),
+            r#"Incomplete { reason: "max_output_tokens" }"#
+        );
+    }
+
     /// The events of a whole response, without the skipped ones.
     fn map_steps(conversation: &mut AzureConversation, steps: Vec<Step>) -> Vec<ModelEvent> {
         steps
