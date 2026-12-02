@@ -17,7 +17,7 @@ impl Conversation {
     pub(super) fn push(&mut self, input: Input) {
         match input {
             Input::UserMessage(text) => self.items.push(message(Role::User, text)),
-            Input::ToolAnswer { .. } => {}
+            Input::ToolAnswer { call_id, text } => self.items.push(tool_answer(call_id, text)),
         }
     }
 
