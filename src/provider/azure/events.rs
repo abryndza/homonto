@@ -232,6 +232,10 @@ mod tests {
         ));
         assert!(matches!(
             failed_with_code("server_error"),
+            ProviderError::Unavailable { .. }
+        ));
+        assert!(matches!(
+            failed_with_code("invalid_prompt"),
             ProviderError::Unknown { .. }
         ));
     }
