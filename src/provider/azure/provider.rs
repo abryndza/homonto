@@ -1,16 +1,19 @@
 use async_trait::async_trait;
 
 use crate::provider::azure::AzureConfig;
+use crate::provider::azure::conversation::Conversation;
+use crate::provider::azure::request::request;
 use crate::provider::{ConversationItem, Effort, Input, ModelEvents, Provider, ProviderError};
 
 #[expect(
     dead_code,
-    reason = "the fields are read once push and stream are implemented"
+    reason = "stream reads the client and config once it sends the request"
 )]
 pub(crate) struct AzureProvider {
     client: reqwest::Client,
     config: AzureConfig,
     system_prompt: &'static str,
+    conversation: Conversation,
 }
 
 impl AzureProvider {
@@ -21,11 +24,11 @@ impl AzureProvider {
         system_prompt: &'static str,
         history: &[ConversationItem],
     ) -> Self {
-        let _ = history;
         Self {
             client,
             config,
             system_prompt,
+            conversation: Conversation::from_history(history),
         }
     }
 }
@@ -33,8 +36,7 @@ impl AzureProvider {
 #[async_trait]
 impl Provider for AzureProvider {
     fn push(&mut self, input: Input) {
-        let _ = input;
-        unimplemented!("push to the Azure conversation")
+        self.conversation.push(input);
     }
 
     async fn stream<'a>(
@@ -42,7 +44,7 @@ impl Provider for AzureProvider {
         model: &str,
         effort: Effort,
     ) -> Result<ModelEvents<'a>, ProviderError> {
-        let _ = (model, effort);
-        unimplemented!("stream a response from Azure")
+        let _body = request(&self.conversation, self.system_prompt, model, effort);
+        unimplemented!("send the request to Azure")
     }
 }
