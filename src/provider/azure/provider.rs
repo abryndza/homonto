@@ -1,15 +1,23 @@
+use std::error::Error;
+use std::time::Duration;
+
 use async_trait::async_trait;
+use futures_util::StreamExt;
+use futures_util::stream;
+use tokio::time::timeout;
 
 use crate::provider::azure::AzureConfig;
 use crate::provider::azure::conversation::AzureConversation;
 use crate::provider::azure::events::map_event;
 use crate::provider::azure::request::request_body;
-use crate::provider::{ConversationItem, Effort, Input, ModelEvents, Provider, ProviderError};
+use crate::provider::{
+    ConversationItem, Effort, Input, ModelEvent, ModelEvents, Provider, ProviderError,
+};
+use crate::sse::SseParser;
 
-#[expect(
-    dead_code,
-    reason = "stream reads the client and config once it sends the request"
-)]
+/// How long the model may send nothing before the response fails with `Timeout`.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+
 pub struct AzureProvider {
     client: reqwest::Client,
     config: AzureConfig,
@@ -45,10 +53,65 @@ impl Provider for AzureProvider {
         model: &str,
         effort: Effort,
     ) -> Result<ModelEvents<'a>, ProviderError> {
-        let _body = request_body(&self.conversation, self.system_prompt, model, effort);
-        // Keeps `map_event` used, so the dead_code lint passes until the request is sent (#108).
-        // Each SSE event of the response will go through it.
-        let _map_event = map_event;
-        unimplemented!("send the request to Azure")
+        let request = self
+            .client
+            .post(self.config.responses_url().clone())
+            .header("api-key", self.config.api_key())
+            .json(&request_body(
+                &self.conversation,
+                self.system_prompt,
+                model,
+                effort,
+            ))
+            .send();
+        let response = timeout(IDLE_TIMEOUT, request)
+            .await
+            .map_err(|_| ProviderError::Timeout)?
+            .map_err(network)?;
+
+        let reader = EventReader {
+            response,
+            parser: SseParser::new(),
+            conversation: &mut self.conversation,
+        };
+        // The state is `None` once the stream has ended.
+        let events = stream::unfold(Some(reader), |reader| async move {
+            let mut reader = reader?;
+            let event = reader.next_event().await;
+            let ended = matches!(event, Ok(ModelEvent::Completed { .. }) | Err(_));
+            Some((event, (!ended).then_some(reader)))
+        });
+        Ok(events.boxed())
+    }
+}
+
+/// Reads the SSE body of one response and turns it into events.
+struct EventReader<'a> {
+    response: reqwest::Response,
+    parser: SseParser,
+    conversation: &'a mut AzureConversation,
+}
+
+impl EventReader<'_> {
+    async fn next_event(&mut self) -> Result<ModelEvent, ProviderError> {
+        loop {
+            while let Some(event) = self.parser.next_event() {
+                if let Some(event) = map_event(self.conversation, &event.data)? {
+                    return Ok(event);
+                }
+            }
+            let chunk = timeout(IDLE_TIMEOUT, self.response.chunk())
+                .await
+                .map_err(|_| ProviderError::Timeout)?
+                .map_err(network)?
+                .ok_or(ProviderError::StreamClosed)?;
+            self.parser.push(&chunk);
+        }
+    }
+}
+
+fn network(error: impl Error + Send + Sync + 'static) -> ProviderError {
+    ProviderError::Network {
+        source: Box::new(error),
     }
 }
