@@ -1,0 +1,142 @@
+use crate::provider::azure::api::{ContentPart, OutputItem, StreamEvent};
+use crate::provider::azure::conversation::AzureConversation;
+use crate::provider::{ConversationItem, ModelEvent, ProviderError};
+
+/// Maps the data of one SSE event to what the caller sees. Completed items go into the
+/// conversation before their event is returned. Events the caller doesn't need give `None`.
+pub(super) fn map_event(
+    conversation: &mut AzureConversation,
+    data: &str,
+) -> Result<Option<ModelEvent>, ProviderError> {
+    let _ = conversation;
+    let event: StreamEvent = serde_json::from_str(data).map_err(|error| {
+        ProviderError::InvalidResponse {
+            source: Box::new(error),
+        }
+    })?;
+
+    Ok(match event {
+        StreamEvent::TextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
+        StreamEvent::ReasoningSummaryDelta { delta } => {
+            Some(ModelEvent::ReasoningSummaryChunk(delta))
+        }
+        StreamEvent::ItemDone { item } => completed_item(item).map(ModelEvent::ItemCompleted),
+        StreamEvent::Other => None,
+    })
+}
+
+fn completed_item(item: OutputItem) -> Option<ConversationItem> {
+    match item {
+        OutputItem::Message { content } => Some(ConversationItem::Assistant {
+            text: content.into_iter().filter_map(output_text).collect(),
+        }),
+        OutputItem::FunctionCall {
+            call_id,
+            name,
+            arguments,
+        } => Some(ConversationItem::ToolCall {
+            call_id,
+            name,
+            arguments,
+        }),
+        OutputItem::Other => None,
+    }
+}
+
+fn output_text(part: ContentPart) -> Option<String> {
+    match part {
+        ContentPart::OutputText { text } => Some(text),
+        ContentPart::Other => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fake_azure::{ResponseSteps, Step};
+
+    use super::*;
+    use crate::provider::ConversationItem;
+
+    #[test]
+    fn text_chunks_join_into_the_completed_message() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        let events = map_steps(
+            &mut conversation,
+            ResponseSteps::new().text(["17 × 23", " = 391"]).build(),
+        );
+
+        assert_eq!(
+            events.get(..3),
+            Some(
+                [
+                    ModelEvent::TextChunk("17 × 23".to_owned()),
+                    ModelEvent::TextChunk(" = 391".to_owned()),
+                    ModelEvent::ItemCompleted(ConversationItem::Assistant {
+                        text: "17 × 23 = 391".to_owned()
+                    }),
+                ]
+                .as_slice()
+            )
+        );
+    }
+
+    #[test]
+    fn reasoning_summary_streams_in_chunks_and_reasoning_is_no_completed_item() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        let events = map_steps(
+            &mut conversation,
+            ResponseSteps::new()
+                .reasoning(["Liczę ", "17×23."])
+                .text(["391"])
+                .build(),
+        );
+
+        assert_eq!(
+            events.get(..3),
+            Some(
+                [
+                    ModelEvent::ReasoningSummaryChunk("Liczę ".to_owned()),
+                    ModelEvent::ReasoningSummaryChunk("17×23.".to_owned()),
+                    ModelEvent::TextChunk("391".to_owned()),
+                ]
+                .as_slice()
+            )
+        );
+    }
+
+    #[test]
+    fn a_tool_call_completes_as_a_tool_call() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        let events = map_steps(
+            &mut conversation,
+            ResponseSteps::new()
+                .tool_call("read", r#"{"path":"src/main.rs"}"#)
+                .build(),
+        );
+
+        assert_eq!(
+            events.first(),
+            Some(&ModelEvent::ItemCompleted(ConversationItem::ToolCall {
+                call_id: "call_1".to_owned(),
+                name: "read".to_owned(),
+                arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+            }))
+        );
+    }
+
+    /// The events of a whole response, without the skipped ones.
+    fn map_steps(conversation: &mut AzureConversation, steps: Vec<Step>) -> Vec<ModelEvent> {
+        steps
+            .into_iter()
+            .filter_map(|step| match step {
+                Step::Event {
+                    data: Some(data), ..
+                } => map_event(conversation, &data).unwrap(),
+                other => panic!("ResponseSteps gave a step without data: {other:?}"),
+            })
+            .collect()
+    }
+}

@@ -1,6 +1,6 @@
-//! API types for the request side of the Azure Responses API.
+//! API types of the Azure Responses API: the request body and the streamed events.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::provider::Effort;
 
@@ -81,4 +81,41 @@ pub(super) enum TypedItem {
         call_id: String,
         output: String,
     },
+}
+
+/// The `data` of one SSE event, by its `type`. Only the fields the provider reads.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type")]
+pub(super) enum StreamEvent {
+    #[serde(rename = "response.output_text.delta")]
+    TextDelta { delta: String },
+    #[serde(rename = "response.reasoning_summary_text.delta")]
+    ReasoningSummaryDelta { delta: String },
+    #[serde(rename = "response.output_item.done")]
+    ItemDone { item: OutputItem },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum OutputItem {
+    Message {
+        content: Vec<ContentPart>,
+    },
+    FunctionCall {
+        call_id: String,
+        name: String,
+        arguments: String,
+    },
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum ContentPart {
+    OutputText { text: String },
+    #[serde(other)]
+    Other,
 }
