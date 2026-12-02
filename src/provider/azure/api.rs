@@ -103,6 +103,8 @@ pub(super) enum StreamEvent {
     Completed { response: CompletedResponse },
     #[serde(rename = "response.failed")]
     Failed { response: FailedResponse },
+    #[serde(rename = "response.incomplete")]
+    Incomplete { response: IncompleteResponse },
     #[serde(other)]
     Other,
 }
@@ -179,4 +181,14 @@ pub(super) struct FailedResponse {
 pub(super) struct ApiError {
     pub(super) code: Option<String>,
     pub(super) message: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct IncompleteResponse {
+    pub(super) incomplete_details: IncompleteDetails,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct IncompleteDetails {
+    pub(super) reason: String,
 }

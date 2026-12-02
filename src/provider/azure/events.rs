@@ -23,6 +23,11 @@ pub(super) fn map_event(
             usage: response.usage.into(),
         }),
         StreamEvent::Failed { response } => return Err(api_error(response.error)),
+        StreamEvent::Incomplete { response } => {
+            return Err(ProviderError::Incomplete {
+                reason: response.incomplete_details.reason,
+            });
+        }
         StreamEvent::Other => None,
     })
 }
@@ -239,6 +244,20 @@ mod tests {
         assert_eq!(
             format!("{error:?}"),
             r#"Incomplete { reason: "max_output_tokens" }"#
+        );
+    }
+
+    #[test]
+    fn unreadable_data_is_an_invalid_response() {
+        let error = map_event(
+            &mut AzureConversation::from_history(&[]),
+            r#"{"type": "response.output_text.delta""#,
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(error, ProviderError::InvalidResponse { .. }),
+            "{error:?}"
         );
     }
 
