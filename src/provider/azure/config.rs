@@ -7,16 +7,21 @@ use crate::config::{self, ValueError};
 const ENDPOINT_SETTING: &str = "azure_openai_endpoint";
 const API_KEY_SETTING: &str = "azure_openai_key";
 
-pub(crate) struct AzureConfig {
-    endpoint: Url,
+const RESPONSES_PATH: &str = "openai/v1/responses";
+
+pub struct AzureConfig {
+    responses_url: Url,
     api_key: String,
 }
 
 impl AzureConfig {
     /// `endpoint` is the resource URL, e.g. `https://example.openai.azure.com`.
-    pub(crate) fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
+    pub fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
+        let responses_url = http_url(endpoint)
+            .and_then(|endpoint| endpoint.join(RESPONSES_PATH).ok())
+            .ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
         Ok(Self {
-            endpoint: http_url(endpoint)?,
+            responses_url,
             api_key,
         })
     }
@@ -31,21 +36,11 @@ impl AzureConfig {
         })
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "AzureProvider reads it once stream is implemented"
-        )
-    )]
-    pub(crate) fn endpoint(&self) -> &Url {
-        &self.endpoint
+    /// The URL of the Responses API on the endpoint.
+    pub(crate) fn responses_url(&self) -> &Url {
+        &self.responses_url
     }
 
-    #[expect(
-        dead_code,
-        reason = "AzureProvider reads it once stream is implemented"
-    )]
     pub(crate) fn api_key(&self) -> &str {
         &self.api_key
     }
@@ -56,21 +51,20 @@ impl fmt::Debug for AzureConfig {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("AzureConfig")
-            .field("endpoint", &self.endpoint.as_str())
+            .field("responses_url", &self.responses_url.as_str())
             .field("api_key", &"<redacted>")
             .finish()
     }
 }
 
-fn http_url(value: &str) -> Result<Url, EndpointError> {
-    match Url::parse(value) {
-        Ok(url) if matches!(url.scheme(), "http" | "https") => Ok(url),
-        Ok(_) | Err(_) => Err(EndpointError::NotHttpUrl(value.to_owned())),
-    }
+fn http_url(value: &str) -> Option<Url> {
+    Url::parse(value)
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum EndpointError {
+pub enum EndpointError {
     #[error("not an http(s) URL: {0}")]
     NotHttpUrl(String),
 }
@@ -93,12 +87,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_an_https_endpoint() {
+    fn requests_go_to_the_responses_api_of_an_https_endpoint() {
         let config = AzureConfig::new("https://example.openai.azure.com", "key".to_owned());
 
         assert_eq!(
-            config.map(|config| config.endpoint().as_str().to_owned()),
-            Ok("https://example.openai.azure.com/".to_owned())
+            config.map(|config| config.responses_url().as_str().to_owned()),
+            Ok("https://example.openai.azure.com/openai/v1/responses".to_owned())
         );
     }
 
