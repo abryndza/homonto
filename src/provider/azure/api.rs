@@ -19,7 +19,7 @@ pub(super) struct Reasoning {
     pub(super) summary: &'static str,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub(super) enum InputItem {
     /// The short form `{role, content}`, which the API takes without a `type`.
@@ -30,14 +30,14 @@ pub(super) enum InputItem {
     Typed(TypedItem),
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Role {
     User,
     Assistant,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(super) enum TypedItem {
     FunctionCall {
