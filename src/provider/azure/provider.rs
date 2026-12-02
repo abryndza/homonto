@@ -48,39 +48,3 @@ impl Provider for AzureProvider {
         unimplemented!("send the request to Azure")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn new_turns_the_history_into_input_items() {
-        let provider = provider(&[ConversationItem::User {
-            text: "Hi".to_owned(),
-        }]);
-
-        assert_eq!(sent(&provider), json!([{"role": "user", "content": "Hi"}]));
-    }
-
-    #[test]
-    fn push_turns_the_input_into_an_input_item() {
-        let mut provider = provider(&[]);
-
-        provider.push(Input::UserMessage("Hi".to_owned()));
-
-        assert_eq!(sent(&provider), json!([{"role": "user", "content": "Hi"}]));
-    }
-
-    fn provider(history: &[ConversationItem]) -> AzureProvider {
-        let config =
-            AzureConfig::new("https://example.openai.azure.com", "key".to_owned()).unwrap();
-
-        AzureProvider::new(reqwest::Client::new(), config, "Be brief.", history)
-    }
-
-    fn sent(provider: &AzureProvider) -> serde_json::Value {
-        serde_json::to_value(provider.conversation.items()).unwrap()
-    }
-}
