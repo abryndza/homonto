@@ -69,6 +69,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn reasoning_summary_streams_in_chunks_and_reasoning_is_no_completed_item() {
+        let mut conversation = AzureConversation::from_history(&[]);
+
+        let events = map_steps(
+            &mut conversation,
+            ResponseSteps::new()
+                .reasoning(["Liczę ", "17×23."])
+                .text(["391"])
+                .build(),
+        );
+
+        assert_eq!(
+            events.get(..3),
+            Some(
+                [
+                    ModelEvent::ReasoningSummaryChunk("Liczę ".to_owned()),
+                    ModelEvent::ReasoningSummaryChunk("17×23.".to_owned()),
+                    ModelEvent::TextChunk("391".to_owned()),
+                ]
+                .as_slice()
+            )
+        );
+    }
+
     /// The events of a whole response, without the skipped ones.
     fn map_steps(conversation: &mut AzureConversation, steps: Vec<Step>) -> Vec<ModelEvent> {
         steps
