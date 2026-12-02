@@ -1,4 +1,4 @@
-use crate::provider::azure::api::{ContentPart, OutputItem, StreamEvent};
+use crate::provider::azure::api::{ApiError, ContentPart, OutputItem, StreamEvent};
 use crate::provider::azure::conversation::AzureConversation;
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
@@ -22,6 +22,12 @@ pub(super) fn map_event(
         StreamEvent::Completed { response } => Some(ModelEvent::Completed {
             usage: response.usage.into(),
         }),
+        StreamEvent::Failed { response } => return Err(api_error(response.error)),
+        StreamEvent::Incomplete { response } => {
+            return Err(ProviderError::Incomplete {
+                reason: response.incomplete_details.reason,
+            });
+        }
         StreamEvent::Other => None,
     })
 }
@@ -49,6 +55,18 @@ fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option
     };
     conversation.push_completed(&item);
     Some(ModelEvent::ItemCompleted(item))
+}
+
+fn api_error(ApiError { code, message }: ApiError) -> ProviderError {
+    match code.as_deref() {
+        Some("rate_limit_exceeded") => ProviderError::RateLimited {
+            message,
+            retry_after: None,
+        },
+        Some("insufficient_quota") => ProviderError::QuotaExceeded { message },
+        Some("context_length_exceeded") => ProviderError::ContextTooLong { message },
+        _ => ProviderError::Unknown { message },
+    }
 }
 
 fn output_text(part: ContentPart) -> Option<String> {
@@ -179,6 +197,67 @@ mod tests {
                     reasoning_tokens: USAGE.reasoning_tokens,
                 }
             })
+        );
+    }
+
+    #[test]
+    fn a_failed_response_is_an_error_by_its_code() {
+        let cases = [
+            (
+                "rate_limit_exceeded",
+                r#"RateLimited { message: "Try again.", retry_after: None }"#,
+            ),
+            (
+                "insufficient_quota",
+                r#"QuotaExceeded { message: "Try again." }"#,
+            ),
+            (
+                "context_length_exceeded",
+                r#"ContextTooLong { message: "Try again." }"#,
+            ),
+            ("server_error", r#"Unknown { message: "Try again." }"#),
+        ];
+
+        for (code, expected) in cases {
+            let data = json!({
+                "type": "response.failed",
+                "response": {"error": {"code": code, "message": "Try again."}},
+            });
+
+            let error = map_event(&mut AzureConversation::from_history(&[]), &data.to_string())
+                .unwrap_err();
+
+            assert_eq!(format!("{error:?}"), expected, "code {code}");
+        }
+    }
+
+    #[test]
+    fn an_incomplete_response_is_an_error_with_its_reason() {
+        let data = json!({
+            "type": "response.incomplete",
+            "response": {"incomplete_details": {"reason": "max_output_tokens"}},
+        });
+
+        let error =
+            map_event(&mut AzureConversation::from_history(&[]), &data.to_string()).unwrap_err();
+
+        assert_eq!(
+            format!("{error:?}"),
+            r#"Incomplete { reason: "max_output_tokens" }"#
+        );
+    }
+
+    #[test]
+    fn unreadable_data_is_an_invalid_response() {
+        let error = map_event(
+            &mut AzureConversation::from_history(&[]),
+            r#"{"type": "response.output_text.delta""#,
+        )
+        .unwrap_err();
+
+        assert!(
+            matches!(error, ProviderError::InvalidResponse { .. }),
+            "{error:?}"
         );
     }
 

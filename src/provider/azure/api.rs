@@ -101,6 +101,10 @@ pub(super) enum StreamEvent {
     ItemDone { item: OutputItem },
     #[serde(rename = "response.completed")]
     Completed { response: CompletedResponse },
+    #[serde(rename = "response.failed")]
+    Failed { response: FailedResponse },
+    #[serde(rename = "response.incomplete")]
+    Incomplete { response: IncompleteResponse },
     #[serde(other)]
     Other,
 }
@@ -166,4 +170,25 @@ impl From<ResponseUsage> for Usage {
             reasoning_tokens: usage.output_tokens_details.reasoning_tokens,
         }
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct FailedResponse {
+    pub(super) error: ApiError,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct ApiError {
+    pub(super) code: Option<String>,
+    pub(super) message: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct IncompleteResponse {
+    pub(super) incomplete_details: IncompleteDetails,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct IncompleteDetails {
+    pub(super) reason: String,
 }
