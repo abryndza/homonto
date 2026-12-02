@@ -1,5 +1,5 @@
 use crate::provider::Effort;
-use crate::provider::azure::api::{Reasoning, Request, Summary};
+use crate::provider::azure::api::{Include, Reasoning, Request, Summary};
 use crate::provider::azure::conversation::Conversation;
 
 /// The body of the next request: the whole conversation, since nothing is stored on the
@@ -18,7 +18,7 @@ pub(super) fn request_body<'a>(
         store: false,
         // Without it, reasoning items come back without the encrypted reasoning that later
         // requests have to send back.
-        include: ["reasoning.encrypted_content"],
+        include: [Include::ReasoningEncryptedContent],
         reasoning: Reasoning {
             effort: effort.into(),
             // Without it, the stream has no reasoning summary events.
