@@ -13,7 +13,7 @@ use axum::{
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::post,
 };
 use futures_util::Stream;
@@ -189,11 +189,12 @@ async fn responses(
     body: Bytes,
 ) -> Response {
     if headers.get("api-key").is_none_or(|key| key != API_KEY) {
-        return response(
+        return (
             StatusCode::UNAUTHORIZED,
-            "application/json",
-            UNAUTHORIZED_BODY.into(),
-        );
+            [(CONTENT_TYPE, "application/json")],
+            UNAUTHORIZED_BODY,
+        )
+            .into_response();
     }
 
     let request = Request {
@@ -230,17 +231,13 @@ fn reply_response(reply: Reply) -> Response {
         } => {
             let actions = body::actions(steps, chunking.as_ref());
             let body = Body::from_stream(body_stream(actions));
-            response(status, "text/event-stream", body)
+            (status, [(CONTENT_TYPE, "text/event-stream")], body).into_response()
         }
         Reply::Json {
             status,
             headers,
             body,
-        } => {
-            let mut response = response(status, "application/json", body.into());
-            response.headers_mut().extend(headers);
-            response
-        }
+        } => (status, [(CONTENT_TYPE, "application/json")], headers, body).into_response(),
     }
 }
 
@@ -265,21 +262,10 @@ fn body_stream(actions: Vec<Action>) -> impl Stream<Item = io::Result<Bytes>> {
 
 fn exhausted_response(served: usize) -> Response {
     let message = format!("fake-azure: scenario exhausted after {served} replies");
-    response(
+    (
         StatusCode::INTERNAL_SERVER_ERROR,
-        "text/plain; charset=utf-8",
-        message.into(),
+        [(CONTENT_TYPE, "text/plain; charset=utf-8")],
+        message,
     )
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "the builder fails only on a header it cannot convert, and both come typed or static"
-)]
-fn response(status: StatusCode, content_type: &'static str, body: Body) -> Response {
-    Response::builder()
-        .status(status)
-        .header(CONTENT_TYPE, content_type)
-        .body(body)
-        .expect("a typed status and a static content type always build a response")
+        .into_response()
 }
