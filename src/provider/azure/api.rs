@@ -178,6 +178,11 @@ pub(super) struct FailedResponse {
 }
 
 #[derive(Debug, Deserialize)]
+pub(super) struct ErrorBody {
+    pub(super) error: ApiError,
+}
+
+#[derive(Debug, Deserialize)]
 pub(super) struct ApiError {
     pub(super) code: Option<ErrorCode>,
     pub(super) message: String,

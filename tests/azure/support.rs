@@ -13,7 +13,11 @@ pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeAzure {
 }
 
 pub(crate) fn provider(server: &FakeAzure) -> AzureProvider {
-    let config = AzureConfig::new(server.url(), API_KEY.to_owned())
+    provider_with_key(server, API_KEY)
+}
+
+pub(crate) fn provider_with_key(server: &FakeAzure, api_key: &str) -> AzureProvider {
+    let config = AzureConfig::new(server.url(), api_key.to_owned())
         .expect("the fake server has an http URL");
     AzureProvider::new(reqwest::Client::new(), config, "Be brief.", &[])
 }
