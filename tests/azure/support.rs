@@ -9,11 +9,12 @@ use homonto::provider::{
 pub(crate) const MODEL: &str = "gpt-5-mini";
 
 pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeAzure {
-    FakeAzure::start(Scenario::new(replies)).unwrap()
+    FakeAzure::start(Scenario::new(replies)).expect("the fake server did not start")
 }
 
 pub(crate) fn provider(server: &FakeAzure) -> AzureProvider {
-    let config = AzureConfig::new(server.url(), API_KEY.to_owned()).unwrap();
+    let config = AzureConfig::new(server.url(), API_KEY.to_owned())
+        .expect("the fake server has an http URL");
     AzureProvider::new(reqwest::Client::new(), config, "Be brief.", &[])
 }
 
