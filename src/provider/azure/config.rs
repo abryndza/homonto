@@ -16,13 +16,8 @@ pub struct AzureConfig {
 
 impl AzureConfig {
     /// `endpoint` is the resource URL, e.g. `https://example.openai.azure.com`.
-<<<<<<< HEAD
-    pub(crate) fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
-        let responses_url = build_responses_url(endpoint)
-=======
     pub fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
-        let responses_url = responses_url(endpoint)
->>>>>>> 44780bc (feat(provider): stream a response from Azure)
+        let responses_url = build_responses_url(endpoint)
             .ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
         Ok(Self {
             responses_url,
