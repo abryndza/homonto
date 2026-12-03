@@ -232,7 +232,15 @@ fn reply_response(reply: Reply) -> Response {
             let body = Body::from_stream(body_stream(actions));
             response(status, "text/event-stream", body)
         }
-        Reply::Json { status, body } => response(status, "application/json", body.into()),
+        Reply::Json {
+            status,
+            headers,
+            body,
+        } => {
+            let mut response = response(status, "application/json", body.into());
+            response.headers_mut().extend(headers);
+            response
+        }
     }
 }
 
