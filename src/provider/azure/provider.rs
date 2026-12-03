@@ -8,7 +8,6 @@ use tokio::time::timeout;
 
 use crate::provider::azure::AzureConfig;
 use crate::provider::azure::conversation::AzureConversation;
-use crate::provider::azure::error::{http_error, retry_after};
 use crate::provider::azure::events::map_event;
 use crate::provider::azure::request::request_body;
 use crate::provider::{
@@ -66,7 +65,6 @@ impl Provider for AzureProvider {
             ))
             .send();
         let response = with_idle_timeout(request).await?.map_err(network_error)?;
-        let response = fail_on_http_error(response).await?;
 
         let reader = EventReader {
             response,
@@ -105,18 +103,6 @@ impl EventReader<'_> {
             self.parser.push(&chunk);
         }
     }
-}
-
-async fn fail_on_http_error(
-    response: reqwest::Response,
-) -> Result<reqwest::Response, ProviderError> {
-    let status = response.status();
-    if status.is_success() {
-        return Ok(response);
-    }
-    let retry_after = retry_after(response.headers());
-    let body = response.text().await.map_err(network_error)?;
-    Err(http_error(status, retry_after, &body))
 }
 
 async fn with_idle_timeout<T>(future: impl Future<Output = T>) -> Result<T, ProviderError> {
