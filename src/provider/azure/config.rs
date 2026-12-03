@@ -17,7 +17,7 @@ pub(crate) struct AzureConfig {
 impl AzureConfig {
     /// `endpoint` is the resource URL, e.g. `https://example.openai.azure.com`.
     pub(crate) fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
-        let responses_url = responses_url(endpoint)
+        let responses_url = build_responses_url(endpoint)
             .ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
         Ok(Self {
             responses_url,
@@ -67,7 +67,7 @@ impl fmt::Debug for AzureConfig {
 }
 
 /// `None` unless `endpoint` is an http(s) URL.
-fn responses_url(endpoint: &str) -> Option<Url> {
+fn build_responses_url(endpoint: &str) -> Option<Url> {
     let mut url = Url::parse(endpoint)
         .ok()
         .filter(|url| matches!(url.scheme(), "http" | "https"))?;
