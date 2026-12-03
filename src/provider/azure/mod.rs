@@ -7,5 +7,5 @@ mod events;
 mod provider;
 mod request;
 
-pub(crate) use config::AzureConfig;
-pub(crate) use provider::AzureProvider;
+pub use config::{AzureConfig, EndpointError};
+pub use provider::AzureProvider;

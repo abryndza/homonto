@@ -9,15 +9,20 @@ const API_KEY_SETTING: &str = "azure_openai_key";
 
 const RESPONSES_PATH: &str = "openai/v1/responses";
 
-pub(crate) struct AzureConfig {
+pub struct AzureConfig {
     responses_url: Url,
     api_key: String,
 }
 
 impl AzureConfig {
     /// `endpoint` is the resource URL, e.g. `https://example.openai.azure.com`.
+<<<<<<< HEAD
     pub(crate) fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
         let responses_url = build_responses_url(endpoint)
+=======
+    pub fn new(endpoint: &str, api_key: String) -> Result<Self, EndpointError> {
+        let responses_url = responses_url(endpoint)
+>>>>>>> 44780bc (feat(provider): stream a response from Azure)
             .ok_or_else(|| EndpointError::NotHttpUrl(endpoint.to_owned()))?;
         Ok(Self {
             responses_url,
@@ -35,21 +40,10 @@ impl AzureConfig {
         })
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "AzureProvider reads it once stream is implemented"
-        )
-    )]
     pub(crate) fn responses_url(&self) -> &Url {
         &self.responses_url
     }
 
-    #[expect(
-        dead_code,
-        reason = "AzureProvider reads it once stream is implemented"
-    )]
     pub(crate) fn api_key(&self) -> &str {
         &self.api_key
     }
@@ -81,7 +75,7 @@ fn build_responses_url(endpoint: &str) -> Option<Url> {
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum EndpointError {
+pub enum EndpointError {
     #[error("not an http(s) URL: {0}")]
     NotHttpUrl(String),
 }
