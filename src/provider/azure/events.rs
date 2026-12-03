@@ -1,6 +1,5 @@
-use crate::provider::azure::api::{ContentPart, OutputItem, StreamEvent};
+use crate::provider::azure::api::{ApiError, ContentPart, ErrorCode, OutputItem, StreamEvent};
 use crate::provider::azure::conversation::AzureConversation;
-use crate::provider::azure::error::api_error;
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
 /// Maps the data of one SSE event to what the caller sees. Completed items go into the
@@ -23,7 +22,7 @@ pub(super) fn map_event(
         StreamEvent::Completed { response } => Some(ModelEvent::Completed {
             usage: response.usage.into(),
         }),
-        StreamEvent::Failed { response } => return Err(api_error(response.error, None)),
+        StreamEvent::Failed { response } => return Err(api_error(response.error)),
         StreamEvent::Incomplete { response } => {
             return Err(ProviderError::Incomplete {
                 reason: response.incomplete_details.reason,
@@ -56,6 +55,19 @@ fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option
     };
     conversation.push_completed(&item);
     Some(ModelEvent::ItemCompleted(item))
+}
+
+fn api_error(ApiError { code, message }: ApiError) -> ProviderError {
+    match code {
+        Some(ErrorCode::RateLimitExceeded) => ProviderError::RateLimited {
+            message,
+            retry_after: None,
+        },
+        Some(ErrorCode::InsufficientQuota) => ProviderError::QuotaExceeded { message },
+        Some(ErrorCode::ContextLengthExceeded) => ProviderError::ContextTooLong { message },
+        Some(ErrorCode::ServerError) => ProviderError::Unavailable { message },
+        Some(ErrorCode::Other) | None => ProviderError::Unknown { message },
+    }
 }
 
 fn output_text(part: ContentPart) -> Option<String> {

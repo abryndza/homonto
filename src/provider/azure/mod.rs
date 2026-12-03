@@ -3,10 +3,9 @@
 mod api;
 mod config;
 mod conversation;
-mod error;
 mod events;
 mod provider;
 mod request;
 
-pub use config::{AzureConfig, EndpointError};
-pub use provider::AzureProvider;
+pub(crate) use config::AzureConfig;
+pub(crate) use provider::AzureProvider;
