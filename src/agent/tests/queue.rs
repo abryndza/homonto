@@ -7,7 +7,7 @@ use crate::agent::Command;
 use crate::agent::mock_provider::{Response, Step};
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_message_sent_during_a_response_sends_no_event_and_the_response_goes_on() {
     let release = Arc::new(Notify::new());
     let mut agent = start(vec![
@@ -29,7 +29,7 @@ async fn a_message_sent_during_a_response_sends_no_event_and_the_response_goes_o
     assert_eq!(agent.next_line().await, "text lo");
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_completed_response_with_a_queue_goes_on_with_the_queue_in_one_turn() {
     let release = Arc::new(Notify::new());
     let mut agent = start(vec![
@@ -59,7 +59,7 @@ async fn a_completed_response_with_a_queue_goes_on_with_the_queue_in_one_turn() 
     assert!(events.recv().await.is_none());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn two_queued_messages_reach_the_provider_as_separate_messages_in_one_request() {
     let release = Arc::new(Notify::new());
     let mut agent = start(vec![
@@ -97,7 +97,7 @@ async fn two_queued_messages_reach_the_provider_as_separate_messages_in_one_requ
     );
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn escape_with_a_queue_steers_without_cancelling_the_turn() {
     let mut agent = start(vec![
         Response::Streams(vec![
@@ -129,7 +129,7 @@ async fn escape_with_a_queue_steers_without_cancelling_the_turn() {
     assert!(events.recv().await.is_none());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_provider_error_with_a_queue_reports_it_and_starts_a_new_turn_at_once() {
     let release = Arc::new(Notify::new());
     let mut agent = start(vec![
