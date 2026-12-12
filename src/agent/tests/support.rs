@@ -40,6 +40,12 @@ impl Agent {
         self.commands.send(command).await.expect("run has ended");
     }
 
+    /// Sends the message that starts a turn and checks that the agent loop confirms it.
+    pub(super) async fn start_turn(&mut self, message: &str) {
+        self.send(Command::UserMessage(message.to_owned())).await;
+        assert_eq!(self.next_line().await, format!("sent {:?}", [message]));
+    }
+
     /// Drops the command sender, waits for `run` to end and returns what is left of the events.
     pub(super) async fn stop(self) -> UnboundedReceiver<AgentEvent> {
         drop(self.commands);
@@ -104,8 +110,9 @@ impl Agent {
 pub(super) fn describe(event: &AgentEvent) -> String {
     match event {
         AgentEvent::TextChunk(text) => format!("text {text}"),
+        AgentEvent::ReasoningSummaryPartStarted => "reasoning part".to_owned(),
         AgentEvent::ReasoningSummaryChunk(text) => format!("reasoning {text}"),
-        AgentEvent::QueuedMessagesSent(messages) => format!("queued sent {messages:?}"),
+        AgentEvent::MessagesSent(messages) => format!("sent {messages:?}"),
         AgentEvent::Usage(usage) => format!("usage {}", usage.output_tokens),
         AgentEvent::TurnDone => "turn done".to_owned(),
         AgentEvent::TurnCancelled => "turn cancelled".to_owned(),
