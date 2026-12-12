@@ -54,27 +54,30 @@ enum Flow {
     Quit,
 }
 
-/// Key presses and pastes reach the app; a resize needs no more than the redraw that follows
-/// every event.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the other terminal events need nothing from the app"
-)]
 fn on_terminal_event(
     terminal: &mut DefaultTerminal,
     app: &mut App,
     event: &Event,
 ) -> io::Result<Flow> {
-    let effect = match event {
+    dispatch(app, event).map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
+}
+
+/// Key presses and pastes reach the app; a resize needs no more than the redraw that follows
+/// every event. A key release is ignored, so a key does not act twice on terminals that
+/// report releases.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the other terminal events need nothing from the app"
+)]
+fn dispatch(app: &mut App, event: &Event) -> Option<Effect> {
+    match event {
         Event::Key(key) if key.kind == KeyEventKind::Press => app.handle_key(*key),
         Event::Paste(text) => {
             app.handle_paste(text);
             None
         }
         _ => None,
-    };
-
-    effect.map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
+    }
 }
 
 fn apply(terminal: &mut DefaultTerminal, effect: Effect) -> io::Result<Flow> {
@@ -87,6 +90,39 @@ fn apply(terminal: &mut DefaultTerminal, effect: Effect) -> io::Result<Flow> {
                 CopyToClipboard::to_clipboard_from(text)
             )?;
             Ok(Flow::Continue)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crossterm::event::{KeyEvent, KeyEventKind};
+
+    use super::*;
+    use crate::test_support::ctrl;
+
+    #[test]
+    fn pressing_ctrl_c_quits() {
+        let mut app = App::default();
+
+        let effect = dispatch(&mut app, &Event::Key(ctrl('c')));
+
+        assert!(matches!(effect, Some(Effect::Quit)));
+    }
+
+    #[test]
+    fn releasing_ctrl_c_does_nothing() {
+        let mut app = App::default();
+
+        let effect = dispatch(&mut app, &Event::Key(released(ctrl('c'))));
+
+        assert!(effect.is_none());
+    }
+
+    fn released(key: KeyEvent) -> KeyEvent {
+        KeyEvent {
+            kind: KeyEventKind::Release,
+            ..key
         }
     }
 }
