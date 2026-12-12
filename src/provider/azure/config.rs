@@ -144,4 +144,14 @@ mod tests {
 
         assert!(!format!("{config:?}").contains("secret"));
     }
+
+    #[test]
+    fn debug_shows_the_responses_url() {
+        let config =
+            AzureConfig::new("https://example.openai.azure.com", "secret".to_owned()).unwrap();
+
+        assert!(
+            format!("{config:?}").contains("https://example.openai.azure.com/openai/v1/responses")
+        );
+    }
 }

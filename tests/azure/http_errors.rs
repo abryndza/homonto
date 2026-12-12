@@ -41,6 +41,18 @@ async fn a_known_error_code_wins_over_the_status() {
 }
 
 #[tokio::test]
+async fn an_unknown_error_code_leaves_the_status_to_decide() {
+    let body = api_error(Some("DeploymentNotFound"));
+
+    let error = http_error(StatusCode::SERVICE_UNAVAILABLE, HeaderMap::new(), &body).await;
+
+    assert!(
+        matches!(error, ProviderError::Unavailable { .. }),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
 async fn too_many_requests_is_rate_limited_for_as_long_as_retry_after_says() {
     let headers = HeaderMap::from_iter([(header::RETRY_AFTER, HeaderValue::from_static("7"))]);
 
