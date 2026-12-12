@@ -14,7 +14,11 @@ pub(super) struct Agent {
     task: JoinHandle<()>,
 }
 
+/// Pauses the clock: it moves on only when the agent loop and the mock provider have nothing
+/// left to do. So `assert_no_event` is sure the loop handled everything sent so far, and the
+/// timeouts below fire only when the loop is really stuck.
 pub(super) fn start(responses: Vec<Response>) -> Agent {
+    tokio::time::pause();
     let (provider, requests) = MockProvider::new(responses);
     let (commands, command_rx) = mpsc::channel(32);
     #[expect(
@@ -56,6 +60,22 @@ impl Agent {
     /// The next event as a short line.
     pub(super) async fn next_line(&mut self) -> String {
         describe(&self.next_event().await)
+    }
+
+    /// The next `count` events as short lines.
+    pub(super) async fn next_lines(&mut self, count: usize) -> Vec<String> {
+        let mut lines = Vec::new();
+        for _ in 0..count {
+            lines.push(self.next_line().await);
+        }
+        lines
+    }
+
+    /// Relies on the clock `start` paused: the loop has handled everything sent so far before
+    /// this returns.
+    pub(super) async fn assert_no_event(&mut self) {
+        let event = timeout(Duration::from_millis(50), self.events.recv()).await;
+        assert!(event.is_err(), "an event arrived: {event:?}");
     }
 
     /// The events as short lines, up to the one that ends the turn.
