@@ -19,7 +19,6 @@ pub(super) enum Step {
     Event(Result<ModelEvent, ProviderError>),
     /// The stream waits here until the test calls `notify_one`, so a test can act while a
     /// response is half-way, whichever `select!` branch would win.
-    #[expect(dead_code, reason = "the cancel and queue tests hold a response")]
     Hold(Arc<Notify>),
 }
 
@@ -28,6 +27,9 @@ pub(super) enum Response {
     /// `stream` fails before the stream starts.
     Fails(ProviderError),
     Streams(Vec<Step>),
+    /// `stream` never returns. The request is recorded first, so the test can cancel while the
+    /// provider is still connecting.
+    Connecting,
 }
 
 /// What the provider received with one request.
@@ -90,6 +92,7 @@ impl Provider for MockProvider {
         {
             Response::Fails(error) => return Err(error),
             Response::Streams(steps) => steps,
+            Response::Connecting => std::future::pending().await,
         };
 
         let conversation = &mut self.conversation;
