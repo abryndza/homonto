@@ -24,3 +24,35 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  # Mutation testing: changed lines on a pull request, the whole crate when
+  # run by hand. A missed mutant fails the job.
+  mutants:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27
+      # Exit code 3 means only timeouts: a mutant that made the tests hang, so they did
+      # notice it. In `sse.rs` such mutants turn the parser loop into an endless one.
+      - name: Mutants in the pull request's diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff "$BASE_SHA" HEAD > pr.diff
+          cargo mutants --in-diff pr.diff || [ $? -eq 3 ]
+      - name: All mutants
+        if: github.event_name != 'pull_request'
+        run: cargo mutants || [ $? -eq 3 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants.out
+          path: mutants.out

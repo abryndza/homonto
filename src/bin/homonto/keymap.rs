@@ -59,4 +59,9 @@ mod tests {
     fn plain_c_is_no_shortcut() {
         assert_eq!(command(key(KeyCode::Char('c'))), None);
     }
+
+    #[test]
+    fn plain_j_is_no_shortcut() {
+        assert_eq!(command(key(KeyCode::Char('j'))), None);
+    }
 }
