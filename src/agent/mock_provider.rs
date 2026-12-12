@@ -27,12 +27,9 @@ pub(super) enum Response {
     /// `stream` fails before the stream starts.
     Fails(ProviderError),
     Streams(Vec<Step>),
-    /// `stream` waits until the test calls `notify_one`, then streams `steps`. The request is
-    /// recorded first, so the test can cancel while the provider is still connecting.
-    Connects {
-        release: Arc<Notify>,
-        steps: Vec<Step>,
-    },
+    /// `stream` never returns. The request is recorded first, so the test can cancel while the
+    /// provider is still connecting.
+    Connecting,
 }
 
 /// What the provider received with one request.
@@ -95,10 +92,7 @@ impl Provider for MockProvider {
         {
             Response::Fails(error) => return Err(error),
             Response::Streams(steps) => steps,
-            Response::Connects { release, steps } => {
-                release.notified().await;
-                steps
-            }
+            Response::Connecting => std::future::pending().await,
         };
 
         let conversation = &mut self.conversation;

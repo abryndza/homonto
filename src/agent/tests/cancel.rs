@@ -62,10 +62,7 @@ async fn escape_before_the_first_event_cancels_the_turn() {
 
 #[tokio::test]
 async fn escape_while_the_provider_is_still_connecting_cancels_the_turn() {
-    let mut agent = start(vec![Response::Connects {
-        release: Arc::new(Notify::new()),
-        steps: vec![completed()],
-    }]);
+    let mut agent = start(vec![Response::Connecting]);
 
     agent.send(Command::UserMessage("Hi".to_owned())).await;
     agent.send(Command::Cancel).await;
