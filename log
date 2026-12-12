@@ -1,0 +1,8 @@
+git worktree add /work/homonto-beta/homonto/.claude/worktrees/agent-af6a37df125e049cc/target/work-snapshots data-18ed3e1506477477-20cc failed: Preparing worktree (checking out 'data-18ed3e1506477477-20cc')
+fatal: 'data-18ed3e1506477477-20cc' is already checked out at '/work/homonto-beta/homonto/target/work-snapshots'
+git worktree add /work/homonto-beta/homonto/.claude/worktrees/agent-af6a37df125e049cc/target/work-snapshots data-18ed3e1506477477-20cc failed: Preparing worktree (checking out 'data-18ed3e1506477477-20cc')
+fatal: 'data-18ed3e1506477477-20cc' is already checked out at '/work/homonto-beta/homonto/target/work-snapshots'
+git worktree add /work/homonto-beta/homonto/.claude/worktrees/agent-af6a37df125e049cc/target/work-snapshots data-18ed3e1506477477-20cc failed: Preparing worktree (checking out 'data-18ed3e1506477477-20cc')
+fatal: 'data-18ed3e1506477477-20cc' is already checked out at '/work/homonto-beta/homonto/target/work-snapshots'
+git worktree add /work/homonto-beta/homonto/.claude/worktrees/agent-af6a37df125e049cc/target/work-snapshots data-18ed3e1506477477-20cc failed: Preparing worktree (checking out 'data-18ed3e1506477477-20cc')
+fatal: 'data-18ed3e1506477477-20cc' is already checked out at '/work/homonto-beta/homonto/target/work-snapshots'

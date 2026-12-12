@@ -17,7 +17,6 @@ pub(super) enum Step {
     Event(Result<ModelEvent, ProviderError>),
     /// The stream waits here until the test calls `notify_one`, so a test can act while a
     /// response is half-way, whichever `select!` branch would win.
-    #[expect(dead_code, reason = "cancel tests hold a stream with it")]
     Hold(Arc<Notify>),
 }
 
