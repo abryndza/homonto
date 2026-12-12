@@ -6,17 +6,15 @@ use ratatui::{
 };
 
 /// Pixel art of the head, facing left. Each terminal row shows two pixel rows (see `cell`).
-const HORSE: [&str; 10] = [
-    ".....L.L....",
-    "....LLLLM...",
-    "...LELLHMM..",
-    "..LLLLHLMM..",
-    ".LLLLLHLLMM.",
-    "HHHLLHdLLMM.",
-    "LLLHHH..LLMM",
-    "nLLn.....LLM",
-    ".nn......LLM",
-    "............",
+const HORSE: [&str; 8] = [
+    "....L.L...",
+    "...LLLLM..",
+    "..LELLHMM.",
+    ".LLLLHLMM.",
+    "HHHHHdLLMM",
+    "LLLL..LLMM",
+    "nLLn...LLM",
+    ".nn....LLM",
 ];
 
 /// Space between the horse and the text.
@@ -24,7 +22,6 @@ const GAP: &str = "   ";
 
 pub(crate) fn lines() -> Vec<Line<'static>> {
     let text = [
-        Line::default(),
         Line::from(vec![
             "homonto".bold(),
             concat!(" v", env!("CARGO_PKG_VERSION")).dark_gray(),
