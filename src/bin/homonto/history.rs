@@ -143,7 +143,11 @@ impl History {
         });
 
         let mut lines = Vec::new();
-        for entry in self.entries.iter().skip(first.unwrap_or(self.entries.len())) {
+        for entry in self
+            .entries
+            .iter()
+            .skip(first.unwrap_or(self.entries.len()))
+        {
             entry.content.push_lines(&self.banner, &mut lines);
         }
         (lines, top - start)
@@ -300,7 +304,10 @@ mod tests {
             render(&mut history, 4);
         });
 
-        assert_eq!(wrapped, BTreeSet::from(["› message 19", "› new"].map(String::from)));
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 19", "› new"].map(String::from))
+        );
     }
 
     #[test]
