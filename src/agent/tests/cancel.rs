@@ -126,3 +126,26 @@ async fn dropping_the_command_sender_during_a_turn_cancels_it_and_ends_run() {
     );
     assert!(events.recv().await.is_none());
 }
+
+#[tokio::test]
+async fn dropping_the_command_sender_with_a_queue_cancels_the_turn_without_sending_the_queue() {
+    let release = Arc::new(Notify::new());
+    let mut agent = start(vec![
+        Response::Streams(vec![
+            event(ModelEvent::TextChunk("Hel".to_owned())),
+            Step::Hold(release),
+        ]),
+        Response::Streams(vec![completed()]),
+    ]);
+
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    assert_eq!(agent.next_line().await, "text Hel");
+    agent.send(Command::UserMessage("Also".to_owned())).await;
+    let mut events = agent.stop().await;
+
+    assert_eq!(
+        events.recv().await.map(|event| describe(&event)),
+        Some("turn cancelled".to_owned())
+    );
+    assert!(events.recv().await.is_none());
+}
