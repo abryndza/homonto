@@ -1,7 +1,10 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyEvent, MouseEvent};
-use homonto::agent::{self, AgentEvent};
+use homonto::{
+    agent::{self, AgentEvent},
+    provider::ProviderError,
+};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
@@ -11,8 +14,11 @@ use ratatui::{
 use crate::{
     chat_input::ChatInput,
     history::History,
-    keymap::{self, Command},
+    keymap::{self, Command, Wheel},
 };
+
+/// How far one turn of the mouse wheel scrolls the history.
+const WHEEL_ROWS: usize = 3;
 
 /// What the event loop has to do after the app handled an event.
 #[derive(Debug, PartialEq, Eq)]
@@ -32,9 +38,19 @@ impl App {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
         match keymap::command(key) {
             Some(Command::Interrupt) => Some(self.interrupt()),
+            // Only the agent loop knows whether a turn runs; between turns it ignores this.
+            Some(Command::Cancel) => Some(Effect::Send(agent::Command::Cancel)),
             Some(Command::Submit) => self.submit(),
             Some(Command::InsertNewline) => {
                 self.chat_input.insert_newline();
+                None
+            }
+            Some(Command::ScrollPageUp) => {
+                self.history.scroll_page_up();
+                None
+            }
+            Some(Command::ScrollPageDown) => {
+                self.history.scroll_page_down();
                 None
             }
             None => {
@@ -47,13 +63,28 @@ impl App {
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
+            AgentEvent::MessagesSent(messages) => self.send_messages(messages),
             AgentEvent::TurnDone => self.history.end_answer(),
-            AgentEvent::ReasoningSummaryChunk(_)
-            | AgentEvent::QueuedMessagesSent(_)
-            | AgentEvent::Usage(_)
-            | AgentEvent::TurnCancelled
-            | AgentEvent::TurnFailed(_) => {}
+            AgentEvent::TurnCancelled => self.cancel_turn(),
+            AgentEvent::TurnFailed(error) => self.fail_turn(&error),
+            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) => {}
         }
+    }
+
+    /// The messages go out with a new request, so its answer is a new one.
+    fn send_messages(&mut self, messages: Vec<String>) {
+        self.history.end_answer();
+        self.history.push_sent_messages(messages);
+    }
+
+    fn cancel_turn(&mut self) {
+        self.history.drop_answer();
+        self.history.push_interrupted();
+    }
+
+    fn fail_turn(&mut self, error: &ProviderError) {
+        self.history.drop_answer();
+        self.history.push_error(error.to_string());
     }
 
     pub(crate) fn handle_paste(&mut self, text: &str) {
@@ -61,8 +92,16 @@ impl App {
     }
 
     /// `area` is the whole screen, as the app was last drawn in it. A click on the banner
-    /// horse plays one of its animations.
+    /// horse plays one of its animations; the wheel scrolls the history.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
+        match keymap::wheel(mouse) {
+            Some(Wheel::Up) => self.history.scroll_up(WHEEL_ROWS),
+            Some(Wheel::Down) => self.history.scroll_down(WHEEL_ROWS),
+            None => self.click(mouse, area, now),
+        }
+    }
+
+    fn click(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
         let Some(position) = keymap::click(mouse) else {
             return;
         };
@@ -99,10 +138,11 @@ impl App {
         }
     }
 
-    /// The message goes into the history at once, also during a turn.
+    /// The message waits in the queue until the agent loop sends it, also between turns: only
+    /// the agent loop knows whether a turn still runs.
     fn submit(&mut self) -> Option<Effect> {
         let text = self.chat_input.take_text()?;
-        self.history.push_user_message(text.clone());
+        self.history.push_queued_message(text.clone());
         Some(Effect::Send(agent::Command::UserMessage(text)))
     }
 }
@@ -118,11 +158,11 @@ impl Widget for &mut App {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::KeyCode;
+    use crossterm::event::{KeyCode, MouseEventKind};
 
     use super::*;
     use crate::test_support::{
-        ctrl, key, left_click, render_to_buffer, render_to_text, shift, type_text,
+        ctrl, key, left_click, mouse, render_to_buffer, render_to_text, rows, shift, type_text,
     };
 
     #[test]
@@ -160,6 +200,139 @@ mod tests {
     }
 
     #[test]
+    fn enter_sends_the_message_to_the_agent_loop() {
+        let mut app = App::default();
+        type_text(|key| drop_effect(&mut app, key), "Hello");
+
+        let effect = app.handle_key(key(KeyCode::Enter));
+
+        assert_eq!(
+            effect,
+            Some(Effect::Send(agent::Command::UserMessage(
+                "Hello".to_owned()
+            )))
+        );
+    }
+
+    #[test]
+    fn enter_on_an_empty_chat_input_sends_nothing() {
+        let mut app = App::default();
+
+        assert_eq!(app.handle_key(key(KeyCode::Enter)), None);
+    }
+
+    #[test]
+    fn escape_sends_cancel_to_the_agent_loop() {
+        let mut app = App::default();
+
+        let effect = app.handle_key(key(KeyCode::Esc));
+
+        assert_eq!(effect, Some(Effect::Send(agent::Command::Cancel)));
+    }
+
+    #[test]
+    fn a_message_waits_in_the_queue_until_the_agent_loop_sends_it() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Hel".to_owned()));
+
+        queue(&mut app, "Again");
+        let queued = render(&mut app);
+        app.handle_agent_event(AgentEvent::TurnDone);
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Again".to_owned()]));
+
+        assert!(
+            queued.contains("› Again") && queued.contains("queued ·"),
+            "{queued}"
+        );
+        let sent = render(&mut app);
+        assert!(
+            sent.contains("› Again") && !sent.contains("queued ·"),
+            "{sent}"
+        );
+    }
+
+    #[test]
+    fn an_answer_to_queued_messages_starts_below_them() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("First".to_owned()));
+        queue(&mut app, "Again");
+
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Again".to_owned()]));
+        app.handle_agent_event(AgentEvent::TextChunk("Second".to_owned()));
+
+        let screen = render(&mut app);
+        let first = screen.find("First").expect("no first answer");
+        let message = screen.find("› Again").expect("no queued message");
+        let second = screen.find("Second").expect("no second answer");
+        assert!(first < message && message < second, "{screen}");
+    }
+
+    #[test]
+    fn a_cancelled_turn_drops_the_unfinished_answer() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Unfinished".to_owned()));
+
+        app.handle_agent_event(AgentEvent::TurnCancelled);
+
+        assert!(!render(&mut app).contains("Unfinished"));
+    }
+
+    #[test]
+    fn a_turn_cancelled_before_any_answer_shows_interrupted_below_the_message() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+
+        app.handle_agent_event(AgentEvent::TurnCancelled);
+
+        let screen = render(&mut app);
+        let message = screen.find("› Hi").expect("no message");
+        let interrupted = screen.find("⏹ Interrupted").expect("no interrupted line");
+        assert!(message < interrupted, "{screen}");
+    }
+
+    #[test]
+    fn a_steer_replaces_the_unfinished_answer_and_sends_the_queue() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Unfinished".to_owned()));
+        queue(&mut app, "Instead");
+
+        app.handle_agent_event(AgentEvent::TurnCancelled);
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Instead".to_owned()]));
+        app.handle_agent_event(AgentEvent::TextChunk("Sure".to_owned()));
+
+        let screen = render_to_text(&mut app, 60, 16);
+        assert!(
+            !screen.contains("Unfinished") && !screen.contains("queued ·"),
+            "{screen}"
+        );
+        assert_in_order(&screen, &["› Hi", "⏹ Interrupted", "› Instead", "Sure"]);
+    }
+
+    #[test]
+    fn a_failed_response_with_a_queue_shows_the_error_then_sends_the_queue() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Unfinished".to_owned()));
+        queue(&mut app, "Also");
+
+        app.handle_agent_event(AgentEvent::TurnFailed(ProviderError::Timeout));
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Also".to_owned()]));
+        app.handle_agent_event(AgentEvent::TextChunk("Sure".to_owned()));
+
+        let screen = render_to_text(&mut app, 60, 16);
+        assert!(
+            !screen.contains("Unfinished") && !screen.contains("queued ·"),
+            "{screen}"
+        );
+        let error = ProviderError::Timeout.to_string();
+        assert_in_order(&screen, &["› Hi", &error, "› Also", "Sure"]);
+    }
+
+    #[test]
     fn ctrl_c_quits_when_nothing_is_selected() {
         let mut app = App::default();
         type_text(|key| drop_effect(&mut app, key), "Hello");
@@ -177,6 +350,28 @@ mod tests {
         let effect = app.handle_key(ctrl('c'));
 
         assert_eq!(effect, Some(Effect::CopyToClipboard("lo".to_owned())));
+    }
+
+    #[test]
+    fn ctrl_c_quits_while_an_answer_streams() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Hel".to_owned()));
+
+        assert_eq!(app.handle_key(ctrl('c')), Some(Effect::Quit));
+    }
+
+    #[test]
+    fn ctrl_c_copies_the_selection_while_an_answer_streams() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Hel".to_owned()));
+        type_text(|key| drop_effect(&mut app, key), "Hello");
+        app.handle_key(shift(KeyCode::Left));
+
+        let effect = app.handle_key(ctrl('c'));
+
+        assert_eq!(effect, Some(Effect::CopyToClipboard("o".to_owned())));
     }
 
     #[test]
@@ -224,10 +419,64 @@ mod tests {
         assert!(!app.is_animating());
     }
 
+    #[test]
+    fn page_up_and_page_down_scroll_the_history() {
+        let mut app = app_with_messages(10);
+        let newest = render(&mut app);
+
+        app.handle_key(key(KeyCode::PageUp));
+        let older = render(&mut app);
+        app.handle_key(key(KeyCode::PageDown));
+
+        assert!(!older.contains("message 9"), "{older}");
+        assert_eq!(render(&mut app), newest);
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_history_by_three_lines() {
+        let mut app = app_with_messages(10);
+        let newest = screen_rows(&mut app);
+
+        app.handle_mouse(
+            mouse(MouseEventKind::ScrollUp, 6, 3),
+            SCREEN,
+            Instant::now(),
+        );
+        let older = screen_rows(&mut app);
+        app.handle_mouse(
+            mouse(MouseEventKind::ScrollDown, 6, 3),
+            SCREEN,
+            Instant::now(),
+        );
+
+        assert_eq!(older.get(3), newest.first());
+        assert_eq!(screen_rows(&mut app), newest);
+    }
+
     const SCREEN: Rect = Rect::new(0, 0, 60, 12);
 
     fn render_buffer(app: &mut App) -> Buffer {
         render_to_buffer(app, SCREEN)
+    }
+
+    /// Enter, and the agent loop starts a turn with the message.
+    fn send(app: &mut App, message: &str) {
+        queue(app, message);
+        app.handle_agent_event(AgentEvent::MessagesSent(vec![message.to_owned()]));
+    }
+
+    /// Enter during a turn: the agent loop keeps the message for its next request.
+    fn queue(app: &mut App, message: &str) {
+        type_text(|key| drop_effect(app, key), message);
+        app.handle_key(key(KeyCode::Enter));
+    }
+
+    fn assert_in_order(screen: &str, texts: &[&str]) {
+        let positions: Vec<Option<usize>> = texts.iter().map(|text| screen.find(text)).collect();
+        assert!(
+            positions.iter().all(Option::is_some) && positions.is_sorted(),
+            "expected {texts:?} in this order:\n{screen}"
+        );
     }
 
     fn drop_effect(app: &mut App, key: KeyEvent) {
@@ -236,5 +485,17 @@ mod tests {
 
     fn render(app: &mut App) -> String {
         render_to_text(app, 30, 10)
+    }
+
+    fn screen_rows(app: &mut App) -> Vec<String> {
+        rows(&render(app), 30)
+    }
+
+    fn app_with_messages(count: usize) -> App {
+        let mut app = App::default();
+        for number in 0..count {
+            send(&mut app, &format!("message {number}"));
+        }
+        app
     }
 }
