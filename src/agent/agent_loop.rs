@@ -76,10 +76,8 @@ impl AgentLoop {
                     command = commands.recv() => match command {
                         Some(Command::UserMessage(text)) => queue.push(text),
                         Some(Command::Cancel) => break RequestEnd::Cancelled,
-                        None => {
-                            queue.clear(); // the front end is gone: nobody to steer for
-                            break RequestEnd::Cancelled;
-                        }
+                        // The front end is gone: the queue has nobody to go to.
+                        None => return send(events, AgentEvent::TurnCancelled),
                     },
                 }
             };
