@@ -2,9 +2,13 @@
 //!
 //! Tests build a scenario in Rust; the binary reads the same types from a JSON file.
 
-use std::{collections::VecDeque, num::NonZeroUsize, time::Duration};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    num::NonZeroUsize,
+    time::Duration,
+};
 
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use serde::{Deserialize, Deserializer, de::Error as _};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -69,6 +73,10 @@ pub enum Reply {
     Json {
         #[serde(deserialize_with = "status_code")]
         status: StatusCode,
+        /// Sent besides `Content-Type`, e.g. `retry-after` with a 429. A file gives them as
+        /// an object of strings.
+        #[serde(default, deserialize_with = "header_map")]
+        headers: HeaderMap,
         /// Sent as is, so a test can send JSON that doesn't parse.
         body: String,
     },
@@ -112,6 +120,17 @@ fn ok() -> StatusCode {
 fn status_code<'de, D: Deserializer<'de>>(deserializer: D) -> Result<StatusCode, D::Error> {
     let code = u16::deserialize(deserializer)?;
     StatusCode::from_u16(code).map_err(D::Error::custom)
+}
+
+fn header_map<'de, D: Deserializer<'de>>(deserializer: D) -> Result<HeaderMap, D::Error> {
+    BTreeMap::<String, String>::deserialize(deserializer)?
+        .into_iter()
+        .map(|(name, value)| {
+            let name = HeaderName::try_from(name).map_err(D::Error::custom)?;
+            let value = HeaderValue::try_from(value).map_err(D::Error::custom)?;
+            Ok((name, value))
+        })
+        .collect()
 }
 
 fn millis<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
@@ -161,7 +180,7 @@ mod tests {
                     "disconnect"
                 ]
             } },
-            { "json": { "status": 429, "body": "{}" } }
+            { "json": { "status": 429, "headers": { "retry-after": "7" }, "body": "{}" } }
         ] }"#;
 
         let scenario: Scenario = serde_json::from_str(json).unwrap();
@@ -191,6 +210,10 @@ mod tests {
                 },
                 Reply::Json {
                     status: StatusCode::TOO_MANY_REQUESTS,
+                    headers: HeaderMap::from_iter([(
+                        axum::http::header::RETRY_AFTER,
+                        HeaderValue::from_static("7"),
+                    )]),
                     body: "{}".to_owned(),
                 },
             ])
@@ -216,6 +239,7 @@ mod tests {
     fn json_reply(body: &str) -> Reply {
         Reply::Json {
             status: StatusCode::OK,
+            headers: HeaderMap::new(),
             body: body.to_owned(),
         }
     }

@@ -1,7 +1,7 @@
 use std::{num::NonZeroUsize, time::Duration};
 
 use crate::support::{post, raw, start, stream};
-use fake_azure::{Chunking, Reply, StatusCode, Step};
+use fake_azure::{Chunking, HeaderMap, HeaderValue, Reply, StatusCode, Step, header};
 
 #[tokio::test]
 async fn stream_reply_is_an_event_stream_of_its_steps() {
@@ -24,9 +24,10 @@ async fn stream_reply_is_an_event_stream_of_its_steps() {
 }
 
 #[tokio::test]
-async fn json_reply_has_its_status_and_body() {
+async fn json_reply_has_its_status_headers_and_body() {
     let server = start([Reply::Json {
         status: StatusCode::TOO_MANY_REQUESTS,
+        headers: HeaderMap::from_iter([(header::RETRY_AFTER, HeaderValue::from_static("7"))]),
         body: r#"{"error":{"code":"429"}}"#.to_owned(),
     }]);
 
@@ -34,6 +35,7 @@ async fn json_reply_has_its_status_and_body() {
 
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(response.headers()["content-type"], "application/json");
+    assert_eq!(response.headers()["retry-after"], "7");
     assert_eq!(
         response.text().await.unwrap(),
         r#"{"error":{"code":"429"}}"#
