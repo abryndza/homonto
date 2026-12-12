@@ -19,6 +19,9 @@ pub(crate) struct History {
     entries: Vec<Entry>,
     /// The sum of every entry's `line_count`, so a frame need not add them up.
     rows: usize,
+    /// The index of the answer that is still streaming. A message sent during the turn goes
+    /// below it, so it need not be the last entry.
+    streamed_answer: Option<usize>,
     /// The width every entry's `line_count` is for.
     width: u16,
 }
@@ -33,6 +36,7 @@ enum Content {
     /// Stands where the messages go until the first one arrives.
     NoMessages,
     UserMessage(String),
+    Answer(String),
 }
 
 impl Default for History {
@@ -41,6 +45,7 @@ impl Default for History {
             banner: Banner::default(),
             entries: Vec::new(),
             rows: 0,
+            streamed_answer: None,
             width: 0,
         };
         history.push(Content::Banner);
@@ -59,6 +64,30 @@ impl History {
             self.pop();
         }
         self.push(Content::UserMessage(text));
+    }
+
+    /// Starts an answer, or adds `text` to the one that is streaming.
+    pub(crate) fn push_answer_chunk(&mut self, text: String) {
+        let streamed = self
+            .streamed_answer
+            .and_then(|index| self.entries.get_mut(index));
+        let Some(entry) = streamed else {
+            self.streamed_answer = Some(self.entries.len());
+            self.push(Content::Answer(text));
+            return;
+        };
+
+        if let Content::Answer(answer) = &mut entry.content {
+            answer.push_str(&text);
+        }
+        let line_count = entry.content.line_count(&self.banner, self.width);
+        self.rows = self.rows - entry.line_count + line_count;
+        entry.line_count = line_count;
+    }
+
+    /// The streamed answer is complete; the next chunk starts a new one.
+    pub(crate) fn end_answer(&mut self) {
+        self.streamed_answer = None;
     }
 
     pub(crate) fn play_banner(&mut self, now: Instant) {
@@ -172,6 +201,7 @@ impl Content {
             }
             Self::NoMessages => lines.push(Line::from("No messages yet".dark_gray())),
             Self::UserMessage(text) => lines.extend(message_lines(text)),
+            Self::Answer(text) => lines.extend(answer_lines(text)),
         }
 
         #[cfg(test)]
@@ -200,6 +230,11 @@ fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
         Line::from(vec![prefix.dark_gray(), line.into()])
     });
     text.chain([Line::default()])
+}
+
+/// Plain text, then a blank line to set it apart.
+fn answer_lines(answer: &str) -> impl Iterator<Item = Line<'_>> {
+    answer.lines().map(Line::from).chain([Line::default()])
 }
 
 #[cfg(test)]
