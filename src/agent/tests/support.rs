@@ -1,0 +1,107 @@
+use tokio::sync::mpsc::{self, Sender, UnboundedReceiver};
+use tokio::task::JoinHandle;
+use tokio::time::{Duration, timeout};
+
+use crate::agent::mock_provider::{MockProvider, Request, Requests, Response, Step};
+use crate::agent::{AgentEvent, AgentLoop, Command};
+use crate::provider::{ModelEvent, Usage};
+
+/// An agent loop running in a task, with the mock provider behind it.
+pub(super) struct Agent {
+    commands: Sender<Command>,
+    events: UnboundedReceiver<AgentEvent>,
+    requests: Requests,
+    task: JoinHandle<()>,
+}
+
+pub(super) fn start(responses: Vec<Response>) -> Agent {
+    let (provider, requests) = MockProvider::new(responses);
+    let (commands, command_rx) = mpsc::channel(32);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the events channel is unbounded so the network never waits for the front end"
+    )]
+    let (event_tx, events) = mpsc::unbounded_channel();
+    let task = tokio::spawn(AgentLoop::new(Box::new(provider), command_rx, event_tx).run());
+    Agent {
+        commands,
+        events,
+        requests,
+        task,
+    }
+}
+
+impl Agent {
+    pub(super) async fn send(&self, command: Command) {
+        self.commands.send(command).await.expect("run has ended");
+    }
+
+    /// Drops the command sender, waits for `run` to end and returns what is left of the events.
+    pub(super) async fn stop(self) -> UnboundedReceiver<AgentEvent> {
+        drop(self.commands);
+        timeout(Duration::from_secs(5), self.task)
+            .await
+            .expect("run did not end")
+            .expect("run panicked");
+        self.events
+    }
+
+    async fn next_event(&mut self) -> AgentEvent {
+        timeout(Duration::from_secs(5), self.events.recv())
+            .await
+            .expect("no event arrived")
+            .expect("run has ended")
+    }
+
+    /// The events as short lines, up to the one that ends the turn.
+    pub(super) async fn events_until_turn_ends(&mut self) -> Vec<String> {
+        let mut lines = Vec::new();
+        loop {
+            let event = self.next_event().await;
+            lines.push(describe(&event));
+            if matches!(
+                event,
+                AgentEvent::TurnDone | AgentEvent::TurnCancelled | AgentEvent::TurnFailed(_)
+            ) {
+                return lines;
+            }
+        }
+    }
+
+    pub(super) fn requests(&self) -> Vec<Request> {
+        self.requests
+            .lock()
+            .expect("a test thread panicked")
+            .clone()
+    }
+}
+
+pub(super) fn describe(event: &AgentEvent) -> String {
+    match event {
+        AgentEvent::TextChunk(text) => format!("text {text}"),
+        AgentEvent::ReasoningSummaryChunk(text) => format!("reasoning {text}"),
+        AgentEvent::QueuedMessagesSent(messages) => format!("queued sent {messages:?}"),
+        AgentEvent::Usage(usage) => format!("usage {}", usage.output_tokens),
+        AgentEvent::TurnDone => "turn done".to_owned(),
+        AgentEvent::TurnCancelled => "turn cancelled".to_owned(),
+        AgentEvent::TurnFailed(error) => format!("turn failed {error:?}"),
+    }
+}
+
+pub(super) fn event(event: ModelEvent) -> Step {
+    Step::Event(Ok(event))
+}
+
+pub(super) fn usage(output_tokens: u64) -> Usage {
+    Usage {
+        output_tokens,
+        ..Usage::default()
+    }
+}
+
+/// A response that ends with no usage worth looking at.
+pub(super) fn completed() -> Step {
+    event(ModelEvent::Completed {
+        usage: Usage::default(),
+    })
+}
