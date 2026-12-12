@@ -311,6 +311,19 @@ mod tests {
     }
 
     #[test]
+    fn a_message_after_the_first_frame_shows_below_the_banner() {
+        let mut history = History::default();
+        render_to_text(&mut history, 60, 12);
+
+        history.push_user_message("Hello".to_owned());
+
+        let screen = render_to_text(&mut history, 60, 12);
+        let banner = screen.find("homonto v").expect("no banner");
+        let message = screen.find("› Hello").expect("no message");
+        assert!(banner < message);
+    }
+
+    #[test]
     fn a_new_width_lays_the_history_out_again() {
         let mut history = History::default();
         history.push_user_message("one two three four".to_owned());
