@@ -6,17 +6,17 @@ use std::{
 
 use crossterm::{
     clipboard::CopyToClipboard,
-    event::{Event, EventStream, KeyEventKind, MouseButton, MouseEvent, MouseEventKind},
+    event::{Event, EventStream, KeyEventKind},
     execute,
 };
 use futures_util::StreamExt;
-use ratatui::{
-    DefaultTerminal,
-    layout::{Position, Rect},
-};
+use ratatui::{DefaultTerminal, layout::Rect};
 use tokio::time::{self, Interval, MissedTickBehavior};
 
-use crate::app::{App, Effect};
+use crate::{
+    app::{App, Effect},
+    keymap,
+};
 
 /// About 60 frames per second: often enough to look smooth, rare enough that a burst of
 /// events costs one draw instead of one per event.
@@ -55,12 +55,8 @@ pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
 fn is_mouse_noise(event: &io::Result<Event>) -> bool {
     matches!(
         event,
-        Ok(Event::Mouse(mouse)) if !is_left_click(*mouse)
+        Ok(Event::Mouse(mouse)) if keymap::click(*mouse).is_none()
     )
-}
-
-fn is_left_click(mouse: MouseEvent) -> bool {
-    mouse.kind == MouseEventKind::Down(MouseButton::Left)
 }
 
 /// After a pause the first tick fires at once, then `Delay` keeps the next ones a frame
@@ -87,7 +83,7 @@ fn on_terminal_event(
     dispatch(app, event, screen).map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
 }
 
-/// Key presses, pastes and clicks reach the app; a resize needs no more than the redraw that
+/// Key presses, pastes and mouse events reach the app; a resize needs no more than the redraw that
 /// follows every event. A key release is ignored, so a key does not act twice on terminals that
 /// report releases.
 #[expect(
@@ -101,9 +97,8 @@ fn dispatch(app: &mut App, event: &Event, screen: Rect) -> Option<Effect> {
             app.handle_paste(text);
             None
         }
-        Event::Mouse(mouse) if is_left_click(*mouse) => {
-            let position = Position::new(mouse.column, mouse.row);
-            app.handle_click(position, screen, Instant::now());
+        Event::Mouse(mouse) => {
+            app.handle_mouse(*mouse, screen, Instant::now());
             None
         }
         _ => None,
