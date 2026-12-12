@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseEvent};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Position, Rect},
@@ -53,7 +53,11 @@ impl App {
 
     /// `area` is the whole screen, as the app was last drawn in it. A click on the banner
     /// horse plays one of its animations, each as likely as the others.
-    pub(crate) fn handle_click(&mut self, position: Position, area: Rect, now: Instant) {
+    pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
+        let Some(position) = keymap::click(mouse) else {
+            return;
+        };
+
         let [history, _] = self.layout(area);
         let on_horse = self
             .history
@@ -107,7 +111,9 @@ mod tests {
     use crossterm::event::KeyCode;
 
     use super::*;
-    use crate::test_support::{ctrl, key, render_to_buffer, render_to_text, shift, type_text};
+    use crate::test_support::{
+        ctrl, key, left_click, render_to_buffer, render_to_text, shift, type_text,
+    };
 
     #[test]
     fn chat_input_sits_below_history() {
@@ -180,7 +186,7 @@ mod tests {
         let mut app = App::default();
         let still = render_buffer(&app);
 
-        app.handle_click(Position::new(6, 3), SCREEN, Instant::now());
+        app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
 
         assert!(app.is_animating());
         assert_ne!(render_buffer(&app), still);
@@ -190,7 +196,7 @@ mod tests {
     fn clicking_beside_the_horse_does_nothing() {
         let mut app = App::default();
 
-        app.handle_click(Position::new(40, 3), SCREEN, Instant::now());
+        app.handle_mouse(left_click(40, 3), SCREEN, Instant::now());
 
         assert!(!app.is_animating());
     }
