@@ -427,8 +427,10 @@ mod tests {
             render(&mut history, 4);
         });
 
-        // The answer once to count its lines, then it and the message above it to draw them.
-        assert_eq!(wrapped, 3);
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 19", "Hello"].map(String::from))
+        );
     }
 
     #[test]
