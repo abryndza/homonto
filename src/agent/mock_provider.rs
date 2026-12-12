@@ -1,7 +1,7 @@
 //! A provider for tests: it keeps the conversation like a real one and plays back scripted
 //! responses.
 
-use ready;
+use std::future::ready;
 use std::sync::{Arc, Mutex};
 use std::vec::IntoIter;
 
