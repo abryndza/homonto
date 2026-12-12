@@ -8,7 +8,6 @@ use ratatui::{
 };
 
 use crate::{
-    banner::Animation,
     chat_input::ChatInput,
     history::History,
     keymap::{self, Command},
@@ -25,7 +24,6 @@ pub(crate) enum Effect {
 pub(crate) struct App {
     history: History,
     chat_input: ChatInput,
-    random: fastrand::Rng,
 }
 
 impl App {
@@ -52,7 +50,7 @@ impl App {
     }
 
     /// `area` is the whole screen, as the app was last drawn in it. A click on the banner
-    /// horse plays one of its animations, each as likely as the others.
+    /// horse plays one of its animations.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
         let Some(position) = keymap::click(mouse) else {
             return;
@@ -64,8 +62,8 @@ impl App {
             .horse_area(history)
             .is_some_and(|horse| horse.contains(position));
 
-        if on_horse && let Some(animation) = self.random.choice(Animation::ALL) {
-            self.history.play_banner(animation, now);
+        if on_horse {
+            self.history.play_banner(now);
         }
     }
 
