@@ -41,7 +41,7 @@ pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
             }
             now = frames.tick(), if dirty || app.is_animating() => {
                 app.advance_animations(now.into_std());
-                screen = terminal.draw(|frame| frame.render_widget(&app, frame.area()))?.area;
+                screen = terminal.draw(|frame| frame.render_widget(&mut app, frame.area()))?.area;
                 dirty = false;
             }
             // `EventStream` never ends, so this runs only if that changes in `crossterm`.

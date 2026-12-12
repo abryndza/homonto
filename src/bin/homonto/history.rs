@@ -10,16 +10,52 @@ use ratatui::{
 
 use crate::banner::Banner;
 
-/// The banner, then the messages.
-#[derive(Default)]
+const WRAP: Wrap = Wrap { trim: false };
+
+/// The banner, then the messages. Each entry remembers how many lines it wraps to, so a
+/// frame wraps only the entries in view.
 pub(crate) struct History {
     banner: Banner,
-    user_messages: Vec<String>,
+    entries: Vec<Entry>,
+    /// The width every entry's `line_count` is for.
+    width: u16,
+}
+
+struct Entry {
+    content: Content,
+    line_count: usize,
+}
+
+enum Content {
+    Banner,
+    /// Stands where the messages go until the first one arrives.
+    NoMessages,
+    UserMessage(String),
+}
+
+impl Default for History {
+    fn default() -> Self {
+        let mut history = Self {
+            banner: Banner::default(),
+            entries: Vec::new(),
+            width: 0,
+        };
+        history.push(Content::Banner);
+        history.push(Content::NoMessages);
+        history
+    }
 }
 
 impl History {
     pub(crate) fn push_user_message(&mut self, text: String) {
-        self.user_messages.push(text);
+        if let Some(Entry {
+            content: Content::NoMessages,
+            ..
+        }) = self.entries.last()
+        {
+            self.entries.pop();
+        }
+        self.push(Content::UserMessage(text));
     }
 
     pub(crate) fn play_banner(&mut self, now: Instant) {
@@ -36,13 +72,14 @@ impl History {
 
     /// Where the banner horse is on screen when the history is drawn in `area`. `None` once
     /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
-    pub(crate) fn horse_area(&self, area: Rect) -> Option<Rect> {
+    pub(crate) fn horse_area(&mut self, area: Rect) -> Option<Rect> {
         let banner_width = self.banner.lines().iter().map(Line::width).max();
         if banner_width > Some(usize::from(area.width)) {
             return None;
         }
 
-        let top = scroll_top(&self.paragraph(), area);
+        self.wrap_to(area.width);
+        let top = u16::try_from(self.newest_window_top(area.height)).unwrap_or(u16::MAX);
         let horse = Banner::HORSE_AREA;
         let hidden_rows = top.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
@@ -59,38 +96,89 @@ impl History {
         Some(on_screen.intersection(area))
     }
 
-    fn paragraph(&self) -> Paragraph<'_> {
-        let mut lines: Vec<Line> = self.banner.lines();
-        lines.push(Line::default());
-        if self.user_messages.is_empty() {
-            lines.push(Line::from("No messages yet".dark_gray()));
-        } else {
-            lines.extend(
-                self.user_messages
-                    .iter()
-                    .flat_map(|message| message_lines(message)),
-            );
+    fn push(&mut self, content: Content) {
+        let line_count = content.line_count(&self.banner, self.width);
+        self.entries.push(Entry {
+            content,
+            line_count,
+        });
+    }
+
+    /// A new width wraps every entry once; the frames after it reuse the counts.
+    fn wrap_to(&mut self, width: u16) {
+        if width == self.width {
+            return;
         }
-        Paragraph::new(lines).wrap(Wrap { trim: false })
+
+        self.width = width;
+        for entry in &mut self.entries {
+            entry.line_count = entry.content.line_count(&self.banner, width);
+        }
+    }
+
+    /// The first row of the window that ends with the newest line.
+    fn newest_window_top(&self, height: u16) -> usize {
+        let rows: usize = self.entries.iter().map(|entry| entry.line_count).sum();
+        rows.saturating_sub(usize::from(height))
+    }
+
+    /// The lines of the entries from the one that holds row `top` on, and how many of that
+    /// entry's rows lie above `top`.
+    fn window(&self, top: usize) -> (Vec<Line<'_>>, usize) {
+        let mut visible = self
+            .entries
+            .iter()
+            .scan(0, |start, entry| {
+                let entry_start = *start;
+                *start += entry.line_count;
+                Some((entry_start, entry))
+            })
+            .skip_while(|(start, entry)| start + entry.line_count <= top)
+            .peekable();
+        let hidden_rows = visible.peek().map_or(0, |(start, _)| top - start);
+
+        let mut lines = Vec::new();
+        for (_, entry) in visible {
+            entry.content.push_lines(&self.banner, &mut lines);
+        }
+        (lines, hidden_rows)
     }
 }
 
-impl Widget for &History {
+impl Content {
+    fn line_count(&self, banner: &Banner, width: u16) -> usize {
+        let mut lines = Vec::new();
+        self.push_lines(banner, &mut lines);
+        Paragraph::new(lines).wrap(WRAP).line_count(width)
+    }
+
+    fn push_lines<'a>(&'a self, banner: &Banner, lines: &mut Vec<Line<'a>>) {
+        #[cfg(test)]
+        tests::count_wrapped_entry();
+
+        match self {
+            Self::Banner => {
+                lines.extend(banner.lines());
+                lines.push(Line::default());
+            }
+            Self::NoMessages => lines.push(Line::from("No messages yet".dark_gray())),
+            Self::UserMessage(text) => lines.extend(message_lines(text)),
+        }
+    }
+}
+
+impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        // Lays out the whole history on every draw. Fine while it holds only user messages;
-        // streamed answers will need the cache from the history design.
-        let paragraph = self.paragraph();
-        let top = scroll_top(&paragraph, area);
-        paragraph.scroll((top, 0)).render(area, buf);
-    }
-}
+        self.wrap_to(area.width);
+        let top = self.newest_window_top(area.height);
 
-/// How many lines scroll out at the top to keep the newest one in view.
-fn scroll_top(paragraph: &Paragraph, area: Rect) -> u16 {
-    let overflow = paragraph
-        .line_count(area.width)
-        .saturating_sub(usize::from(area.height));
-    u16::try_from(overflow).unwrap_or(u16::MAX)
+        let (lines, hidden_rows) = self.window(top);
+        let scroll = u16::try_from(hidden_rows).unwrap_or(u16::MAX);
+        Paragraph::new(lines)
+            .wrap(WRAP)
+            .scroll((scroll, 0))
+            .render(area, buf);
+    }
 }
 
 /// The message with a `›` before its first line, then a blank line to set it apart.
@@ -104,12 +192,31 @@ fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
     use crate::test_support::render_to_text;
 
+    thread_local! {
+        static WRAPPED_ENTRIES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn count_wrapped_entry() {
+        WRAPPED_ENTRIES.set(WRAPPED_ENTRIES.get() + 1);
+    }
+
     #[test]
     fn shows_a_hint_when_empty() {
-        assert!(render(&History::default(), 3).contains("No messages yet"));
+        assert!(render(&mut History::default(), 3).contains("No messages yet"));
+    }
+
+    #[test]
+    fn the_hint_goes_away_with_the_first_message() {
+        let mut history = History::default();
+
+        history.push_user_message("Hello".to_owned());
+
+        assert!(!render(&mut history, 12).contains("No messages yet"));
     }
 
     #[test]
@@ -117,7 +224,7 @@ mod tests {
         let mut history = History::default();
         history.push_user_message("Hello".to_owned());
 
-        let screen = render_to_text(&history, 60, 12);
+        let screen = render_to_text(&mut history, 60, 12);
 
         let banner = screen.find("homonto v").expect("no banner");
         let message = screen.find("› Hello").expect("no message");
@@ -135,10 +242,7 @@ mod tests {
 
     #[test]
     fn the_horse_scrolls_away_with_the_history() {
-        let mut history = History::default();
-        for number in 0..10 {
-            history.push_user_message(format!("message {number}"));
-        }
+        let mut history = history_with_messages(10);
 
         assert_eq!(history.horse_area(Rect::new(0, 0, 60, 6)), None);
     }
@@ -149,7 +253,7 @@ mod tests {
         history.push_user_message("first".to_owned());
         history.push_user_message("second".to_owned());
 
-        let screen = render(&history, 10);
+        let screen = render(&mut history, 10);
 
         let first = screen.find("› first").expect("no first message");
         let second = screen.find("› second").expect("no second message");
@@ -158,18 +262,73 @@ mod tests {
 
     #[test]
     fn keeps_the_newest_message_in_view() {
-        let mut history = History::default();
-        for number in 0..10 {
-            history.push_user_message(format!("message {number}"));
-        }
+        let mut history = history_with_messages(10);
 
-        let screen = render(&history, 3);
+        let screen = render(&mut history, 3);
 
         assert!(screen.contains("message 9"));
         assert!(!screen.contains("message 0"));
     }
 
-    fn render(history: &History, height: u16) -> String {
+    #[test]
+    fn shows_the_end_of_a_message_taller_than_the_screen() {
+        let mut history = History::default();
+        history.push_user_message("one\ntwo\nthree\nfour".to_owned());
+
+        let screen = render_to_text(&mut history, 8, 3);
+
+        assert_eq!(rows(&screen, 8), ["  three", "  four", ""]);
+    }
+
+    #[test]
+    fn a_new_message_wraps_no_entry_out_of_view() {
+        let mut history = history_with_messages(20);
+        render(&mut history, 4);
+
+        let wrapped = wrapped_entries_during(|| {
+            history.push_user_message("new".to_owned());
+            render(&mut history, 4);
+        });
+
+        // The new message once to count its lines, then it and the message above it to draw them.
+        assert_eq!(wrapped, 3);
+    }
+
+    #[test]
+    fn a_new_width_lays_the_history_out_again() {
+        let mut history = History::default();
+        history.push_user_message("one two three four".to_owned());
+        render_to_text(&mut history, 30, 4);
+
+        let screen = render_to_text(&mut history, 10, 4);
+
+        assert_eq!(rows(&screen, 10), ["", "› one two", "three four", ""]);
+    }
+
+    fn history_with_messages(count: usize) -> History {
+        let mut history = History::default();
+        for number in 0..count {
+            history.push_user_message(format!("message {number}"));
+        }
+        history
+    }
+
+    fn wrapped_entries_during(work: impl FnOnce()) -> usize {
+        let before = WRAPPED_ENTRIES.get();
+        work();
+        WRAPPED_ENTRIES.get() - before
+    }
+
+    /// The screen's rows without the spaces that pad them to `width`.
+    fn rows(screen: &str, width: usize) -> Vec<String> {
+        let characters: Vec<char> = screen.chars().collect();
+        characters
+            .chunks(width)
+            .map(|row| row.iter().collect::<String>().trim_end().to_owned())
+            .collect()
+    }
+
+    fn render(history: &mut History, height: u16) -> String {
         render_to_text(history, 30, height)
     }
 }

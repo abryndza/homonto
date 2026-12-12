@@ -95,7 +95,7 @@ impl App {
     }
 }
 
-impl Widget for &App {
+impl Widget for &mut App {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let [history, chat_input] = self.layout(area);
 
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn chat_input_sits_below_history() {
-        let screen = render(&App::default());
+        let screen = render(&mut App::default());
 
         let history = screen
             .find("No messages yet")
@@ -132,7 +132,7 @@ mod tests {
 
         type_text(|key| assert_eq!(app.handle_key(key), None), "Hello");
 
-        assert!(render(&app).contains("Hello"));
+        assert!(render(&mut app).contains("Hello"));
     }
 
     #[test]
@@ -142,7 +142,7 @@ mod tests {
 
         app.handle_key(key(KeyCode::Enter));
 
-        let screen = render(&app);
+        let screen = render(&mut app);
         assert!(screen.contains("› Hello"));
         assert!(screen.contains("Type a message"));
     }
@@ -173,7 +173,7 @@ mod tests {
 
         app.handle_paste("first\rsecond");
 
-        let screen = render(&app);
+        let screen = render(&mut app);
         assert!(screen.contains("first"));
         assert!(screen.contains("second"));
         assert!(screen.contains("No messages yet"));
@@ -182,12 +182,25 @@ mod tests {
     #[test]
     fn clicking_the_horse_plays_an_animation() {
         let mut app = App::default();
-        let still = render_buffer(&app);
+        let still = render_buffer(&mut app);
 
         app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
 
         assert!(app.is_animating());
-        assert_ne!(render_buffer(&app), still);
+        assert_ne!(render_buffer(&mut app), still);
+    }
+
+    #[test]
+    fn clicking_where_the_horse_was_after_it_scrolled_away_does_nothing() {
+        let mut app = App::default();
+        for _ in 0..10 {
+            type_text(|key| drop_effect(&mut app, key), "Hello");
+            app.handle_key(key(KeyCode::Enter));
+        }
+
+        app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
+
+        assert!(!app.is_animating());
     }
 
     #[test]
@@ -201,7 +214,7 @@ mod tests {
 
     const SCREEN: Rect = Rect::new(0, 0, 60, 12);
 
-    fn render_buffer(app: &App) -> Buffer {
+    fn render_buffer(app: &mut App) -> Buffer {
         render_to_buffer(app, SCREEN)
     }
 
@@ -209,7 +222,7 @@ mod tests {
         assert_eq!(app.handle_key(key), None);
     }
 
-    fn render(app: &App) -> String {
+    fn render(app: &mut App) -> String {
         render_to_text(app, 30, 10)
     }
 }
