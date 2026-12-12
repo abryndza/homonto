@@ -53,6 +53,11 @@ impl Agent {
             .expect("run has ended")
     }
 
+    /// The next event as a short line.
+    pub(super) async fn next_line(&mut self) -> String {
+        describe(&self.next_event().await)
+    }
+
     /// The events as short lines, up to the one that ends the turn.
     pub(super) async fn events_until_turn_ends(&mut self) -> Vec<String> {
         let mut lines = Vec::new();
