@@ -29,18 +29,19 @@ pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let mut terminal_events = EventStream::new().filter(|event| ready(!is_mouse_noise(event)));
     let mut frames = frame_interval();
     let mut dirty = true;
+    let mut screen = Rect::default();
 
     loop {
         tokio::select! {
             Some(event) = terminal_events.next() => {
-                if on_terminal_event(terminal, &mut app, &event?)? == Flow::Quit {
+                if on_terminal_event(terminal, &mut app, &event?, screen)? == Flow::Quit {
                     return Ok(());
                 }
                 dirty = true;
             }
             now = frames.tick(), if dirty || app.is_animating() => {
                 app.advance_animations(now.into_std());
-                terminal.draw(|frame| frame.render_widget(&app, frame.area()))?;
+                screen = terminal.draw(|frame| frame.render_widget(&app, frame.area()))?.area;
                 dirty = false;
             }
             // `EventStream` never ends, so this runs only if that changes in `crossterm`.
@@ -54,8 +55,12 @@ pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
 fn is_mouse_noise(event: &io::Result<Event>) -> bool {
     matches!(
         event,
-        Ok(Event::Mouse(mouse)) if mouse.kind != MouseEventKind::Down(MouseButton::Left)
+        Ok(Event::Mouse(mouse)) if !is_left_click(mouse)
     )
+}
+
+fn is_left_click(mouse: &MouseEvent) -> bool {
+    mouse.kind == MouseEventKind::Down(MouseButton::Left)
 }
 
 /// After a pause the first tick fires at once, then `Delay` keeps the next ones a frame
@@ -72,12 +77,14 @@ enum Flow {
     Quit,
 }
 
+/// `screen` is the area the app was last drawn in.
 fn on_terminal_event(
     terminal: &mut DefaultTerminal,
     app: &mut App,
     event: &Event,
+    screen: Rect,
 ) -> io::Result<Flow> {
-    dispatch(app, event).map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
+    dispatch(app, event, screen).map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
 }
 
 /// Key presses, pastes and clicks reach the app; a resize needs no more than the redraw that
@@ -87,26 +94,20 @@ fn on_terminal_event(
     clippy::wildcard_enum_match_arm,
     reason = "the other terminal events need nothing from the app"
 )]
-fn dispatch(app: &mut App, event: &Event) -> Option<Effect> {
+fn dispatch(app: &mut App, event: &Event, screen: Rect) -> Option<Effect> {
     match event {
         Event::Key(key) if key.kind == KeyEventKind::Press => app.handle_key(*key),
         Event::Paste(text) => {
             app.handle_paste(text);
             None
         }
-        Event::Mouse(mouse) => {
-            on_click(terminal, app, *mouse)?;
+        Event::Mouse(mouse) if is_left_click(mouse) => {
+            let position = Position::new(mouse.column, mouse.row);
+            app.handle_click(position, screen, Instant::now());
             None
         }
         _ => None,
     }
-}
-
-fn on_click(terminal: &DefaultTerminal, app: &mut App, mouse: MouseEvent) -> io::Result<()> {
-    let screen = Rect::from((Position::ORIGIN, terminal.size()?));
-    let position = Position::new(mouse.column, mouse.row);
-    app.handle_click(position, screen, Instant::now());
-    Ok(())
 }
 
 fn apply(terminal: &mut DefaultTerminal, effect: Effect) -> io::Result<Flow> {
@@ -134,7 +135,7 @@ mod tests {
     fn pressing_ctrl_c_quits() {
         let mut app = App::default();
 
-        let effect = dispatch(&mut app, &Event::Key(ctrl('c')));
+        let effect = dispatch(&mut app, &Event::Key(ctrl('c')), Rect::default());
 
         assert!(matches!(effect, Some(Effect::Quit)));
     }
@@ -143,7 +144,7 @@ mod tests {
     fn releasing_ctrl_c_does_nothing() {
         let mut app = App::default();
 
-        let effect = dispatch(&mut app, &Event::Key(released(ctrl('c'))));
+        let effect = dispatch(&mut app, &Event::Key(released(ctrl('c'))), Rect::default());
 
         assert!(effect.is_none());
     }
