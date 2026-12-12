@@ -4,8 +4,8 @@ use std::io::{self, stdout};
 
 use crossterm::{
     event::{
-        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-        KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+        DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags,
+        PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
     },
     execute,
     terminal::supports_keyboard_enhancement,
@@ -58,26 +58,5 @@ impl Drop for BracketedPaste {
     )]
     fn drop(&mut self) {
         let _ = execute!(stdout(), DisableBracketedPaste);
-    }
-}
-
-/// Makes the terminal report mouse clicks, so the banner horse can react to them. Most
-/// terminals then select text only with Shift held. Dropping it turns that off again.
-pub(crate) struct MouseCapture;
-
-impl MouseCapture {
-    pub(crate) fn enable() -> io::Result<Self> {
-        execute!(stdout(), EnableMouseCapture)?;
-        Ok(Self)
-    }
-}
-
-impl Drop for MouseCapture {
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "best-effort cleanup on the way out; there is nothing to do if it fails"
-    )]
-    fn drop(&mut self) {
-        let _ = execute!(stdout(), DisableMouseCapture);
     }
 }

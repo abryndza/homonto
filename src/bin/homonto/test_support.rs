@@ -25,13 +25,8 @@ pub(crate) fn type_text(mut handle_key: impl FnMut(KeyEvent), text: &str) {
 
 /// The screen as text, row after row, with no line breaks.
 pub(crate) fn render_to_text(widget: impl Widget, width: u16, height: u16) -> String {
-    let buf = render_to_buffer(widget, Rect::new(0, 0, width, height));
-    buf.content().iter().map(Cell::symbol).collect()
-}
-
-/// The screen with colors, for changes that text alone doesn't show.
-pub(crate) fn render_to_buffer(widget: impl Widget, area: Rect) -> Buffer {
+    let area = Rect::new(0, 0, width, height);
     let mut buf = Buffer::empty(area);
     widget.render(area, &mut buf);
-    buf
+    buf.content().iter().map(Cell::symbol).collect()
 }
