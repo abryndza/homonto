@@ -983,6 +983,8 @@ dependencies = [
  "async-trait",
  "crossterm",
  "dotenvy",
+ "fake-azure",
+ "fastrand",
  "futures-util",
  "globset",
  "ignore",

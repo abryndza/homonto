@@ -2,3 +2,4 @@
 .env
 /.reference
 .claude
+mutants.out*
