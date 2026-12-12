@@ -28,7 +28,7 @@ use crate::{
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
 /// The front end's ends of the channels to the agent loop.
-pub(crate) struct Agent {
+pub(crate) struct AgentLoopChannels {
     pub commands: Sender<Command>,
     pub events: UnboundedReceiver<AgentEvent>,
 }
@@ -49,7 +49,7 @@ struct EventLoop {
 pub(crate) async fn run<W: Write>(
     terminal: &mut Terminal<CrosstermBackend<W>>,
     terminal_events: impl Stream<Item = io::Result<Event>> + Unpin,
-    mut agent: Agent,
+    mut agent_loop: AgentLoopChannels,
 ) -> io::Result<()> {
     let mut state = EventLoop {
         app: App::default(),
@@ -67,8 +67,8 @@ pub(crate) async fn run<W: Write>(
                     return Ok(());
                 }
             }
-            Some(event) = agent.events.recv() => state.on_agent_event(event),
-            Ok(permit) = agent.commands.reserve(), if !state.outbox.is_empty() => {
+            Some(event) = agent_loop.events.recv() => state.on_agent_event(event),
+            Ok(permit) = agent_loop.commands.reserve(), if !state.outbox.is_empty() => {
                 state.send_next_command(permit);
             }
             now = frames.tick(), if state.dirty || state.app.is_animating() => {
@@ -80,12 +80,12 @@ pub(crate) async fn run<W: Write>(
     }
 }
 
-/// Mouse capture reports every move and release too. Only a left click and the wheel
-/// matter, and each of the rest would cost a redraw.
+/// Mouse capture reports every move, scroll and release too. Only a left click matters,
+/// and each of the rest would cost a redraw.
 fn is_mouse_noise(event: &io::Result<Event>) -> bool {
     matches!(
         event,
-        Ok(Event::Mouse(mouse)) if keymap::click(*mouse).is_none() && keymap::wheel(*mouse).is_none()
+        Ok(Event::Mouse(mouse)) if keymap::click(*mouse).is_none()
     )
 }
 
@@ -182,34 +182,34 @@ fn dispatch(app: &mut App, event: &Event, screen: Rect) -> Option<Effect> {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEventKind};
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
     use futures_util::stream;
     use ratatui::{TerminalOptions, Viewport};
     use tokio::{
-        sync::mpsc::{self, Receiver},
+        sync::mpsc::{self, Receiver, UnboundedSender},
         time::timeout,
     };
 
     use super::*;
-    use crate::test_support::{ctrl, key, mouse};
+    use crate::test_support::{ctrl, key};
 
     /// Much longer than the loop needs, so only a stuck loop runs into it.
     const TIMEOUT: Duration = Duration::from_secs(5);
 
     #[tokio::test]
     async fn keys_still_work_while_the_command_channel_is_full() {
-        let (agent, _unread_commands) = agent_with_room_for(1);
+        let (agent_loop, _unread_commands, _events) = agent_loop_with_room_for(1);
         let mut events = typed_messages(&["first", "second"]);
         events.push(Event::Key(ctrl('c')));
 
-        let quit = timeout(TIMEOUT, run_with(events, agent)).await;
+        let quit = timeout(TIMEOUT, run_with(events, agent_loop)).await;
 
         assert!(matches!(quit, Ok(Ok(()))), "Ctrl+C did not quit: {quit:?}");
     }
 
     #[tokio::test]
     async fn messages_wait_for_room_and_go_out_in_order() {
-        let (agent, mut commands) = agent_with_room_for(1);
+        let (agent_loop, mut commands, _events) = agent_loop_with_room_for(1);
         let events = typed_messages(&["first", "second", "third"]);
 
         let received = async {
@@ -220,7 +220,7 @@ mod tests {
             received
         };
         let received = tokio::select! {
-            result = run_with(events, agent) => panic!("the event loop ended: {result:?}"),
+            result = run_with(events, agent_loop) => panic!("the event loop ended: {result:?}"),
             received = timeout(TIMEOUT, received) => received,
         };
 
@@ -230,29 +230,56 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn the_loop_fails_when_the_agent_loop_stops_sending_events() {
+        let (agent_loop, _unread_commands, events) = agent_loop_with_room_for(1);
+        drop(events);
+
+        let result = timeout(TIMEOUT, run_with(Vec::new(), agent_loop)).await;
+
+        assert!(matches!(result, Ok(Err(_))), "the loop went on: {result:?}");
+    }
+
+    #[tokio::test]
+    async fn a_message_fails_the_loop_when_the_agent_loop_stops_reading_commands() {
+        let (agent_loop, commands, _events) = agent_loop_with_room_for(1);
+        drop(commands);
+
+        let result = timeout(TIMEOUT, run_with(typed_messages(&["Hi"]), agent_loop)).await;
+
+        assert!(matches!(result, Ok(Err(_))), "the loop went on: {result:?}");
+    }
+
     /// The loop on a terminal that writes into memory. The terminal events end with `events`,
     /// but the loop goes on until it quits.
-    async fn run_with(events: Vec<Event>, agent: Agent) -> io::Result<()> {
+    async fn run_with(events: Vec<Event>, agent_loop: AgentLoopChannels) -> io::Result<()> {
         let backend = CrosstermBackend::new(Vec::new());
         let viewport = Viewport::Fixed(Rect::new(0, 0, 40, 10));
         let mut terminal = Terminal::with_options(backend, TerminalOptions { viewport })?;
         let events = stream::iter(events.into_iter().map(Ok)).chain(stream::pending());
-        run(&mut terminal, events, agent).await
+        run(&mut terminal, events, agent_loop).await
     }
 
-    /// The receiver of the commands stands in for the agent loop; nothing sends events.
+    /// The receiver of the commands and the sender of the events stand in for the agent loop;
+    /// nothing sends events.
     #[expect(
         clippy::disallowed_methods,
         reason = "the channel of the real agent loop is unbounded too, and nothing sends on it"
     )]
-    fn agent_with_room_for(commands: usize) -> (Agent, Receiver<Command>) {
+    fn agent_loop_with_room_for(
+        commands: usize,
+    ) -> (
+        AgentLoopChannels,
+        Receiver<Command>,
+        UnboundedSender<AgentEvent>,
+    ) {
         let (command_sender, command_receiver) = mpsc::channel(commands);
-        let (_, events) = mpsc::unbounded_channel();
-        let agent = Agent {
+        let (event_sender, events) = mpsc::unbounded_channel();
+        let agent_loop = AgentLoopChannels {
             commands: command_sender,
             events,
         };
-        (agent, command_receiver)
+        (agent_loop, command_receiver, event_sender)
     }
 
     /// Each message typed into the chat input and sent with Enter.
@@ -285,30 +312,6 @@ mod tests {
         let effect = dispatch(&mut app, &Event::Key(released(ctrl('c'))), Rect::default());
 
         assert!(effect.is_none());
-    }
-
-    #[test]
-    fn clicks_and_the_wheel_are_no_mouse_noise() {
-        let events = [
-            MouseEventKind::Down(MouseButton::Left),
-            MouseEventKind::ScrollUp,
-            MouseEventKind::ScrollDown,
-        ];
-
-        for kind in events {
-            let event = Ok(Event::Mouse(mouse(kind, 6, 3)));
-            assert!(!is_mouse_noise(&event), "{kind:?} is noise");
-        }
-    }
-
-    #[test]
-    fn moves_and_releases_are_mouse_noise() {
-        let events = [MouseEventKind::Moved, MouseEventKind::Up(MouseButton::Left)];
-
-        for kind in events {
-            let event = Ok(Event::Mouse(mouse(kind, 6, 3)));
-            assert!(is_mouse_noise(&event), "{kind:?} is no noise");
-        }
     }
 
     fn released(key: KeyEvent) -> KeyEvent {

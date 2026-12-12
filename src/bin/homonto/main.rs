@@ -19,7 +19,7 @@ use ratatui::DefaultTerminal;
 use tokio::sync::mpsc;
 
 use crate::{
-    event_loop::Agent,
+    event_loop::AgentLoopChannels,
     terminal::{BracketedPaste, KeyboardEnhancement, MouseCapture},
 };
 
@@ -40,10 +40,10 @@ async fn main() -> ExitCode {
         Ok(provider) => provider,
         Err(error) => return report(&error),
     };
-    let agent = spawn_agent_loop(provider);
+    let agent_loop = spawn_agent_loop(provider);
 
     let mut terminal = ratatui::init();
-    let result = run(&mut terminal, agent).await;
+    let result = run(&mut terminal, agent_loop).await;
     ratatui::restore();
 
     match result {
@@ -57,18 +57,18 @@ async fn main() -> ExitCode {
     reason = "the agent loop must never wait for the front end; the event loop reads the \
               events in every turn of its loop and draws at most once per frame"
 )]
-fn spawn_agent_loop(provider: Box<dyn Provider>) -> Agent {
+fn spawn_agent_loop(provider: Box<dyn Provider>) -> AgentLoopChannels {
     let (commands, command_receiver) = mpsc::channel(COMMAND_CAPACITY);
     let (event_sender, events) = mpsc::unbounded_channel();
     tokio::spawn(AgentLoop::new(provider, command_receiver, event_sender).run());
-    Agent { commands, events }
+    AgentLoopChannels { commands, events }
 }
 
-async fn run(terminal: &mut DefaultTerminal, agent: Agent) -> io::Result<()> {
+async fn run(terminal: &mut DefaultTerminal, agent_loop: AgentLoopChannels) -> io::Result<()> {
     let _keyboard_enhancement = KeyboardEnhancement::enable()?;
     let _bracketed_paste = BracketedPaste::enable()?;
     let _mouse_capture = MouseCapture::enable()?;
-    event_loop::run(terminal, EventStream::new(), agent).await
+    event_loop::run(terminal, EventStream::new(), agent_loop).await
 }
 
 #[expect(
