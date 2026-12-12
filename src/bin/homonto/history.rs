@@ -4,7 +4,7 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::Stylize,
-    text::Line,
+    text::{Line, Text},
     widgets::{Paragraph, Widget, Wrap},
 };
 
@@ -67,23 +67,28 @@ impl History {
         self.push(Content::UserMessage(text));
     }
 
-    /// Starts an answer, or adds `text` to the one that is streaming.
+    /// Starts an answer, or adds `text` to the one that is streaming. Only the answer's last
+    /// line, which `text` extends, is wrapped again: the lines above it keep their rows.
     pub(crate) fn push_answer_chunk(&mut self, text: String) {
         let streamed = self
             .streamed_answer
             .and_then(|index| self.entries.get_mut(index));
-        let Some(entry) = streamed else {
+        let Some(Entry {
+            content: Content::Answer(answer),
+            line_count,
+        }) = streamed
+        else {
             self.streamed_answer = Some(self.entries.len());
             self.push(Content::Answer(text));
             return;
         };
 
-        if let Content::Answer(answer) = &mut entry.content {
-            answer.push_str(&text);
-        }
-        let line_count = entry.content.line_count(&self.banner, self.width);
-        self.rows = self.rows - entry.line_count + line_count;
-        entry.line_count = line_count;
+        let last_line = answer.rfind('\n').map_or(0, |newline| newline + 1);
+        let old_rows = text_rows(answer.split_at(last_line).1, self.width);
+        answer.push_str(&text);
+        let new_rows = text_rows(answer.split_at(last_line).1, self.width);
+        *line_count = *line_count - old_rows + new_rows;
+        self.rows = self.rows - old_rows + new_rows;
     }
 
     /// The streamed answer is complete; the next chunk starts a new one.
@@ -94,7 +99,8 @@ impl History {
     /// Removes the unfinished text of the streamed answer: it is not in the conversation.
     pub(crate) fn drop_answer(&mut self) {
         if let Some(index) = self.streamed_answer.take() {
-            self.entries.remove(index);
+            let answer = self.entries.remove(index);
+            self.rows -= answer.line_count;
         }
     }
 
@@ -243,6 +249,13 @@ fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
         Line::from(vec![prefix.dark_gray(), line.into()])
     });
     text.chain([Line::default()])
+}
+
+/// The rows the lines of `text` wrap to, as part of an answer.
+fn text_rows(text: &str, width: u16) -> usize {
+    Paragraph::new(text.lines().collect::<Text>())
+        .wrap(WRAP)
+        .line_count(width)
 }
 
 /// Plain text, then a blank line to set it apart.
@@ -450,7 +463,10 @@ mod tests {
         }
 
         let screen = render_to_text(&mut history, 10, 6);
-        assert_eq!(rows(&screen, 10), ["XX"]);
+        assert_eq!(
+            rows(&screen, 10),
+            ["five", "", "six seven", "eight", "nine", ""]
+        );
     }
 
     #[test]
