@@ -17,6 +17,8 @@ const WRAP: Wrap = Wrap { trim: false };
 pub(crate) struct History {
     banner: Banner,
     entries: Vec<Entry>,
+    /// The sum of every entry's `line_count`, so a frame need not add them up.
+    rows: usize,
     /// The width every entry's `line_count` is for.
     width: u16,
 }
@@ -38,6 +40,7 @@ impl Default for History {
         let mut history = Self {
             banner: Banner::default(),
             entries: Vec::new(),
+            rows: 0,
             width: 0,
         };
         history.push(Content::Banner);
@@ -53,7 +56,7 @@ impl History {
             ..
         }) = self.entries.last()
         {
-            self.entries.pop();
+            self.pop();
         }
         self.push(Content::UserMessage(text));
     }
@@ -98,10 +101,17 @@ impl History {
 
     fn push(&mut self, content: Content) {
         let line_count = content.line_count(&self.banner, self.width);
+        self.rows += line_count;
         self.entries.push(Entry {
             content,
             line_count,
         });
+    }
+
+    fn pop(&mut self) {
+        if let Some(entry) = self.entries.pop() {
+            self.rows -= entry.line_count;
+        }
     }
 
     /// A new width wraps every entry once; the frames after it reuse the counts.
@@ -114,34 +124,33 @@ impl History {
         for entry in &mut self.entries {
             entry.line_count = entry.content.line_count(&self.banner, width);
         }
+        self.rows = self.entries.iter().map(|entry| entry.line_count).sum();
     }
 
     /// The first row of the window that ends with the newest line.
     fn newest_window_top(&self, height: u16) -> usize {
-        let rows: usize = self.entries.iter().map(|entry| entry.line_count).sum();
-        rows.saturating_sub(usize::from(height))
+        self.rows.saturating_sub(usize::from(height))
     }
 
     /// The lines of the entries from the one that holds row `top` on, and how many of that
-    /// entry's rows lie above `top`.
+    /// entry's rows lie above `top`. The search walks back from the newest entry, so it
+    /// passes only the entries below `top`.
     fn window(&self, top: usize) -> (Vec<Line<'_>>, usize) {
-        let mut visible = self
-            .entries
-            .iter()
-            .scan(0, |start, entry| {
-                let entry_start = *start;
-                *start += entry.line_count;
-                Some((entry_start, entry))
-            })
-            .skip_while(|(start, entry)| start + entry.line_count <= top)
-            .peekable();
-        let hidden_rows = visible.peek().map_or(0, |(start, _)| top - start);
+        let mut start = self.rows;
+        let first = self.entries.iter().rposition(|entry| {
+            start -= entry.line_count;
+            start <= top
+        });
 
         let mut lines = Vec::new();
-        for (_, entry) in visible {
+        for entry in self
+            .entries
+            .iter()
+            .skip(first.unwrap_or(self.entries.len()))
+        {
             entry.content.push_lines(&self.banner, &mut lines);
         }
-        (lines, hidden_rows)
+        (lines, top - start)
     }
 }
 
@@ -154,7 +163,7 @@ impl Content {
 
     fn push_lines<'a>(&'a self, banner: &Banner, lines: &mut Vec<Line<'a>>) {
         #[cfg(test)]
-        tests::count_wrapped_entry();
+        let first_line = lines.len();
 
         match self {
             Self::Banner => {
@@ -164,6 +173,9 @@ impl Content {
             Self::NoMessages => lines.push(Line::from("No messages yet".dark_gray())),
             Self::UserMessage(text) => lines.extend(message_lines(text)),
         }
+
+        #[cfg(test)]
+        tests::record_wrapped_entry(lines.get(first_line));
     }
 }
 
@@ -192,17 +204,19 @@ fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::{cell::RefCell, collections::BTreeSet};
 
     use super::*;
     use crate::test_support::render_to_text;
 
     thread_local! {
-        static WRAPPED_ENTRIES: Cell<usize> = const { Cell::new(0) };
+        /// The first line of each entry wrapped so far.
+        static WRAPPED_ENTRIES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(super) fn count_wrapped_entry() {
-        WRAPPED_ENTRIES.set(WRAPPED_ENTRIES.get() + 1);
+    pub(super) fn record_wrapped_entry(first_line: Option<&Line<'_>>) {
+        let first_line = first_line.map(ToString::to_string).unwrap_or_default();
+        WRAPPED_ENTRIES.with_borrow_mut(|wrapped| wrapped.push(first_line));
     }
 
     #[test]
@@ -290,8 +304,23 @@ mod tests {
             render(&mut history, 4);
         });
 
-        // The new message once to count its lines, then it and the message above it to draw them.
-        assert_eq!(wrapped, 3);
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 19", "› new"].map(String::from))
+        );
+    }
+
+    #[test]
+    fn a_message_after_the_first_frame_shows_below_the_banner() {
+        let mut history = History::default();
+        render_to_text(&mut history, 60, 12);
+
+        history.push_user_message("Hello".to_owned());
+
+        let screen = render_to_text(&mut history, 60, 12);
+        let banner = screen.find("homonto v").expect("no banner");
+        let message = screen.find("› Hello").expect("no message");
+        assert!(banner < message);
     }
 
     #[test]
@@ -313,10 +342,11 @@ mod tests {
         history
     }
 
-    fn wrapped_entries_during(work: impl FnOnce()) -> usize {
-        let before = WRAPPED_ENTRIES.get();
+    /// The first line of each entry that `work` wraps, to count its lines or to draw it.
+    fn wrapped_entries_during(work: impl FnOnce()) -> BTreeSet<String> {
+        WRAPPED_ENTRIES.with_borrow_mut(Vec::clear);
         work();
-        WRAPPED_ENTRIES.get() - before
+        WRAPPED_ENTRIES.take().into_iter().collect()
     }
 
     /// The screen's rows without the spaces that pad them to `width`.
