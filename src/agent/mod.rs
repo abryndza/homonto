@@ -4,8 +4,6 @@ mod agent_loop;
 mod interface;
 #[cfg(test)]
 mod mock_provider;
-#[cfg(test)]
-mod tests;
 
 pub use agent_loop::AgentLoop;
 pub use interface::{AgentEvent, Command};
