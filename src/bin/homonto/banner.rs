@@ -6,19 +6,17 @@ use ratatui::{
 };
 
 /// Pixel art of the head, facing left. Each terminal row shows two pixel rows (see `cell`).
-const HORSE: [&str; 12] = [
-    "......L.L.....",
-    ".....LLLLM....",
-    "....LLLLLMM...",
-    "....LELLLHMM..",
-    "...LLLLLHLMM..",
-    "..LLLLLLHLLMM.",
-    ".HHHLLLHdLLMM.",
-    "HLLLHHHH.dLLMM",
-    "LLLLL.....LLMM",
-    "nLLLn.....LLLM",
-    ".nnn.......LLM",
-    "..............",
+const HORSE: [&str; 10] = [
+    ".....L.L....",
+    "....LLLLM...",
+    "...LELLHMM..",
+    "..LLLLHLMM..",
+    ".LLLLLHLLMM.",
+    "HHHLLHdLLMM.",
+    "LLLHHH..LLMM",
+    "nLLn.....LLM",
+    ".nn......LLM",
+    "............",
 ];
 
 /// Space between the horse and the text.
@@ -33,7 +31,6 @@ pub(crate) fn lines() -> Vec<Line<'static>> {
         ]),
         Line::from("an agent harness for LLMs".dark_gray()),
         Line::from("Ctrl+C to quit".dark_gray()),
-        Line::default(),
         Line::default(),
     ];
 
