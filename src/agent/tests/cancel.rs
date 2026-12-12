@@ -34,7 +34,7 @@ async fn escape_during_a_response_with_an_empty_queue_cancels_the_turn() {
         event(ModelEvent::Completed { usage: usage(7) }),
     ])]);
 
-    agent.start_turn("Hi").await;
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::Cancel).await;
     assert_eq!(agent.events_until_turn_ends().await, ["turn cancelled"]);
@@ -54,7 +54,7 @@ async fn escape_before_the_first_event_cancels_the_turn() {
         event(ModelEvent::Completed { usage: usage(7) }),
     ])]);
 
-    agent.start_turn("Hi").await;
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
     agent.send(Command::Cancel).await;
 
     assert_eq!(agent.events_until_turn_ends().await, ["turn cancelled"]);
@@ -64,7 +64,7 @@ async fn escape_before_the_first_event_cancels_the_turn() {
 async fn escape_while_the_provider_is_still_connecting_cancels_the_turn() {
     let mut agent = start(vec![Response::Connecting]);
 
-    agent.start_turn("Hi").await;
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
     agent.send(Command::Cancel).await;
 
     assert_eq!(agent.events_until_turn_ends().await, ["turn cancelled"]);
@@ -84,41 +84,10 @@ async fn items_completed_before_escape_stay_in_the_conversation() {
         Response::Streams(vec![completed()]),
     ]);
 
-    agent.start_turn("Hi").await;
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::Cancel).await;
     agent.events_until_turn_ends().await;
-    agent.send(Command::UserMessage("Next".to_owned())).await;
-    agent.events_until_turn_ends().await;
-
-    let second_request = agent.requests().remove(1);
-    assert!(
-        second_request.conversation.starts_with(&[
-            user("Hi"),
-            ConversationItem::Assistant {
-                text: "Hel".to_owned()
-            },
-        ]),
-        "{:?}",
-        second_request.conversation
-    );
-}
-
-#[tokio::test]
-async fn the_message_after_escape_reaches_the_model_after_a_note_about_the_cancel() {
-    let release = Arc::new(Notify::new());
-    let mut agent = start(vec![
-        Response::Streams(vec![
-            event(ModelEvent::TextChunk("Hel".to_owned())),
-            Step::Hold(release),
-        ]),
-        Response::Streams(vec![completed()]),
-    ]);
-    agent.start_turn("Hi").await;
-    assert_eq!(agent.next_line().await, "text Hel");
-    agent.send(Command::Cancel).await;
-    agent.events_until_turn_ends().await;
-
     agent.send(Command::UserMessage("Next".to_owned())).await;
     agent.events_until_turn_ends().await;
 
@@ -126,9 +95,15 @@ async fn the_message_after_escape_reaches_the_model_after_a_note_about_the_cance
     assert_eq!(
         second_request.conversation,
         [
-            user("Hi"),
-            user("The user interrupted the previous turn on purpose."),
-            user("Next"),
+            ConversationItem::User {
+                text: "Hi".to_owned()
+            },
+            ConversationItem::Assistant {
+                text: "Hel".to_owned()
+            },
+            ConversationItem::User {
+                text: "Next".to_owned()
+            },
         ]
     );
 }
@@ -141,7 +116,7 @@ async fn dropping_the_command_sender_during_a_turn_cancels_it_and_ends_run() {
         Step::Hold(release),
     ])]);
 
-    agent.start_turn("Hi").await;
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
     assert_eq!(agent.next_line().await, "text Hel");
     let mut events = agent.stop().await;
 
@@ -163,7 +138,7 @@ async fn dropping_the_command_sender_with_a_queue_cancels_the_turn_without_sendi
         Response::Streams(vec![completed()]),
     ]);
 
-    agent.start_turn("Hi").await;
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::UserMessage("Also".to_owned())).await;
     let mut events = agent.stop().await;
@@ -173,10 +148,4 @@ async fn dropping_the_command_sender_with_a_queue_cancels_the_turn_without_sendi
         Some("turn cancelled".to_owned())
     );
     assert!(events.recv().await.is_none());
-}
-
-fn user(text: &str) -> ConversationItem {
-    ConversationItem::User {
-        text: text.to_owned(),
-    }
 }
