@@ -60,7 +60,7 @@ impl AgentLoop {
         loop {
             push_messages(&mut **provider, messages);
             // once + try_flatten: Escape also works while connecting
-            let mut stream = stream::once(provider.stream(MODEL, EFFORT)).try_flatten();
+            let mut stream = provider.stream(MODEL, EFFORT).await.unwrap();
 
             // The request runs until something ends it.
             let end = loop {

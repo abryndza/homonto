@@ -79,10 +79,10 @@ async fn two_queued_messages_reach_the_provider_as_separate_messages_in_one_requ
     release.notify_one();
     agent.events_until_turn_ends().await;
 
-    let requests = agent.requests();
+    let mut requests = agent.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(
-        requests[1].conversation,
+        requests.remove(1).conversation,
         [
             ConversationItem::User {
                 text: "Hi".to_owned()
