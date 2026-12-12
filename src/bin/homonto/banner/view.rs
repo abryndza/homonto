@@ -18,14 +18,22 @@ const GAP: &str = "   ";
 #[derive(Default)]
 pub(crate) struct Banner {
     playback: Option<Playback>,
+    random: fastrand::Rng,
 }
 
 impl Banner {
     /// Where the horse is, counted from the banner's top left corner.
     pub(crate) const HORSE_AREA: Rect = Rect::new(MARGIN, 1, WIDTH, 4);
 
-    /// Starts `animation` from its first frame, cutting short one that is playing.
-    pub(crate) fn play(&mut self, animation: Animation, now: Instant) {
+    /// Plays one of the animations, each as likely as the others, cutting short one that is
+    /// playing.
+    pub(crate) fn play_random(&mut self, now: Instant) {
+        if let Some(animation) = self.random.choice(Animation::ALL) {
+            self.play(animation, now);
+        }
+    }
+
+    fn play(&mut self, animation: Animation, now: Instant) {
         self.playback = Some(Playback::new(animation, now));
     }
 
@@ -98,6 +106,15 @@ mod tests {
 
             assert_ne!(banner.lines(), still, "{animation:?} shows the still horse");
         }
+    }
+
+    #[test]
+    fn play_random_plays_an_animation() {
+        let mut banner = Banner::default();
+
+        banner.play_random(Instant::now());
+
+        assert!(banner.is_playing());
     }
 
     #[test]

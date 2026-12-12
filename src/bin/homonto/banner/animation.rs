@@ -7,7 +7,7 @@ use ratatui::style::Color;
 use crate::banner::art::{BLINK, EAR_TWITCH, HEAD_UP, Horse, STILL};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Animation {
+pub(super) enum Animation {
     /// The ear twitches, then the eye blinks.
     Wink,
     /// The horse blinks and a heart floats up above its head.
@@ -17,7 +17,7 @@ pub(crate) enum Animation {
 }
 
 impl Animation {
-    pub(crate) const ALL: [Self; 3] = [Self::Wink, Self::Heart, Self::Snort];
+    pub(super) const ALL: [Self; 3] = [Self::Wink, Self::Heart, Self::Snort];
 
     fn frames(self) -> &'static [Frame] {
         match self {

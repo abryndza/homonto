@@ -8,7 +8,7 @@ use ratatui::{
     widgets::{Paragraph, Widget, Wrap},
 };
 
-use crate::banner::{Animation, Banner};
+use crate::banner::Banner;
 
 /// The banner, then the messages.
 #[derive(Default)]
@@ -22,8 +22,8 @@ impl History {
         self.user_messages.push(text);
     }
 
-    pub(crate) fn play_banner(&mut self, animation: Animation, now: Instant) {
-        self.banner.play(animation, now);
+    pub(crate) fn play_banner(&mut self, now: Instant) {
+        self.banner.play_random(now);
     }
 
     pub(crate) fn advance_banner(&mut self, now: Instant) {
