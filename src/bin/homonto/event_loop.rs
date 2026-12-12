@@ -67,9 +67,11 @@ pub(crate) async fn run<W: Write>(
                     return Ok(());
                 }
             }
-            Some(event) = agent_loop.events.recv() => state.on_agent_event(event),
-            Ok(permit) = agent_loop.commands.reserve(), if !state.outbox.is_empty() => {
-                state.send_next_command(permit);
+            event = agent_loop.events.recv() => {
+                state.on_agent_event(event.ok_or_else(agent_loop_stopped)?);
+            }
+            permit = agent_loop.commands.reserve(), if !state.outbox.is_empty() => {
+                state.send_next_command(permit.map_err(|_closed| agent_loop_stopped())?);
             }
             now = frames.tick(), if state.dirty || state.app.is_animating() => {
                 state.draw(terminal, now.into_std())?;
@@ -78,6 +80,12 @@ pub(crate) async fn run<W: Write>(
             else => return Ok(()),
         }
     }
+}
+
+/// The agent loop ends only once the front end drops its ends of the channels, so it must
+/// have panicked. Messages typed after that would go nowhere.
+fn agent_loop_stopped() -> io::Error {
+    io::Error::other("the agent loop stopped")
 }
 
 /// Mouse capture reports every move, scroll and release too. Only a left click matters,
