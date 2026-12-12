@@ -21,7 +21,7 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 
 [dev-dependencies]
 fake-azure = { path = "crates/fake-azure" }
-tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time"] }
+tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time", "test-util"] }
 tui-test-rs = "0.1.1"
 
 [workspace]

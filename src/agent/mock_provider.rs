@@ -1,7 +1,9 @@
 //! A provider for tests: it keeps the conversation like a real one and plays back scripted
 //! responses.
 
+use std::future::ready;
 use std::sync::{Arc, Mutex};
+use std::vec::IntoIter;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -25,6 +27,12 @@ pub(super) enum Response {
     /// `stream` fails before the stream starts.
     Fails(ProviderError),
     Streams(Vec<Step>),
+    /// `stream` waits until the test calls `notify_one`, then streams `steps`. The request is
+    /// recorded first, so the test can cancel while the provider is still connecting.
+    Connects {
+        release: Arc<Notify>,
+        steps: Vec<Step>,
+    },
 }
 
 /// What the provider received with one request.
@@ -40,7 +48,7 @@ pub(super) struct Request {
 pub(super) type Requests = Arc<Mutex<Vec<Request>>>;
 
 pub(super) struct MockProvider {
-    responses: std::vec::IntoIter<Response>,
+    responses: IntoIter<Response>,
     conversation: Vec<ConversationItem>,
     requests: Requests,
 }
@@ -87,6 +95,10 @@ impl Provider for MockProvider {
         {
             Response::Fails(error) => return Err(error),
             Response::Streams(steps) => steps,
+            Response::Connects { release, steps } => {
+                release.notified().await;
+                steps
+            }
         };
 
         let conversation = &mut self.conversation;
@@ -100,7 +112,7 @@ impl Provider for MockProvider {
                     }
                 }
             })
-            .filter_map(std::future::ready)
+            .filter_map(ready)
             .inspect(|event| {
                 if let Ok(ModelEvent::ItemCompleted(item)) = event {
                     conversation.push(item.clone());
