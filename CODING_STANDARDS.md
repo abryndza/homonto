@@ -253,6 +253,10 @@ integration tests are expensive.
   in a comment why it is wrong.
 - Don't add tests for constants, for cases that can't happen, or for code
   that was removed.
+- A mutant that `cargo mutants` reports as `MISSED` is a missing test or
+  dead code: add a test for the behaviour the mutant broke, or remove the
+  code. Skip a mutant only with an entry in `.cargo/mutants.toml` and a
+  comment that says why no test can catch it.
 
 ```rust
 // Good: the blocker that causes the tag is visible, the setup is not
