@@ -55,11 +55,11 @@ pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
 fn is_mouse_noise(event: &io::Result<Event>) -> bool {
     matches!(
         event,
-        Ok(Event::Mouse(mouse)) if !is_left_click(mouse)
+        Ok(Event::Mouse(mouse)) if !is_left_click(*mouse)
     )
 }
 
-fn is_left_click(mouse: &MouseEvent) -> bool {
+fn is_left_click(mouse: MouseEvent) -> bool {
     mouse.kind == MouseEventKind::Down(MouseButton::Left)
 }
 
@@ -101,7 +101,7 @@ fn dispatch(app: &mut App, event: &Event, screen: Rect) -> Option<Effect> {
             app.handle_paste(text);
             None
         }
-        Event::Mouse(mouse) if is_left_click(mouse) => {
+        Event::Mouse(mouse) if is_left_click(*mouse) => {
             let position = Position::new(mouse.column, mouse.row);
             app.handle_click(position, screen, Instant::now());
             None
