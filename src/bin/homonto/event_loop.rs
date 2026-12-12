@@ -1,12 +1,19 @@
-use std::{io, time::Duration};
+use std::{
+    future::ready,
+    io,
+    time::{Duration, Instant},
+};
 
 use crossterm::{
     clipboard::CopyToClipboard,
-    event::{Event, EventStream, KeyEventKind},
+    event::{Event, EventStream, KeyEventKind, MouseButton, MouseEvent, MouseEventKind},
     execute,
 };
 use futures_util::StreamExt;
-use ratatui::DefaultTerminal;
+use ratatui::{
+    DefaultTerminal,
+    layout::{Position, Rect},
+};
 use tokio::time::{self, Interval, MissedTickBehavior};
 
 use crate::app::{App, Effect};
@@ -15,10 +22,11 @@ use crate::app::{App, Effect};
 /// events costs one draw instead of one per event.
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
-/// Runs until the user quits. Draws at most once per frame, and only after something changed.
+/// Runs until the user quits. Draws at most once per frame, and only after something changed
+/// or while an animation plays.
 pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
     let mut app = App::default();
-    let mut terminal_events = EventStream::new();
+    let mut terminal_events = EventStream::new().filter(|event| ready(!is_mouse_noise(event)));
     let mut frames = frame_interval();
     let mut dirty = true;
 
@@ -30,7 +38,8 @@ pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                 }
                 dirty = true;
             }
-            _ = frames.tick(), if dirty => {
+            now = frames.tick(), if dirty || app.is_animating() => {
+                app.advance_animations(now.into_std());
                 terminal.draw(|frame| frame.render_widget(&app, frame.area()))?;
                 dirty = false;
             }
@@ -38,6 +47,15 @@ pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
             else => return Ok(()),
         }
     }
+}
+
+/// Mouse capture reports every move, scroll and release too. Only a left click matters,
+/// and each of the rest would cost a redraw.
+fn is_mouse_noise(event: &io::Result<Event>) -> bool {
+    matches!(
+        event,
+        Ok(Event::Mouse(mouse)) if mouse.kind != MouseEventKind::Down(MouseButton::Left)
+    )
 }
 
 /// After a pause the first tick fires at once, then `Delay` keeps the next ones a frame
@@ -62,8 +80,8 @@ fn on_terminal_event(
     dispatch(app, event).map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
 }
 
-/// Key presses and pastes reach the app; a resize needs no more than the redraw that follows
-/// every event. A key release is ignored, so a key does not act twice on terminals that
+/// Key presses, pastes and clicks reach the app; a resize needs no more than the redraw that
+/// follows every event. A key release is ignored, so a key does not act twice on terminals that
 /// report releases.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -76,8 +94,19 @@ fn dispatch(app: &mut App, event: &Event) -> Option<Effect> {
             app.handle_paste(text);
             None
         }
+        Event::Mouse(mouse) => {
+            on_click(terminal, app, *mouse)?;
+            None
+        }
         _ => None,
     }
+}
+
+fn on_click(terminal: &DefaultTerminal, app: &mut App, mouse: MouseEvent) -> io::Result<()> {
+    let screen = Rect::from((Position::ORIGIN, terminal.size()?));
+    let position = Position::new(mouse.column, mouse.row);
+    app.handle_click(position, screen, Instant::now());
+    Ok(())
 }
 
 fn apply(terminal: &mut DefaultTerminal, effect: Effect) -> io::Result<Flow> {

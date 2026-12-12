@@ -1,11 +1,14 @@
+use std::time::Instant;
+
 use crossterm::event::KeyEvent;
 use ratatui::{
     buffer::Buffer,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     widgets::Widget,
 };
 
 use crate::{
+    banner::Animation,
     chat_input::ChatInput,
     history::History,
     keymap::{self, Command},
@@ -22,6 +25,7 @@ pub(crate) enum Effect {
 pub(crate) struct App {
     history: History,
     chat_input: ChatInput,
+    random: fastrand::Rng,
 }
 
 impl App {
@@ -47,6 +51,33 @@ impl App {
         self.chat_input.insert_text(text);
     }
 
+    /// `area` is the whole screen, as the app was last drawn in it. A click on the banner
+    /// horse plays one of its animations, each as likely as the others.
+    pub(crate) fn handle_click(&mut self, position: Position, area: Rect, now: Instant) {
+        let [history, _] = self.layout(area);
+        let on_horse = self
+            .history
+            .horse_area(history)
+            .is_some_and(|horse| horse.contains(position));
+
+        if on_horse && let Some(animation) = self.random.choice(Animation::ALL) {
+            self.history.play_banner(animation, now);
+        }
+    }
+
+    pub(crate) fn advance_animations(&mut self, now: Instant) {
+        self.history.advance_banner(now);
+    }
+
+    pub(crate) fn is_animating(&self) -> bool {
+        self.history.is_banner_playing()
+    }
+
+    fn layout(&self, area: Rect) -> [Rect; 2] {
+        let chat_input_height = self.chat_input.height(area.width);
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(chat_input_height)]).areas(area)
+    }
+
     fn interrupt(&mut self) -> Effect {
         if self.chat_input.has_selection() {
             Effect::CopyToClipboard(self.chat_input.copy_selection())
@@ -64,10 +95,7 @@ impl App {
 
 impl Widget for &App {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let chat_input_height = self.chat_input.height(area.width);
-        let [history, chat_input] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(chat_input_height)])
-                .areas(area);
+        let [history, chat_input] = self.layout(area);
 
         self.history.render(history, buf);
         self.chat_input.render(chat_input, buf);
@@ -79,7 +107,7 @@ mod tests {
     use crossterm::event::KeyCode;
 
     use super::*;
-    use crate::test_support::{ctrl, key, render_to_text, shift, type_text};
+    use crate::test_support::{ctrl, key, render_to_buffer, render_to_text, shift, type_text};
 
     #[test]
     fn chat_input_sits_below_history() {
@@ -145,6 +173,32 @@ mod tests {
         assert!(screen.contains("first"));
         assert!(screen.contains("second"));
         assert!(screen.contains("No messages yet"));
+    }
+
+    #[test]
+    fn clicking_the_horse_plays_an_animation() {
+        let mut app = App::default();
+        let still = render_buffer(&app);
+
+        app.handle_click(Position::new(6, 3), SCREEN, Instant::now());
+
+        assert!(app.is_animating());
+        assert_ne!(render_buffer(&app), still);
+    }
+
+    #[test]
+    fn clicking_beside_the_horse_does_nothing() {
+        let mut app = App::default();
+
+        app.handle_click(Position::new(40, 3), SCREEN, Instant::now());
+
+        assert!(!app.is_animating());
+    }
+
+    const SCREEN: Rect = Rect::new(0, 0, 60, 12);
+
+    fn render_buffer(app: &App) -> Buffer {
+        render_to_buffer(app, SCREEN)
     }
 
     fn drop_effect(app: &mut App, key: KeyEvent) {
