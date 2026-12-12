@@ -1,6 +1,7 @@
-//! The only place that reads raw key codes and modifiers for shortcuts.
+//! The only place that reads raw key codes, modifiers and mouse buttons for commands.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Position;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -30,10 +31,17 @@ pub(crate) fn command(key: KeyEvent) -> Option<Command> {
     }
 }
 
+/// The cell a left click landed on. `None` for any other mouse event: a move, a scroll, a
+/// release or another button.
+pub(crate) fn click(mouse: MouseEvent) -> Option<Position> {
+    let is_left_click = mouse.kind == MouseEventKind::Down(MouseButton::Left);
+    is_left_click.then(|| Position::new(mouse.column, mouse.row))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{ctrl, key, shift};
+    use crate::test_support::{ctrl, key, left_click, mouse, shift};
 
     #[test]
     fn ctrl_c_is_interrupt() {
@@ -63,5 +71,24 @@ mod tests {
     #[test]
     fn plain_j_is_no_shortcut() {
         assert_eq!(command(key(KeyCode::Char('j'))), None);
+    }
+
+    #[test]
+    fn left_click_is_a_click_where_it_landed() {
+        assert_eq!(click(left_click(6, 3)), Some(Position::new(6, 3)));
+    }
+
+    #[test]
+    fn other_mouse_events_are_no_click() {
+        let events = [
+            MouseEventKind::Down(MouseButton::Right),
+            MouseEventKind::Up(MouseButton::Left),
+            MouseEventKind::Moved,
+            MouseEventKind::ScrollDown,
+        ];
+
+        for kind in events {
+            assert_eq!(click(mouse(kind, 6, 3)), None, "{kind:?} is a click");
+        }
     }
 }
