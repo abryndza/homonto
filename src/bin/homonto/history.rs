@@ -434,6 +434,26 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_streamed_in_pieces_wraps_like_the_whole_answer() {
+        let mut history = History::default();
+        render_to_text(&mut history, 10, 6);
+
+        for piece in [
+            "one two",
+            " three four\nfi",
+            "ve\n",
+            "\nsix seven",
+            " eight\n",
+            "nine",
+        ] {
+            history.push_answer_chunk(piece.to_owned());
+        }
+
+        let screen = render_to_text(&mut history, 10, 6);
+        assert_eq!(rows(&screen, 10), ["XX"]);
+    }
+
+    #[test]
     fn a_message_sent_while_the_answer_streams_goes_below_it() {
         let mut history = History::default();
         history.push_answer_chunk("Hel".to_owned());
