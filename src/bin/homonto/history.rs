@@ -6,6 +6,8 @@ use ratatui::{
     widgets::{Paragraph, Widget, Wrap},
 };
 
+use crate::banner;
+
 #[derive(Default)]
 pub(crate) struct History {
     user_messages: Vec<String>,
@@ -19,16 +21,17 @@ impl History {
 
 impl Widget for &History {
     fn render(self, area: Rect, buf: &mut Buffer) {
+        let mut lines: Vec<Line> = banner::lines();
+        lines.push(Line::default());
         if self.user_messages.is_empty() {
-            Paragraph::new("No messages yet".dark_gray()).render(area, buf);
-            return;
+            lines.push(Line::from("No messages yet".dark_gray()));
+        } else {
+            lines.extend(
+                self.user_messages
+                    .iter()
+                    .flat_map(|message| message_lines(message)),
+            );
         }
-
-        let lines: Vec<Line> = self
-            .user_messages
-            .iter()
-            .flat_map(|message| message_lines(message))
-            .collect();
         let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
 
         // Lays out the whole history on every draw. Fine while it holds only user messages;
@@ -58,6 +61,18 @@ mod tests {
     #[test]
     fn shows_a_hint_when_empty() {
         assert!(render(&History::default(), 3).contains("No messages yet"));
+    }
+
+    #[test]
+    fn starts_with_the_banner() {
+        let mut history = History::default();
+        history.push_user_message("Hello".to_owned());
+
+        let screen = render_to_text(&history, 60, 12);
+
+        let banner = screen.find("homonto v").expect("no banner");
+        let message = screen.find("› Hello").expect("no message");
+        assert!(banner < message);
     }
 
     #[test]

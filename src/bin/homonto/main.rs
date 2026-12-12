@@ -1,4 +1,5 @@
 mod app;
+mod banner;
 mod chat_input;
 mod event_loop;
 mod history;
