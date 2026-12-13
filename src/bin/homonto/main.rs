@@ -5,7 +5,6 @@ mod chat_input;
 mod event_loop;
 mod history;
 mod keymap;
-mod screen;
 mod terminal;
 #[cfg(test)]
 mod test_support;
@@ -17,13 +16,12 @@ use homonto::{
     agent::AgentLoop,
     provider::{Provider, ProviderKind, create_provider},
 };
-use ratatui::Viewport;
-use tokio::{io::stdout, sync::mpsc};
+use ratatui::DefaultTerminal;
+use tokio::sync::mpsc;
 
 use crate::{
     agent_loop_channels::AgentLoopChannels,
-    screen::Screen,
-    terminal::{BracketedPaste, HiddenCursor, KeyboardEnhancement, MouseCapture},
+    terminal::{BracketedPaste, KeyboardEnhancement, MouseCapture},
 };
 
 const SYSTEM_PROMPT: &str = "You are homonto, a coding assistant in the user's terminal. \
@@ -45,10 +43,8 @@ async fn main() -> ExitCode {
     };
     let agent_loop = spawn_agent_loop(provider);
 
-    // Only for the setup: raw mode, the alternate screen and the panic hook. This terminal
-    // writes to stdout directly, so the app draws through `Screen` instead.
-    drop(ratatui::init());
-    let result = run(agent_loop).await;
+    let mut terminal = ratatui::init();
+    let result = run(&mut terminal, agent_loop).await;
     ratatui::restore();
 
     match result {
@@ -69,14 +65,11 @@ fn spawn_agent_loop(provider: Box<dyn Provider>) -> AgentLoopChannels {
     AgentLoopChannels::new(commands, events)
 }
 
-async fn run(agent_loop: AgentLoopChannels) -> io::Result<()> {
+async fn run(terminal: &mut DefaultTerminal, agent_loop: AgentLoopChannels) -> io::Result<()> {
     let _keyboard_enhancement = KeyboardEnhancement::enable()?;
     let _bracketed_paste = BracketedPaste::enable()?;
     let _mouse_capture = MouseCapture::enable()?;
-    let _hidden_cursor = HiddenCursor::enable()?;
-
-    let screen = Screen::new(stdout(), Viewport::Fullscreen)?;
-    event_loop::run(screen, EventStream::new(), agent_loop).await
+    event_loop::run(terminal, EventStream::new(), agent_loop).await
 }
 
 #[expect(
