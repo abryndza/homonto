@@ -111,7 +111,7 @@ impl<W: AsyncWrite + Unpin> EventLoop<W> {
 
     fn draw(&mut self, now: Instant) -> io::Result<()> {
         self.app.advance_animations(now);
-        self.screen.draw(&self.app)?;
+        self.screen.draw(&mut self.app)?;
         self.dirty = false;
         Ok(())
     }
