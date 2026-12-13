@@ -1,10 +1,10 @@
-//! The only place that reads raw key codes, modifiers and mouse buttons for commands.
+//! The only place that reads raw key codes, modifiers and mouse buttons.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Command {
+pub(crate) enum Shortcut {
     /// Ctrl+C: copies the selection if there is one, otherwise quits.
     Interrupt,
     /// Enter.
@@ -18,15 +18,15 @@ pub(crate) enum Command {
     clippy::wildcard_enum_match_arm,
     reason = "every key not listed is no shortcut"
 )]
-pub(crate) fn command(key: KeyEvent) -> Option<Command> {
+pub(crate) fn shortcut(key: KeyEvent) -> Option<Shortcut> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
 
     match key.code {
-        KeyCode::Char('c') if ctrl => Some(Command::Interrupt),
-        KeyCode::Char('j') if ctrl => Some(Command::InsertNewline),
-        KeyCode::Enter if shift => Some(Command::InsertNewline),
-        KeyCode::Enter => Some(Command::Submit),
+        KeyCode::Char('c') if ctrl => Some(Shortcut::Interrupt),
+        KeyCode::Char('j') if ctrl => Some(Shortcut::InsertNewline),
+        KeyCode::Enter if shift => Some(Shortcut::InsertNewline),
+        KeyCode::Enter => Some(Shortcut::Submit),
         _ => None,
     }
 }
@@ -45,32 +45,35 @@ mod tests {
 
     #[test]
     fn ctrl_c_is_interrupt() {
-        assert_eq!(command(ctrl('c')), Some(Command::Interrupt));
+        assert_eq!(shortcut(ctrl('c')), Some(Shortcut::Interrupt));
     }
 
     #[test]
     fn enter_is_submit() {
-        assert_eq!(command(key(KeyCode::Enter)), Some(Command::Submit));
+        assert_eq!(shortcut(key(KeyCode::Enter)), Some(Shortcut::Submit));
     }
 
     #[test]
     fn shift_enter_inserts_a_newline() {
-        assert_eq!(command(shift(KeyCode::Enter)), Some(Command::InsertNewline));
+        assert_eq!(
+            shortcut(shift(KeyCode::Enter)),
+            Some(Shortcut::InsertNewline)
+        );
     }
 
     #[test]
     fn ctrl_j_inserts_a_newline() {
-        assert_eq!(command(ctrl('j')), Some(Command::InsertNewline));
+        assert_eq!(shortcut(ctrl('j')), Some(Shortcut::InsertNewline));
     }
 
     #[test]
     fn plain_c_is_no_shortcut() {
-        assert_eq!(command(key(KeyCode::Char('c'))), None);
+        assert_eq!(shortcut(key(KeyCode::Char('c'))), None);
     }
 
     #[test]
     fn plain_j_is_no_shortcut() {
-        assert_eq!(command(key(KeyCode::Char('j'))), None);
+        assert_eq!(shortcut(key(KeyCode::Char('j'))), None);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use ratatui::{
 use crate::{
     chat_input::ChatInput,
     history::History,
-    keymap::{self, Command},
+    keymap::{self, Shortcut},
 };
 
 /// What the event loop has to do after the app handled an event.
@@ -30,10 +30,10 @@ pub(crate) struct App {
 
 impl App {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
-        match keymap::command(key) {
-            Some(Command::Interrupt) => Some(self.interrupt()),
-            Some(Command::Submit) => self.submit(),
-            Some(Command::InsertNewline) => {
+        match keymap::shortcut(key) {
+            Some(Shortcut::Interrupt) => Some(self.interrupt()),
+            Some(Shortcut::Submit) => self.submit(),
+            Some(Shortcut::InsertNewline) => {
                 self.chat_input.insert_newline();
                 None
             }
