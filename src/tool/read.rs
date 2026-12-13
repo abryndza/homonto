@@ -318,6 +318,16 @@ mod tests {
     }
 
     #[test]
+    fn a_page_has_50_kb_of_the_file() {
+        let line = "x".repeat(1023) + "\n";
+
+        let output = read_lines(line.repeat(60).as_bytes(), 1, MAX_LINES).unwrap();
+
+        assert!(output.contains("\n50: x"));
+        assert!(!output.contains("\n51: x"));
+    }
+
+    #[test]
     fn a_page_ends_before_the_line_that_does_not_fit() {
         let line = "x".repeat(MAX_BYTES / 2) + "\n"; // two of them are just over the limit
 
