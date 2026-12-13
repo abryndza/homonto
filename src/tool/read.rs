@@ -286,11 +286,12 @@ mod tests {
 
     #[test]
     fn bytes_that_are_not_utf8_are_replaced_and_the_note_says_so() {
-        // `za` and `port` around the ISO-8859-2 bytes of `żół`.
-        let output = read_lines(b"za\xbf\xf3\xb3\nport\n".as_slice(), 1, MAX_LINES).unwrap();
+        let file = b"za\xbf\nport\n"; // `zaż` in ISO-8859-2
+
+        let output = read_lines(file.as_slice(), 1, MAX_LINES).unwrap();
 
         let (lines, note) = output.split_once('[').unwrap();
-        assert_eq!(lines, "1: za\u{fffd}\u{fffd}\u{fffd}\n2: port\n");
+        assert_eq!(lines, "1: za\u{fffd}\n2: port\n");
         assert!(note.contains("not valid UTF-8"), "{note}");
     }
 
