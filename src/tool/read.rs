@@ -192,7 +192,10 @@ impl Page {
         let numbers_len = text.lines().count() * "99999: ".len();
         let mut output = String::with_capacity(text.len() + numbers_len);
         for (number, line) in (self.first_line..).zip(text.split_inclusive('\n')) {
-            // Writing to a `String` never fails.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a `String` never fails"
+            )]
             let _ = write!(output, "{number}: {line}");
         }
 
