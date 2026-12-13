@@ -19,9 +19,11 @@ pub(crate) struct History {
     entries: Vec<Entry>,
     /// The sum of every entry's `line_count`, so a frame need not add them up.
     rows: usize,
-    /// Always `Content::QueuedMessages`. It stays below the entries, also below a streamed
-    /// answer that grows.
-    queued: Entry,
+    /// Sent during a turn, not in the conversation yet. They stay below the entries, also
+    /// below a streamed answer that grows.
+    queued: Vec<String>,
+    /// The rows `queued` wraps to at `width`.
+    queued_rows: usize,
     /// The index of the answer that is still streaming. A message sent during the turn goes
     /// below it, so it need not be the last entry.
     streamed_answer: Option<usize>,
@@ -44,8 +46,6 @@ enum Content {
     /// Stands where the messages go until the first one arrives.
     NoMessages,
     UserMessage(String),
-    /// Sent during a turn, not in the conversation yet.
-    QueuedMessages(Vec<String>),
     Answer(String),
     /// Where a cancelled turn stopped. It stands for the note the model gets.
     Cancelled,
@@ -58,10 +58,8 @@ impl Default for History {
             banner: Banner::default(),
             entries: Vec::new(),
             rows: 0,
-            queued: Entry {
-                content: Content::QueuedMessages(Vec::new()),
-                line_count: 0,
-            },
+            queued: Vec::new(),
+            queued_rows: 0,
             streamed_answer: None,
             width: 0,
             height: 0,
@@ -81,18 +79,14 @@ impl History {
 
     pub(crate) fn push_queued_message(&mut self, text: String) {
         self.drop_no_messages();
-        if let Content::QueuedMessages(queued) = &mut self.queued.content {
-            queued.push(text);
-        }
+        self.queued.push(text);
         self.count_queued_lines();
     }
 
     /// The messages joined the conversation in the order they were queued: they leave the
     /// front of the queue and show as user messages.
     pub(crate) fn push_sent_messages(&mut self, messages: Vec<String>) {
-        if let Content::QueuedMessages(queued) = &mut self.queued.content {
-            queued.drain(..messages.len().min(queued.len()));
-        }
+        self.queued.drain(..messages.len().min(self.queued.len()));
         self.count_queued_lines();
 
         for text in messages {
@@ -101,7 +95,9 @@ impl History {
     }
 
     fn count_queued_lines(&mut self) {
-        self.queued.line_count = self.queued.content.line_count(&self.banner, self.width);
+        let mut lines = Vec::new();
+        push_queued_lines(&self.queued, &mut lines);
+        self.queued_rows = Paragraph::new(lines).wrap(WRAP).line_count(self.width);
     }
 
     fn drop_no_messages(&mut self) {
@@ -243,10 +239,11 @@ impl History {
         }
 
         self.width = width;
-        for entry in self.entries.iter_mut().chain([&mut self.queued]) {
+        for entry in &mut self.entries {
             entry.line_count = entry.content.line_count(&self.banner, width);
         }
         self.rows = self.entries.iter().map(|entry| entry.line_count).sum();
+        self.count_queued_lines();
     }
 
     /// The first row of the window `height` rows high that is in view.
@@ -257,7 +254,7 @@ impl History {
 
     /// The first row of the window that ends with the newest line.
     fn newest_window_top(&self, height: u16) -> usize {
-        (self.rows + self.queued.line_count).saturating_sub(usize::from(height))
+        (self.rows + self.queued_rows).saturating_sub(usize::from(height))
     }
 
     /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
@@ -286,9 +283,9 @@ impl History {
         for entry in in_view {
             entry.content.push_lines(&self.banner, &mut lines);
         }
-        // The queue takes no rows while it is empty, so a frame need not wrap it.
-        if self.queued.line_count > 0 {
-            self.queued.content.push_lines(&self.banner, &mut lines);
+        // The queue starts below the last entry.
+        if self.rows < bottom {
+            push_queued_lines(&self.queued, &mut lines);
         }
         (lines, top - start)
     }
@@ -312,7 +309,6 @@ impl Content {
             }
             Self::NoMessages => lines.push(Line::from("No messages yet".dark_gray())),
             Self::UserMessage(text) => lines.extend(message_lines(text)),
-            Self::QueuedMessages(messages) => push_queued_lines(messages, lines),
             Self::Answer(text) => lines.extend(answer_lines(text)),
             Self::Cancelled => lines.extend(cancelled_lines()),
             Self::Error(message) => lines.extend(error_lines(message)),
@@ -356,6 +352,8 @@ fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line<'a>>) {
     let Some((last, others)) = messages.split_last() else {
         return;
     };
+    #[cfg(test)]
+    let first_line = lines.len();
 
     for message in others {
         lines.extend(message_lines(message).map(Line::dark_gray));
@@ -365,6 +363,9 @@ fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line<'a>>) {
         "  queued · Esc to interrupt and send now".dark_gray(),
     ));
     lines.push(Line::default());
+
+    #[cfg(test)]
+    tests::record_wrapped_entry(lines.get(first_line));
 }
 
 /// The rows the lines of `text` wrap to, as part of an answer.

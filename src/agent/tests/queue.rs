@@ -154,12 +154,7 @@ async fn a_steer_sends_the_note_about_the_cancel_before_the_queued_messages() {
     assert_eq!(requests.len(), 2);
     assert_eq!(
         requests.remove(1).conversation,
-        [
-            user("Hi"),
-            user(CANCEL_NOTE),
-            user("First"),
-            user("Second"),
-        ]
+        [user("Hi"), user(CANCEL_NOTE), user("First"), user("Second"),]
     );
 }
 
