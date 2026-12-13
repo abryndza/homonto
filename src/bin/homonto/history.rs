@@ -781,6 +781,21 @@ mod tests {
     }
 
     #[test]
+    fn shows_the_end_of_a_queue_taller_than_the_screen() {
+        let mut history = History::default();
+        history.push_user_message("Hi".to_owned());
+
+        history.push_queued_message("First".to_owned());
+        history.push_queued_message("Second".to_owned());
+
+        let screen = render_to_text(&mut history, 50, 2);
+        assert_eq!(
+            rows(&screen, 50),
+            ["  queued · Esc to interrupt and send now", ""]
+        );
+    }
+
+    #[test]
     fn queued_messages_stay_below_a_growing_answer() {
         let mut history = History::default();
         history.push_answer_chunk("Hel".to_owned());
