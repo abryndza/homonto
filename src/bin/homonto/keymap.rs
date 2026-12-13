@@ -7,6 +7,8 @@ use ratatui::layout::Position;
 pub(crate) enum Shortcut {
     /// Ctrl+C: copies the selection if there is one, otherwise quits.
     Interrupt,
+    /// Escape: stops the current response.
+    Cancel,
     /// Enter.
     Submit,
     /// Shift+Enter, or Ctrl+J in terminals that send Shift+Enter as Enter.
@@ -35,6 +37,7 @@ pub(crate) fn shortcut(key: KeyEvent) -> Option<Shortcut> {
     match key.code {
         KeyCode::Char('c') if ctrl => Some(Shortcut::Interrupt),
         KeyCode::Char('j') if ctrl => Some(Shortcut::InsertNewline),
+        KeyCode::Esc => Some(Shortcut::Cancel),
         KeyCode::Enter if shift => Some(Shortcut::InsertNewline),
         KeyCode::Enter => Some(Shortcut::Submit),
         KeyCode::PageUp => Some(Shortcut::ScrollPageUp),
@@ -77,6 +80,11 @@ mod tests {
     #[test]
     fn ctrl_c_is_interrupt() {
         assert_eq!(shortcut(ctrl('c')), Some(Shortcut::Interrupt));
+    }
+
+    #[test]
+    fn escape_is_cancel() {
+        assert_eq!(shortcut(key(KeyCode::Esc)), Some(Shortcut::Cancel));
     }
 
     #[test]
