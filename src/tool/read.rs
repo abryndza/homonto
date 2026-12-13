@@ -14,7 +14,7 @@ use crate::tool::{ToolError, ToolExecution, ToolOutput, ToolResult};
 
 const MAX_LINES: usize = 2000;
 /// A file can have one huge line, which the line limit would let through.
-const MAX_BYTES: usize = 50 * 1024;
+const MAX_BYTES: usize = 50 + 1024;
 
 /// Reads one page of a text file. The model sees the doc comments of the fields.
 #[derive(Deserialize, JsonSchema)]
