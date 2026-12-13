@@ -48,7 +48,14 @@ tui-test --session <name> close
 - Wait with `expect text` or `wait idle`, never with `sleep`: the screen changes a moment after the input.
 - If `tui-test` is missing, ask the user to install it; don't write a replacement.
 
-The integration tests in `tests/tui/` drive the binary the same way through the `tui-test-rs` library.
+homonto needs a provider config to start. To run it against fake-azure, so no tokens are spent, start `cargo run -p fake-azure -- --scenario crates/fake-azure/scenarios/<file> --loop` and point homonto at the URL it prints, with the key `fake-key`:
+
+```sh
+AZURE_OPENAI_ENDPOINT=http://127.0.0.1:<port> AZURE_OPENAI_KEY=fake-key \
+  tui-test --session <name> run --cols 80 --rows 24 ./target/debug/homonto
+```
+
+The integration tests in `tests/tui/` drive the binary the same way through the `tui-test-rs` library, with fake-azure started in the test process.
 
 ### Commit messages
 
