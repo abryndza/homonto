@@ -19,4 +19,39 @@ impl History {
     pub(crate) fn end_answer(&mut self) {
         self.streamed_answer = None;
     }
+
+    /// Removes the unfinished text of the streamed answer: it is not in the conversation.
+    pub(crate) fn drop_answer(&mut self) {
+        if let Some(index) = self.streamed_answer.take() {
+            self.entries.remove(index);
+        }
+    }
+
+    pub(crate) fn push_error(&mut self, message: String) {
+        self.entries.push(Content::Error(message));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{layout::Rect, style::Color};
+
+    use super::*;
+    use crate::{
+        history::test_support::rows,
+        test_support::{render_to_buffer, render_to_text},
+    };
+
+    #[test]
+    fn an_error_shows_in_red() {
+        let mut history = History::default();
+        history.push_user_message("Hello".to_owned());
+
+        history.push_error("network error".to_owned());
+
+        let screen = render_to_text(&history, 30, 3);
+        assert_eq!(rows(&screen, 30), ["", "network error", ""]);
+        let buffer = render_to_buffer(&history, Rect::new(0, 0, 30, 3));
+        assert_eq!(buffer[(0, 1)].fg, Color::Red);
+    }
 }
