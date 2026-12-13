@@ -27,6 +27,10 @@ impl History {
         }
     }
 
+    pub(crate) fn push_cancelled(&mut self) {
+        self.entries.push(Content::Cancelled);
+    }
+
     pub(crate) fn push_error(&mut self, message: String) {
         self.entries.push(Content::Error(message));
     }

@@ -38,6 +38,8 @@ impl App {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
         match keymap::command(key) {
             Some(Command::Interrupt) => Some(self.interrupt()),
+            // Only the agent loop knows whether a turn runs; between turns it ignores this.
+            Some(Command::Cancel) => Some(Effect::Send(agent::Command::Cancel)),
             Some(Command::Submit) => self.submit(),
             Some(Command::InsertNewline) => {
                 self.chat_input.insert_newline();
@@ -63,10 +65,15 @@ impl App {
             AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
             // Queued messages go out with the next request, so its answer is a new one.
             AgentEvent::TurnDone | AgentEvent::QueuedMessagesSent(_) => self.history.end_answer(),
-            AgentEvent::TurnCancelled => self.history.drop_answer(),
+            AgentEvent::TurnCancelled => self.cancel_turn(),
             AgentEvent::TurnFailed(error) => self.fail_turn(&error),
             AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) => {}
         }
+    }
+
+    fn cancel_turn(&mut self) {
+        self.history.drop_answer();
+        self.history.push_cancelled();
     }
 
     fn fail_turn(&mut self, error: &ProviderError) {
@@ -208,6 +215,15 @@ mod tests {
     }
 
     #[test]
+    fn escape_sends_cancel_to_the_agent_loop() {
+        let mut app = App::default();
+
+        let effect = app.handle_key(key(KeyCode::Esc));
+
+        assert_eq!(effect, Some(Effect::Send(agent::Command::Cancel)));
+    }
+
+    #[test]
     fn an_answer_to_queued_messages_starts_below_them() {
         let mut app = App::default();
         send(&mut app, "Hi");
@@ -236,6 +252,19 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_cancelled_before_any_answer_shows_interrupted_below_the_message() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+
+        app.handle_agent_event(AgentEvent::TurnCancelled);
+
+        let screen = render(&mut app);
+        let message = screen.find("› Hi").expect("no message");
+        let interrupted = screen.find("⏹ Interrupted").expect("no interrupted line");
+        assert!(message < interrupted, "{screen}");
+    }
+
+    #[test]
     fn ctrl_c_quits_when_nothing_is_selected() {
         let mut app = App::default();
         type_text(|key| drop_effect(&mut app, key), "Hello");
@@ -253,6 +282,28 @@ mod tests {
         let effect = app.handle_key(ctrl('c'));
 
         assert_eq!(effect, Some(Effect::CopyToClipboard("lo".to_owned())));
+    }
+
+    #[test]
+    fn ctrl_c_quits_while_an_answer_streams() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Hel".to_owned()));
+
+        assert_eq!(app.handle_key(ctrl('c')), Some(Effect::Quit));
+    }
+
+    #[test]
+    fn ctrl_c_copies_the_selection_while_an_answer_streams() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Hel".to_owned()));
+        type_text(|key| drop_effect(&mut app, key), "Hello");
+        app.handle_key(shift(KeyCode::Left));
+
+        let effect = app.handle_key(ctrl('c'));
+
+        assert_eq!(effect, Some(Effect::CopyToClipboard("o".to_owned())));
     }
 
     #[test]

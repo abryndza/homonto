@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use tokio::sync::Notify;
 
-use super::support::{completed, describe, event, start, usage};
+use super::support::{completed, describe, event, start, usage, user};
 use crate::agent::Command;
+use crate::agent::agent_loop::CANCEL_NOTE;
 use crate::agent::mock_provider::{Response, Step};
 use crate::provider::{ConversationItem, ModelEvent};
 
@@ -92,19 +93,40 @@ async fn items_completed_before_escape_stay_in_the_conversation() {
     agent.events_until_turn_ends().await;
 
     let second_request = agent.requests().remove(1);
-    assert_eq!(
-        second_request.conversation,
-        [
-            ConversationItem::User {
-                text: "Hi".to_owned()
-            },
+    assert!(
+        second_request.conversation.starts_with(&[
+            user("Hi"),
             ConversationItem::Assistant {
                 text: "Hel".to_owned()
             },
-            ConversationItem::User {
-                text: "Next".to_owned()
-            },
-        ]
+        ]),
+        "{:?}",
+        second_request.conversation
+    );
+}
+
+#[tokio::test]
+async fn the_message_after_escape_reaches_the_model_after_a_note_about_the_cancel() {
+    let release = Arc::new(Notify::new());
+    let mut agent = start(vec![
+        Response::Streams(vec![
+            event(ModelEvent::TextChunk("Hel".to_owned())),
+            Step::Hold(release),
+        ]),
+        Response::Streams(vec![completed()]),
+    ]);
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    assert_eq!(agent.next_line().await, "text Hel");
+    agent.send(Command::Cancel).await;
+    agent.events_until_turn_ends().await;
+
+    agent.send(Command::UserMessage("Next".to_owned())).await;
+    agent.events_until_turn_ends().await;
+
+    let second_request = agent.requests().remove(1);
+    assert_eq!(
+        second_request.conversation,
+        [user("Hi"), user(CANCEL_NOTE), user("Next"),]
     );
 }
 
