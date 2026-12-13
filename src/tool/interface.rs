@@ -7,6 +7,10 @@ pub trait ToolExecution: Send {
     /// have many lines: only the front end knows how much fits on the screen.
     fn describe(&self) -> String;
 
+    /// Whether the call can run at the same time as other such calls without them affecting each
+    /// other. Reading can; a call that changes something runs alone.
+    fn is_concurrency_safe(&self) -> bool;
+
     /// Consumes the call, so running it twice doesn't compile: a second run would repeat what the
     /// tool does, e.g. a command. It is a `Box`, since a `dyn` value can't be moved without one.
     async fn execute(self: Box<Self>) -> ToolResult;

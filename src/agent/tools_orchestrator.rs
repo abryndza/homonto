@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::mem::take;
 use std::panic::resume_unwind;
 
@@ -11,19 +12,23 @@ use crate::tool::{ToolExecution, ToolResult, tools_factory};
 
 const ABORTED: &str = "aborted before the tool finished";
 
-/// Runs the tools the model calls, all at once, and reports them to the front end. It holds the
-/// calls of one response: `take_answers` ends them and makes room for the next response.
+/// Runs the tools the model calls, batch after batch, and reports them to the front end. It holds
+/// the calls of one response: `take_answers` ends them and makes room for the next response.
 pub(super) struct ToolsOrchestrator {
     events: UnboundedSender<AgentEvent>,
     /// In the order the model made them.
     calls: Vec<Call>,
     /// Each task gives back the index of its call in `calls`.
     running: JoinSet<(usize, ToolResult)>,
+    /// The batch that runs is one call that is not concurrency-safe.
+    runs_alone: bool,
+    /// The calls of the next batches with their indexes in `calls`, in order.
+    waiting: VecDeque<(usize, Box<dyn ToolExecution>)>,
 }
 
 struct Call {
     id: String,
-    /// `None` while the tool runs.
+    /// `None` while the tool waits or runs.
     answer: Option<String>,
 }
 
@@ -33,34 +38,42 @@ impl ToolsOrchestrator {
             events,
             calls: Vec::new(),
             running: JoinSet::new(),
+            runs_alone: false,
+            waiting: VecDeque::new(),
         }
     }
 
-    /// Doesn't wait for the tool. A call that can't run gets its error as the answer at once.
+    /// Starts the tool, or queues it until the batches before it finish. Never waits. A call that
+    /// can't run gets its error as the answer at once.
     pub(super) fn start(&mut self, call_id: String, name: &str, arguments: &Value) {
         match tools_factory::create(name, arguments) {
             Ok(execution) => self.run(call_id, execution),
             Err(error) => {
-                let index = self.add(call_id, format!("{name} {arguments}"));
+                let index = self.add(call_id);
+                self.report_start(index, format!("{name} {arguments}"));
                 self.finish(index, Err(error));
             }
         }
     }
 
-    /// Waits until a tool finishes. `None` when none is running. Dropping the future loses
-    /// nothing. A panic in a tool is a bug in our code, so it goes on in the caller.
+    /// Waits until a tool finishes and starts the next batch if it was the last of its own. `None`
+    /// when no call is left. Dropping the future loses nothing. A panic in a tool is a bug in our
+    /// code, so it goes on in the caller.
     pub(super) async fn next_finished(&mut self) -> Option<()> {
         match self.running.join_next().await? {
             Ok((index, result)) => self.finish(index, result),
             // Never a cancelled task: those are dropped together with the set.
             Err(error) => resume_unwind(error.into_panic()),
         }
+        self.start_ready();
         Some(())
     }
 
-    /// One answer for each call, in the order of the calls. Tools that still run are aborted.
+    /// One answer for each call, in the order of the calls. Tools that still run are aborted, and
+    /// waiting calls never start.
     pub(super) fn take_answers(&mut self) -> Vec<Input> {
         self.running = JoinSet::new(); // dropping the old set aborts its tasks
+        self.waiting.clear();
 
         take(&mut self.calls)
             .into_iter()
@@ -73,22 +86,40 @@ impl ToolsOrchestrator {
 
     /// Apart from `start`, so that tests can run their own tools.
     fn run(&mut self, call_id: String, execution: Box<dyn ToolExecution>) {
-        let index = self.add(call_id, execution.describe());
-        self.running
-            .spawn(async move { (index, execution.execute().await) });
+        let index = self.add(call_id);
+        self.waiting.push_back((index, execution));
+        self.start_ready();
     }
 
     /// Returns the index of the call in `calls`.
-    fn add(&mut self, call_id: String, description: String) -> usize {
+    fn add(&mut self, call_id: String) -> usize {
         self.calls.push(Call {
-            id: call_id.clone(),
+            id: call_id,
             answer: None,
         });
-        self.send(AgentEvent::ToolCallStarted {
-            call_id,
-            description,
-        });
         self.calls.len() - 1
+    }
+
+    /// Starts the first waiting calls that fit in the batch that runs. When none runs, they make a
+    /// new batch.
+    fn start_ready(&mut self) {
+        while let Some((index, execution)) = self.waiting.pop_front_if(|(_, execution)| {
+            self.running.is_empty() || (!self.runs_alone && execution.is_concurrency_safe())
+        }) {
+            self.runs_alone = !execution.is_concurrency_safe();
+            self.report_start(index, execution.describe());
+            self.running
+                .spawn(async move { (index, execution.execute().await) });
+        }
+    }
+
+    fn report_start(&self, index: usize, description: String) {
+        if let Some(call) = self.calls.get(index) {
+            self.send(AgentEvent::ToolCallStarted {
+                call_id: call.id.clone(),
+                description,
+            });
+        }
     }
 
     fn finish(&mut self, index: usize, result: ToolResult) {
@@ -156,7 +187,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn calls_run_at_the_same_time() {
+    async fn concurrency_safe_calls_run_at_the_same_time() {
         let (mut tools, _events) = orchestrator();
         let start = Instant::now();
         tools.run("a".to_owned(), wait(50));
@@ -165,6 +196,62 @@ mod tests {
         finish_all(&mut tools).await;
 
         assert!(start.elapsed() < Duration::from_millis(100));
+    }
+
+    #[tokio::test]
+    async fn a_call_that_is_not_concurrency_safe_runs_alone() {
+        let (mut tools, mut events) = orchestrator();
+        tools.run("read 1".to_owned(), wait(50));
+        tools.run("read 2".to_owned(), wait(10));
+        tools.run("write 1".to_owned(), wait_alone(20));
+        tools.run("write 2".to_owned(), wait_alone(10));
+        tools.run("read 3".to_owned(), wait(20));
+        tools.run("read 4".to_owned(), wait(10));
+
+        finish_all(&mut tools).await;
+
+        assert_eq!(
+            lines(&mut events),
+            [
+                "read 1 started: wait 50",
+                "read 2 started: wait 10",
+                "read 2 finished: waited 10",
+                "read 1 finished: waited 50",
+                "write 1 started: wait 20",
+                "write 1 finished: waited 20",
+                "write 2 started: wait 10",
+                "write 2 finished: waited 10",
+                "read 3 started: wait 20",
+                "read 4 started: wait 10",
+                "read 4 finished: waited 10",
+                "read 3 finished: waited 20",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_safe_call_does_not_overtake_a_waiting_one() {
+        let (mut tools, mut events) = orchestrator();
+        tools.run("read 1".to_owned(), wait(10));
+        tools.run("write".to_owned(), wait_alone(10));
+        tools.run("read 2".to_owned(), wait(10));
+
+        assert_eq!(lines(&mut events), ["read 1 started: wait 10"]);
+    }
+
+    #[tokio::test]
+    async fn a_call_that_still_waits_never_starts_after_the_answers_are_taken() {
+        let (mut tools, mut events) = orchestrator();
+        tools.run("read".to_owned(), wait(50));
+        tools.run("write".to_owned(), wait_alone(10));
+
+        assert_eq!(
+            answers(&mut tools),
+            [format!("read: {ABORTED}"), format!("write: {ABORTED}")]
+        );
+
+        finish_all(&mut tools).await;
+        assert_eq!(lines(&mut events), ["read started: wait 50"]);
     }
 
     #[tokio::test]
@@ -221,18 +308,24 @@ mod tests {
         assert!(waiting.await.is_err_and(|error| error.is_panic()));
     }
 
-    /// Finishes after the given number of milliseconds.
-    struct Wait(u64);
+    struct Wait {
+        milliseconds: u64,
+        is_concurrency_safe: bool,
+    }
 
     #[async_trait]
     impl ToolExecution for Wait {
         fn describe(&self) -> String {
-            format!("wait {}", self.0)
+            format!("wait {}", self.milliseconds)
+        }
+
+        fn is_concurrency_safe(&self) -> bool {
+            self.is_concurrency_safe
         }
 
         async fn execute(self: Box<Self>) -> ToolResult {
-            sleep(Duration::from_millis(self.0)).await;
-            Ok(ToolOutput(format!("waited {}", self.0)))
+            sleep(Duration::from_millis(self.milliseconds)).await;
+            Ok(ToolOutput(format!("waited {}", self.milliseconds)))
         }
     }
 
@@ -244,13 +337,27 @@ mod tests {
             "broken".to_owned()
         }
 
+        fn is_concurrency_safe(&self) -> bool {
+            true
+        }
+
         async fn execute(self: Box<Self>) -> ToolResult {
             panic!("a bug in the tool")
         }
     }
 
     fn wait(milliseconds: u64) -> Box<dyn ToolExecution> {
-        Box::new(Wait(milliseconds))
+        Box::new(Wait {
+            milliseconds,
+            is_concurrency_safe: true,
+        })
+    }
+
+    fn wait_alone(milliseconds: u64) -> Box<dyn ToolExecution> {
+        Box::new(Wait {
+            milliseconds,
+            is_concurrency_safe: false,
+        })
     }
 
     /// Pauses the clock, so the waits take no real time.
