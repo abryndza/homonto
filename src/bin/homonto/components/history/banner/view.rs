@@ -6,7 +6,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use crate::components::banner::{
+use crate::components::history::banner::{
     animation::{Animation, Overlay, Playback},
     art::{self, MARGIN, STILL, WIDTH},
 };

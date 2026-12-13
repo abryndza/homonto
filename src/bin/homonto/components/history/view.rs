@@ -8,7 +8,7 @@ use ratatui::{
     widgets::{Paragraph, Widget, Wrap},
 };
 
-use crate::components::banner::Banner;
+use crate::components::history::banner::Banner;
 
 /// The banner, then the messages.
 #[derive(Default)]
