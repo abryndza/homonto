@@ -335,11 +335,11 @@ mod tests {
 
     #[test]
     fn a_line_that_fills_the_page_is_whole() {
-        let file = "x".repeat(MAX_BYTES) + "\n";
+        let line = "x".repeat(MAX_BYTES) + "\n";
 
         assert_eq!(
-            read_lines(file.as_bytes(), 1, MAX_LINES).unwrap(),
-            format!("1: {file}")
+            read_lines((line.clone() + "next\n").as_bytes(), 1, MAX_LINES).unwrap(),
+            format!("1: {line}[the file goes on, read it from offset 2]")
         );
     }
 }
