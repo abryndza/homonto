@@ -51,6 +51,23 @@ fn each_answer_follows_its_message() {
 }
 
 #[test]
+fn the_reasoning_title_shows_until_the_answer_streams() {
+    let mut steps = ResponseSteps::new()
+        .reasoning(["**Calculating 17 × 23**", "\n\nThe user asked."])
+        .text(["391"])
+        .build();
+    pause_before(&mut steps, &Step::text_delta("msg_1", "391"));
+    let tui = Tui::answering([stream(steps)], 60, 12);
+
+    send(&tui, "Hello");
+
+    tui.wait_for("• Calculating 17 × 23");
+    tui.wait_for("391");
+    let screen = tui.screen();
+    assert!(!screen.contains("Calculating"), "{screen}");
+}
+
+#[test]
 fn a_broken_stream_replaces_the_unfinished_answer_with_the_error() {
     let steps = vec![
         Step::response_created("resp_1"),

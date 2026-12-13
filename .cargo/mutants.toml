@@ -14,4 +14,7 @@ exclude_re = [
     # three bytes or with the BOM alone. No event fits in that, so the events stay the same.
     'replace < with <= in SseParser::skip_bom',
     'replace && with \|\| in SseParser::skip_bom',
+    # A part that can't open with `**` then waits for a title to the end of the part. It
+    # keeps its text longer, but no title can come, so the status line stays the same.
+    'replace match guard "\*\*"\.starts_with\(part_start\) with true in heading',
 ]

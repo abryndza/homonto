@@ -5,6 +5,7 @@ mod chat_input;
 mod event_loop;
 mod history;
 mod keymap;
+mod reasoning_status;
 mod screen;
 mod terminal;
 #[cfg(test)]
