@@ -57,17 +57,57 @@ async fn read_start(path: &Path) -> io::Result<String> {
     decode(bytes).map(cut)
 }
 
-fn read_lines(mut file: impl BufRead, _offset: usize, _limit: usize) -> io::Result<String> {
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
+fn read_lines(file: impl BufRead, offset: usize, limit: usize) -> io::Result<String> {
+    read_page(file, offset, limit).map(|page| page.to_output())
+}
 
-    let mut output = String::new();
-    for (index, line) in String::from_utf8_lossy(&bytes).split_inclusive('\n').enumerate() {
-        output.push_str(&(index + 1).to_string());
-        output.push_str(": ");
-        output.push_str(line);
+struct Page {
+    first_line: usize,
+    bytes: Vec<u8>,
+    next_line: Option<usize>,
+}
+
+fn read_page(mut file: impl BufRead, first_line: usize, limit: usize) -> io::Result<Page> {
+    for _ in 1..first_line {
+        file.skip_until(b'\n')?;
     }
-    Ok(output)
+
+    let mut page = Page {
+        first_line,
+        bytes: Vec::new(),
+        next_line: None,
+    };
+    let mut line = first_line;
+    while !is_at_end(&mut file)? {
+        if line - first_line == limit {
+            page.next_line = Some(line);
+            break;
+        }
+        file.read_until(b'\n', &mut page.bytes)?;
+        line += 1;
+    }
+    Ok(page)
+}
+
+fn is_at_end(file: &mut impl BufRead) -> io::Result<bool> {
+    file.fill_buf().map(<[u8]>::is_empty)
+}
+
+impl Page {
+    fn to_output(&self) -> String {
+        let text = String::from_utf8_lossy(&self.bytes);
+
+        let mut output = String::with_capacity(text.len());
+        for (number, line) in (self.first_line..).zip(text.split_inclusive('\n')) {
+            output.push_str(&number.to_string());
+            output.push_str(": ");
+            output.push_str(line);
+        }
+        if let Some(next) = self.next_line {
+            output.push_str(&format!("[cut: to read on, use offset {next}]"));
+        }
+        output
+    }
 }
 
 fn decode(mut bytes: Vec<u8>) -> io::Result<String> {
@@ -131,5 +171,31 @@ mod tests {
             read_lines("a\nb\nc\nd".as_bytes(), 3, 2).unwrap(),
             "3: c\n4: d"
         );
+    }
+
+    #[test]
+    fn an_empty_file_gives_an_empty_output() {
+        assert_eq!(read_lines("".as_bytes(), 1, MAX_LINES).unwrap(), "");
+    }
+
+    #[test]
+    fn an_offset_past_the_end_is_an_error_with_the_number_of_lines() {
+        let error = read_lines("a\nb\n".as_bytes(), 3, MAX_LINES).unwrap_err();
+
+        assert!(error.to_string().contains("2 lines"), "{error}");
+    }
+
+    #[test]
+    fn an_offset_far_past_the_end_is_an_error_with_the_number_of_lines() {
+        let error = read_lines("a\nb".as_bytes(), usize::MAX, MAX_LINES).unwrap_err();
+
+        assert!(error.to_string().contains("2 lines"), "{error}");
+    }
+
+    #[test]
+    fn a_binary_file_is_an_error() {
+        let error = read_lines(b"\x7fELF\x02\0\0".as_slice(), 1, MAX_LINES).unwrap_err();
+
+        assert!(error.to_string().contains("binary"), "{error}");
     }
 }
