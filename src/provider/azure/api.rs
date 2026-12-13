@@ -95,6 +95,8 @@ pub(super) enum TypedItem {
 pub(super) enum StreamEvent {
     #[serde(rename = "response.output_text.delta")]
     TextDelta { delta: String },
+    #[serde(rename = "response.reasoning_summary_part.added")]
+    ReasoningSummaryPartAdded,
     #[serde(rename = "response.reasoning_summary_text.delta")]
     ReasoningSummaryDelta { delta: String },
     #[serde(rename = "response.output_item.done")]
