@@ -464,6 +464,84 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_grows_below_its_message_without_a_prefix() {
+        let mut history = History::default();
+        history.push_user_message("Hi".to_owned());
+
+        history.push_answer_chunk("Hel".to_owned());
+        history.push_answer_chunk("lo".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["› Hi", "", "Hello", ""]);
+    }
+
+    #[test]
+    fn the_newest_line_of_a_growing_answer_stays_in_view() {
+        let mut history = History::default();
+        history.push_answer_chunk("one\ntwo".to_owned());
+        render_to_text(&mut history, 10, 3);
+
+        history.push_answer_chunk("\nthree\nfour".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 3);
+        assert_eq!(rows(&screen, 10), ["three", "four", ""]);
+    }
+
+    #[test]
+    fn a_growing_answer_wraps_no_entry_out_of_view() {
+        let mut history = history_with_messages(20);
+        history.push_answer_chunk("Hel".to_owned());
+        render(&mut history, 4);
+
+        let wrapped = wrapped_entries_during(|| {
+            history.push_answer_chunk("lo".to_owned());
+            render(&mut history, 4);
+        });
+
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 19", "Hello"].map(String::from))
+        );
+    }
+
+    #[test]
+    fn a_message_sent_while_the_answer_streams_goes_below_it() {
+        let mut history = History::default();
+        history.push_answer_chunk("Hel".to_owned());
+
+        history.push_user_message("Again".to_owned());
+        history.push_answer_chunk("lo".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["Hello", "", "› Again", ""]);
+    }
+
+    #[test]
+    fn a_chunk_after_the_end_of_an_answer_starts_a_new_one() {
+        let mut history = History::default();
+        history.push_answer_chunk("First".to_owned());
+
+        history.end_answer();
+        history.push_answer_chunk("Second".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["First", "", "Second", ""]);
+    }
+
+    #[test]
+    fn dropping_the_answer_keeps_the_message_sent_below_it() {
+        let mut history = History::default();
+        history.push_user_message("Hi".to_owned());
+        history.push_answer_chunk("Unfinished".to_owned());
+        history.push_user_message("Again".to_owned());
+
+        history.drop_answer();
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["› Hi", "", "› Again", ""]);
+    }
+
+    #[test]
     fn an_error_shows_in_red() {
         let mut history = History::default();
         history.push_user_message("Hello".to_owned());

@@ -182,10 +182,92 @@ fn dispatch(app: &mut App, event: &Event, screen: Rect) -> Option<Effect> {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyEvent, KeyEventKind};
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+    use futures_util::stream;
+    use ratatui::{TerminalOptions, Viewport};
+    use tokio::{
+        sync::mpsc::{self, Receiver},
+        time::timeout,
+    };
 
     use super::*;
-    use crate::test_support::ctrl;
+    use crate::test_support::{ctrl, key};
+
+    /// Much longer than the loop needs, so only a stuck loop runs into it.
+    const TIMEOUT: Duration = Duration::from_secs(5);
+
+    #[tokio::test]
+    async fn keys_still_work_while_the_command_channel_is_full() {
+        let (agent, _unread_commands) = agent_with_room_for(1);
+        let mut events = typed_messages(&["first", "second"]);
+        events.push(Event::Key(ctrl('c')));
+
+        let quit = timeout(TIMEOUT, run_with(events, agent)).await;
+
+        assert!(matches!(quit, Ok(Ok(()))), "Ctrl+C did not quit: {quit:?}");
+    }
+
+    #[tokio::test]
+    async fn messages_wait_for_room_and_go_out_in_order() {
+        let (agent, mut commands) = agent_with_room_for(1);
+        let events = typed_messages(&["first", "second", "third"]);
+
+        let received = async {
+            let mut received = Vec::new();
+            while received.len() < 3 {
+                received.push(commands.recv().await);
+            }
+            received
+        };
+        let received = tokio::select! {
+            result = run_with(events, agent) => panic!("the event loop ended: {result:?}"),
+            received = timeout(TIMEOUT, received) => received,
+        };
+
+        assert_eq!(
+            received.expect("the messages never arrived"),
+            ["first", "second", "third"].map(|text| Some(Command::UserMessage(text.to_owned())))
+        );
+    }
+
+    /// The loop on a terminal that writes into memory. The terminal events end with `events`,
+    /// but the loop goes on until it quits.
+    async fn run_with(events: Vec<Event>, agent: Agent) -> io::Result<()> {
+        let backend = CrosstermBackend::new(Vec::new());
+        let viewport = Viewport::Fixed(Rect::new(0, 0, 40, 10));
+        let mut terminal = Terminal::with_options(backend, TerminalOptions { viewport })?;
+        let events = stream::iter(events.into_iter().map(Ok)).chain(stream::pending());
+        run(&mut terminal, events, agent).await
+    }
+
+    /// The receiver of the commands stands in for the agent loop; nothing sends events.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the channel of the real agent loop is unbounded too, and nothing sends on it"
+    )]
+    fn agent_with_room_for(commands: usize) -> (Agent, Receiver<Command>) {
+        let (command_sender, command_receiver) = mpsc::channel(commands);
+        let (_, events) = mpsc::unbounded_channel();
+        let agent = Agent {
+            commands: command_sender,
+            events,
+        };
+        (agent, command_receiver)
+    }
+
+    /// Each message typed into the chat input and sent with Enter.
+    fn typed_messages(messages: &[&str]) -> Vec<Event> {
+        messages
+            .iter()
+            .flat_map(|message| {
+                let typing = message
+                    .chars()
+                    .map(|character| key(KeyCode::Char(character)));
+                typing.chain([key(KeyCode::Enter)])
+            })
+            .map(Event::Key)
+            .collect()
+    }
 
     #[test]
     fn pressing_ctrl_c_quits() {
