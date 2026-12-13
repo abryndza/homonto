@@ -4,7 +4,7 @@ use tokio::time::{Duration, timeout};
 
 use crate::agent::mock_provider::{MockProvider, Request, Requests, Response, Step};
 use crate::agent::{AgentEvent, AgentLoop, Command};
-use crate::provider::{ModelEvent, Usage};
+use crate::provider::{ConversationItem, ModelEvent, Usage};
 
 /// An agent loop running in a task, with the mock provider behind it.
 pub(super) struct Agent {
@@ -129,4 +129,10 @@ pub(super) fn completed() -> Step {
     event(ModelEvent::Completed {
         usage: Usage::default(),
     })
+}
+
+pub(super) fn user(text: &str) -> ConversationItem {
+    ConversationItem::User {
+        text: text.to_owned(),
+    }
 }
