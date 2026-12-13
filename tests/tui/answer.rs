@@ -25,6 +25,49 @@ fn the_answer_streams_in_below_the_message() {
     assert_in_order(&tui.screen(), &["› Hello", "First piece. Second piece."]);
 }
 
+#[test]
+fn each_answer_follows_its_message() {
+    let tui = Tui::answering(
+        [
+            stream(ResponseSteps::new().text(["First answer."]).build()),
+            stream(ResponseSteps::new().text(["Second answer."]).build()),
+        ],
+        60,
+        16,
+    );
+    send(&tui, "Hello");
+    tui.wait_for("First answer.");
+
+    send(&tui, "Again");
+
+    tui.wait_for("Second answer.");
+    assert_in_order(
+        &tui.screen(),
+        &["› Hello", "First answer.", "› Again", "Second answer."],
+    );
+}
+
+#[test]
+fn a_broken_stream_replaces_the_unfinished_answer_with_the_error() {
+    let steps = vec![
+        Step::response_created("resp_1"),
+        Step::message_added("msg_1"),
+        Step::content_part_added("msg_1"),
+        Step::text_delta("msg_1", "Unfinished answer"),
+        Step::Wait(PAUSE),
+        Step::Disconnect,
+    ];
+    let tui = Tui::answering([stream(steps)], 60, 12);
+    send(&tui, "Hello");
+    tui.wait_for("Unfinished answer");
+
+    tui.wait_for("network error");
+
+    let screen = tui.screen();
+    assert!(!screen.contains("Unfinished answer"), "{screen}");
+    assert_in_order(&screen, &["› Hello", "network error"]);
+}
+
 fn send(tui: &Tui, message: &str) {
     tui.type_text(message);
     tui.wait_for(message);
