@@ -12,28 +12,18 @@ use crate::banner::Banner;
 
 const WRAP: Wrap = Wrap { trim: false };
 
-/// The banner, then the messages, then the queued messages. Each entry remembers how many
-/// lines it wraps to, so a frame wraps only the entries in view.
+/// The banner, then the messages. Each entry remembers how many lines it wraps to, so a
+/// frame wraps only the entries in view.
 pub(crate) struct History {
     banner: Banner,
     entries: Vec<Entry>,
     /// The sum of every entry's `line_count`, so a frame need not add them up.
     rows: usize,
-    /// Sent during a turn, not in the conversation yet. They stay below the entries, also
-    /// below a streamed answer that grows.
-    queued: Vec<String>,
-    /// The rows `queued` wraps to at `width`.
-    queued_rows: usize,
     /// The index of the answer that is still streaming. A message sent during the turn goes
     /// below it, so it need not be the last entry.
     streamed_answer: Option<usize>,
     /// The width every entry's `line_count` is for.
     width: u16,
-    /// The height of the last frame: one page of scrolling.
-    height: u16,
-    /// The first row of the window. `None` while the view is at the bottom: it then follows
-    /// the newest line.
-    scrolled_top: Option<usize>,
 }
 
 struct Entry {
@@ -47,8 +37,6 @@ enum Content {
     NoMessages,
     UserMessage(String),
     Answer(String),
-    /// Where a cancelled turn stopped. It stands for the note the model gets.
-    Cancelled,
     Error(String),
 }
 
@@ -58,12 +46,8 @@ impl Default for History {
             banner: Banner::default(),
             entries: Vec::new(),
             rows: 0,
-            queued: Vec::new(),
-            queued_rows: 0,
             streamed_answer: None,
             width: 0,
-            height: 0,
-            scrolled_top: None,
         };
         history.push(Content::Banner);
         history.push(Content::NoMessages);
@@ -72,35 +56,7 @@ impl Default for History {
 }
 
 impl History {
-    fn push_user_message(&mut self, text: String) {
-        self.drop_no_messages();
-        self.push(Content::UserMessage(text));
-    }
-
-    pub(crate) fn push_queued_message(&mut self, text: String) {
-        self.drop_no_messages();
-        self.queued.push(text);
-        self.count_queued_lines();
-    }
-
-    /// The messages joined the conversation in the order they were queued: they leave the
-    /// front of the queue and show as user messages.
-    pub(crate) fn push_sent_messages(&mut self, messages: Vec<String>) {
-        self.queued.drain(..messages.len().min(self.queued.len()));
-        self.count_queued_lines();
-
-        for text in messages {
-            self.push_user_message(text);
-        }
-    }
-
-    fn count_queued_lines(&mut self) {
-        let mut lines = Vec::new();
-        push_queued_lines(&self.queued, &mut lines);
-        self.queued_rows = Paragraph::new(lines).wrap(WRAP).line_count(self.width);
-    }
-
-    fn drop_no_messages(&mut self) {
+    pub(crate) fn push_user_message(&mut self, text: String) {
         if let Some(Entry {
             content: Content::NoMessages,
             ..
@@ -108,6 +64,7 @@ impl History {
         {
             self.pop();
         }
+        self.push(Content::UserMessage(text));
     }
 
     /// Starts an answer, or adds `text` to the one that is streaming. Only the text from the
@@ -147,36 +104,8 @@ impl History {
         }
     }
 
-    pub(crate) fn push_cancelled(&mut self) {
-        self.push(Content::Cancelled);
-    }
-
     pub(crate) fn push_error(&mut self, message: String) {
         self.push(Content::Error(message));
-    }
-
-    pub(crate) fn scroll_page_up(&mut self) {
-        self.scroll_up(usize::from(self.height));
-    }
-
-    pub(crate) fn scroll_up(&mut self, rows: usize) {
-        let top = self.window_top(self.height);
-        self.scroll_to(top.saturating_sub(rows));
-    }
-
-    pub(crate) fn scroll_page_down(&mut self) {
-        self.scroll_down(usize::from(self.height));
-    }
-
-    pub(crate) fn scroll_down(&mut self, rows: usize) {
-        let top = self.window_top(self.height);
-        self.scroll_to(top + rows);
-    }
-
-    /// A top at the newest window or below it puts the view back at the bottom.
-    fn scroll_to(&mut self, top: usize) {
-        let newest = self.newest_window_top(self.height);
-        self.scrolled_top = (top < newest).then_some(top);
     }
 
     pub(crate) fn play_banner(&mut self, now: Instant) {
@@ -191,7 +120,7 @@ impl History {
         self.banner.is_playing()
     }
 
-    /// Where the banner horse is on screen when the history is drawn in `area`. `None` while
+    /// Where the banner horse is on screen when the history is drawn in `area`. `None` once
     /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
     pub(crate) fn horse_area(&mut self, area: Rect) -> Option<Rect> {
         let banner_width = self.banner.lines().iter().map(Line::width).max();
@@ -200,7 +129,7 @@ impl History {
         }
 
         self.wrap_to(area.width);
-        let top = u16::try_from(self.window_top(area.height)).unwrap_or(u16::MAX);
+        let top = u16::try_from(self.newest_window_top(area.height)).unwrap_or(u16::MAX);
         let horse = Banner::HORSE_AREA;
         let hidden_rows = top.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
@@ -243,24 +172,17 @@ impl History {
             entry.line_count = entry.content.line_count(&self.banner, width);
         }
         self.rows = self.entries.iter().map(|entry| entry.line_count).sum();
-        self.count_queued_lines();
-    }
-
-    /// The first row of the window `height` rows high that is in view.
-    fn window_top(&self, height: u16) -> usize {
-        let newest = self.newest_window_top(height);
-        self.scrolled_top.map_or(newest, |top| top.min(newest))
     }
 
     /// The first row of the window that ends with the newest line.
     fn newest_window_top(&self, height: u16) -> usize {
-        (self.rows + self.queued_rows).saturating_sub(usize::from(height))
+        self.rows.saturating_sub(usize::from(height))
     }
 
-    /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
+    /// The lines of the entries from the one that holds row `top` on, and how many of the
     /// rows they wrap to lie above `top`. The search walks back from the newest entry, so it
     /// passes only the entries below `top`.
-    fn window(&self, top: usize, height: u16) -> (Vec<Line<'_>>, usize) {
+    fn window(&self, top: usize) -> (Vec<Line<'_>>, usize) {
         let mut start = self.rows;
         let first = self.entries.iter().rposition(|entry| {
             start -= entry.line_count;
@@ -272,25 +194,11 @@ impl History {
             .entries
             .iter()
             .skip(first.unwrap_or(self.entries.len()));
-        let mut entry_start = start;
-        // With the queue taller than the window, `top` may lie below the last entry.
         let hidden_rows = in_view.next().map_or(0, |entry| {
-            entry_start += entry.line_count;
-            self.push_last_rows(entry, entry_start.saturating_sub(top), &mut lines)
-                + top.saturating_sub(entry_start)
-        });
-        let bottom = top + usize::from(height);
-        let in_view = in_view.take_while(|entry| {
-            let starts_in_view = entry_start < bottom;
-            entry_start += entry.line_count;
-            starts_in_view
+            self.push_last_rows(entry, start + entry.line_count - top, &mut lines)
         });
         for entry in in_view {
             push_entry_lines(entry.content.lines(&self.banner), &mut lines);
-        }
-        // The queue starts below the last entry.
-        if self.rows < bottom {
-            push_queued_lines(&self.queued, &mut lines);
         }
         (lines, hidden_rows)
     }
@@ -338,7 +246,6 @@ impl Content {
             Self::NoMessages => Box::new([Line::from("No messages yet".dark_gray())].into_iter()),
             Self::UserMessage(text) => Box::new(message_lines(text)),
             Self::Answer(text) => Box::new(answer_lines(text)),
-            Self::Cancelled => Box::new(cancelled_lines().into_iter()),
             Self::Error(message) => Box::new(error_lines(message)),
         }
     }
@@ -358,10 +265,9 @@ fn push_entry_lines<'a>(entry_lines: impl Iterator<Item = Line<'a>>, lines: &mut
 impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
         self.wrap_to(area.width);
-        self.height = area.height;
-        let top = self.window_top(area.height);
+        let top = self.newest_window_top(area.height);
 
-        let (lines, hidden_rows) = self.window(top, area.height);
+        let (lines, hidden_rows) = self.window(top);
         let scroll = u16::try_from(hidden_rows).unwrap_or(u16::MAX);
         Paragraph::new(lines)
             .wrap(WRAP)
@@ -370,13 +276,8 @@ impl Widget for &mut History {
     }
 }
 
-/// The message, then a blank line to set it apart.
+/// The message with a `›` before its first line, then a blank line to set it apart.
 fn message_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
-    prefixed_lines(message).chain([Line::default()])
-}
-
-/// The message with a `›` before its first line.
-fn prefixed_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     fn prefixed<'a>(prefix: &'static str, line: &'a str) -> Line<'a> {
         Line::from(vec![prefix.dark_gray(), line.into()])
     }
@@ -384,28 +285,7 @@ fn prefixed_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     let mut text = message.lines();
     let first = text.next().map(|line| prefixed("› ", line));
     let rest = text.map(|line| prefixed("  ", line));
-    first.into_iter().chain(rest)
-}
-
-/// Each message dimmed like a user message, then a hint under the last one.
-fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line<'a>>) {
-    let Some((last, others)) = messages.split_last() else {
-        return;
-    };
-    #[cfg(test)]
-    let first_line = lines.len();
-
-    for message in others {
-        lines.extend(message_lines(message).map(Line::dark_gray));
-    }
-    lines.extend(prefixed_lines(last).map(Line::dark_gray));
-    lines.push(Line::from(
-        "  queued · Esc to interrupt and send now".dark_gray(),
-    ));
-    lines.push(Line::default());
-
-    #[cfg(test)]
-    tests::record_wrapped_entry(lines.get(first_line));
+    first.into_iter().chain(rest).chain([Line::default()])
 }
 
 /// The rows the lines of `text` wrap to, as part of an answer.
@@ -418,11 +298,6 @@ fn text_rows(text: &str, width: u16) -> usize {
 /// Plain text, then a blank line to set it apart.
 fn answer_lines(answer: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     answer.lines().map(Line::from).chain([Line::default()])
-}
-
-/// Dimmed, then a blank line to set it apart.
-fn cancelled_lines() -> [Line<'static>; 2] {
-    [Line::from("⏹ Interrupted".dark_gray()), Line::default()]
 }
 
 /// In red, then a blank line to set it apart.
@@ -440,7 +315,7 @@ mod tests {
     use ratatui::style::Color;
 
     use super::*;
-    use crate::test_support::{render_to_buffer, render_to_text, rows};
+    use crate::test_support::{render_to_buffer, render_to_text};
 
     thread_local! {
         /// The first line of each entry wrapped so far.
@@ -492,19 +367,6 @@ mod tests {
         let mut history = history_with_messages(10);
 
         assert_eq!(history.horse_area(Rect::new(0, 0, 60, 6)), None);
-    }
-
-    #[test]
-    fn the_horse_comes_back_when_the_history_scrolls_to_the_top() {
-        let mut history = history_with_messages(10);
-        let area = Rect::new(0, 0, 60, 6);
-        render_to_buffer(&mut history, area);
-
-        for _ in 0..10 {
-            history.scroll_page_up();
-        }
-
-        assert_eq!(history.horse_area(area), Some(Rect::new(3, 1, 10, 4)));
     }
 
     #[test]
@@ -740,244 +602,6 @@ mod tests {
         assert_eq!(buffer[(0, 1)].fg, Color::Red);
     }
 
-    #[test]
-    fn a_queued_message_shows_dimmed_with_a_hint_below() {
-        let mut history = History::default();
-        history.push_user_message("Hi".to_owned());
-        render_to_text(&mut history, 50, 4);
-
-        history.push_queued_message("Again".to_owned());
-
-        let screen = render_to_text(&mut history, 50, 4);
-        assert_eq!(
-            rows(&screen, 50),
-            [
-                "",
-                "› Again",
-                "  queued · Esc to interrupt and send now",
-                ""
-            ]
-        );
-        let buffer = render_to_buffer(&mut history, Rect::new(0, 0, 50, 4));
-        assert_eq!(buffer[(2, 1)].fg, Color::DarkGray);
-    }
-
-    #[test]
-    fn two_queued_messages_share_one_hint_under_the_last() {
-        let mut history = History::default();
-
-        history.push_queued_message("First".to_owned());
-        history.push_queued_message("Second".to_owned());
-
-        let screen = render_to_text(&mut history, 50, 5);
-        assert_eq!(
-            rows(&screen, 50),
-            [
-                "› First",
-                "",
-                "› Second",
-                "  queued · Esc to interrupt and send now",
-                ""
-            ]
-        );
-    }
-
-    #[test]
-    fn shows_the_end_of_a_queue_taller_than_the_screen() {
-        let mut history = History::default();
-        history.push_user_message("Hi".to_owned());
-
-        history.push_queued_message("First".to_owned());
-        history.push_queued_message("Second".to_owned());
-
-        let screen = render_to_text(&mut history, 50, 2);
-        assert_eq!(
-            rows(&screen, 50),
-            ["  queued · Esc to interrupt and send now", ""]
-        );
-    }
-
-    #[test]
-    fn queued_messages_stay_below_a_growing_answer() {
-        let mut history = History::default();
-        history.push_answer_chunk("Hel".to_owned());
-
-        history.push_queued_message("Again".to_owned());
-        history.push_answer_chunk("lo".to_owned());
-
-        let screen = render_to_text(&mut history, 50, 5);
-        assert_eq!(
-            rows(&screen, 50),
-            [
-                "Hello",
-                "",
-                "› Again",
-                "  queued · Esc to interrupt and send now",
-                ""
-            ]
-        );
-    }
-
-    #[test]
-    fn a_view_scrolled_up_wraps_no_queued_message() {
-        let mut history = history_with_messages(20);
-        history.push_queued_message("Again".to_owned());
-        render(&mut history, 4);
-        history.scroll_page_up();
-
-        let wrapped = wrapped_entries_during(|| {
-            render(&mut history, 4);
-        });
-
-        assert!(!wrapped.contains("› Again"), "{wrapped:?}");
-    }
-
-    #[test]
-    fn sent_messages_leave_the_queue_as_user_messages() {
-        let mut history = History::default();
-        history.push_queued_message("First".to_owned());
-        history.push_queued_message("Second".to_owned());
-        render_to_text(&mut history, 50, 5);
-
-        history.push_sent_messages(vec!["First".to_owned()]);
-
-        let screen = render_to_text(&mut history, 50, 5);
-        assert_eq!(
-            rows(&screen, 50),
-            [
-                "› First",
-                "",
-                "› Second",
-                "  queued · Esc to interrupt and send now",
-                ""
-            ]
-        );
-        let buffer = render_to_buffer(&mut history, Rect::new(0, 0, 50, 5));
-        assert_eq!(buffer[(2, 0)].fg, Color::Reset);
-        assert_eq!(buffer[(2, 2)].fg, Color::DarkGray);
-    }
-
-    #[test]
-    fn page_up_shows_the_lines_a_screen_above() {
-        let mut history = history_with_messages(10);
-        render(&mut history, 4);
-
-        history.scroll_page_up();
-
-        let screen = render_to_text(&mut history, 30, 4);
-        assert_eq!(rows(&screen, 30), ["› message 6", "", "› message 7", ""]);
-    }
-
-    #[test]
-    fn a_view_scrolled_up_wraps_no_entry_below_it() {
-        let mut history = history_with_messages(20);
-        render(&mut history, 4);
-        history.scroll_page_up();
-
-        let wrapped = wrapped_entries_during(|| {
-            render(&mut history, 4);
-        });
-
-        assert_eq!(
-            wrapped,
-            BTreeSet::from(["› message 16", "› message 17"].map(String::from))
-        );
-    }
-
-    #[test]
-    fn page_down_shows_the_lines_a_screen_below() {
-        let mut history = history_with_messages(10);
-        render(&mut history, 4);
-        history.scroll_page_up();
-        history.scroll_page_up();
-
-        history.scroll_page_down();
-
-        let screen = render_to_text(&mut history, 30, 4);
-        assert_eq!(rows(&screen, 30), ["› message 6", "", "› message 7", ""]);
-    }
-
-    #[test]
-    fn page_up_moves_no_further_than_the_top_of_the_history() {
-        let mut history = history_with_messages(5);
-        render(&mut history, 7);
-        for _ in 0..10 {
-            history.scroll_page_up();
-        }
-
-        history.scroll_page_down();
-
-        // The banner and the blank line below it fill the first seven rows.
-        let screen = render_to_text(&mut history, 30, 7);
-        assert_eq!(
-            rows(&screen, 30),
-            [
-                "› message 0",
-                "",
-                "› message 1",
-                "",
-                "› message 2",
-                "",
-                "› message 3"
-            ]
-        );
-    }
-
-    #[test]
-    fn page_down_does_not_scroll_past_the_newest_line() {
-        let mut history = history_with_messages(10);
-        render(&mut history, 4);
-        history.scroll_page_up();
-
-        history.scroll_page_down();
-        history.scroll_page_down();
-
-        let screen = render_to_text(&mut history, 30, 4);
-        assert_eq!(rows(&screen, 30), ["› message 8", "", "› message 9", ""]);
-    }
-
-    #[test]
-    fn a_growing_answer_does_not_move_a_view_scrolled_up() {
-        let mut history = history_with_messages(10);
-        history.push_answer_chunk("one".to_owned());
-        render(&mut history, 4);
-        history.scroll_page_up();
-        let before = render(&mut history, 4);
-
-        history.push_answer_chunk("\ntwo\nthree".to_owned());
-
-        assert_eq!(render(&mut history, 4), before);
-    }
-
-    #[test]
-    fn paging_down_to_the_end_follows_the_growing_answer_again() {
-        let mut history = history_with_messages(10);
-        history.push_answer_chunk("one".to_owned());
-        render(&mut history, 4);
-        history.scroll_page_up();
-        history.push_answer_chunk("\ntwo".to_owned());
-
-        history.scroll_page_down();
-        history.scroll_page_down();
-        history.push_answer_chunk("\nthree\nfour".to_owned());
-
-        let screen = render_to_text(&mut history, 30, 4);
-        assert_eq!(rows(&screen, 30), ["two", "three", "four", ""]);
-    }
-
-    #[test]
-    fn a_history_shorter_than_the_screen_follows_the_answer_after_page_up() {
-        let mut history = History::default();
-        history.push_answer_chunk("one".to_owned());
-        render(&mut history, 20);
-        history.scroll_page_up();
-
-        history.push_answer_chunk("\nmore".repeat(20));
-        history.push_answer_chunk("\nlast".to_owned());
-
-        assert!(render(&mut history, 20).contains("last"));
-    }
-
     fn history_with_messages(count: usize) -> History {
         let mut history = History::default();
         for number in 0..count {
@@ -991,6 +615,15 @@ mod tests {
         WRAPPED_ENTRIES.with_borrow_mut(Vec::clear);
         work();
         WRAPPED_ENTRIES.take().into_iter().collect()
+    }
+
+    /// The screen's rows without the spaces that pad them to `width`.
+    fn rows(screen: &str, width: usize) -> Vec<String> {
+        let characters: Vec<char> = screen.chars().collect();
+        characters
+            .chunks(width)
+            .map(|row| row.iter().collect::<String>().trim_end().to_owned())
+            .collect()
     }
 
     fn render(history: &mut History, height: u16) -> String {

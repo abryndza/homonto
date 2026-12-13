@@ -10,9 +10,6 @@ use crate::provider::{Effort, Input, ModelEvent, Provider, ProviderError, Usage}
 pub(super) const MODEL: &str = "gpt-5-mini";
 pub(super) const EFFORT: Effort = Effort::Medium;
 
-/// Tells the model that the cut-off response was the user's choice, not a failure.
-pub(super) const CANCEL_NOTE: &str = "The user interrupted the previous turn on purpose.";
-
 /// How a request ended: a fact, not a decision.
 enum RequestEnd {
     Completed(Usage),
@@ -61,7 +58,6 @@ impl AgentLoop {
         let mut queue = Vec::new();
         let mut messages = vec![first];
         loop {
-            send(events, AgentEvent::MessagesSent(messages.clone()));
             push_messages(&mut **provider, messages);
             // once + try_flatten: Escape also works while connecting
             let mut stream = stream::once(provider.stream(MODEL, EFFORT)).try_flatten();
@@ -93,19 +89,17 @@ impl AgentLoop {
                     send(events, AgentEvent::Usage(usage));
                     AgentEvent::TurnDone
                 }
-                RequestEnd::Cancelled => {
-                    provider.push(Input::UserMessage(CANCEL_NOTE.to_owned()));
-                    AgentEvent::TurnCancelled
-                }
+                RequestEnd::Cancelled => AgentEvent::TurnCancelled,
                 RequestEnd::Failed(error) => AgentEvent::TurnFailed(error),
             };
             if queue.is_empty() {
                 return send(events, last);
             }
-            if !matches!(last, AgentEvent::TurnDone) {
-                send(events, last); // the cancel or the error shows even when the turn goes on
+            if matches!(last, AgentEvent::TurnFailed(_)) {
+                send(events, last); // the error shows even when the turn goes on
             }
             messages = take(&mut queue);
+            send(events, AgentEvent::QueuedMessagesSent(messages.clone()));
         }
     }
 }
