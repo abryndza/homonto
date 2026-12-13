@@ -1,0 +1,157 @@
+use crate::{banner::Banner, history::content::Content};
+
+/// The banner, then the messages. Each entry remembers how many lines it wraps to, so a
+/// frame wraps only the entries in view.
+pub(crate) struct History {
+    pub(super) banner: Banner,
+    pub(super) entries: Vec<Entry>,
+    /// The sum of every entry's `line_count`, so a frame need not add them up.
+    pub(super) rows: usize,
+    /// The width every entry's `line_count` is for.
+    pub(super) width: u16,
+}
+
+pub(super) struct Entry {
+    pub(super) content: Content,
+    pub(super) line_count: usize,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        let mut history = Self {
+            banner: Banner::default(),
+            entries: Vec::new(),
+            rows: 0,
+            width: 0,
+        };
+        history.push(Content::Banner);
+        history.push(Content::NoMessages);
+        history
+    }
+}
+
+impl History {
+    pub(crate) fn push_user_message(&mut self, text: String) {
+        if let Some(Entry {
+            content: Content::NoMessages,
+            ..
+        }) = self.entries.last()
+        {
+            self.pop();
+        }
+        self.push(Content::UserMessage(text));
+    }
+
+    fn push(&mut self, content: Content) {
+        let line_count = content.line_count(&self.banner, self.width);
+        self.rows += line_count;
+        self.entries.push(Entry {
+            content,
+            line_count,
+        });
+    }
+
+    fn pop(&mut self) {
+        if let Some(entry) = self.entries.pop() {
+            self.rows -= entry.line_count;
+        }
+    }
+
+    /// A new width wraps every entry once; the frames after it reuse the counts.
+    pub(super) fn wrap_to(&mut self, width: u16) {
+        if width == self.width {
+            return;
+        }
+
+        self.width = width;
+        for entry in &mut self.entries {
+            entry.line_count = entry.content.line_count(&self.banner, width);
+        }
+        self.rows = self.entries.iter().map(|entry| entry.line_count).sum();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::{
+        history::test_support::{history_with_messages, render, rows, wrapped_entries_during},
+        test_support::render_to_text,
+    };
+
+    #[test]
+    fn the_hint_goes_away_with_the_first_message() {
+        let mut history = History::default();
+
+        history.push_user_message("Hello".to_owned());
+
+        assert!(!render(&mut history, 12).contains("No messages yet"));
+    }
+
+    #[test]
+    fn starts_with_the_banner() {
+        let mut history = History::default();
+        history.push_user_message("Hello".to_owned());
+
+        let screen = render_to_text(&mut history, 60, 12);
+
+        let banner = screen.find("homonto v").expect("no banner");
+        let message = screen.find("› Hello").expect("no message");
+        assert!(banner < message);
+    }
+
+    #[test]
+    fn shows_user_messages_in_order() {
+        let mut history = History::default();
+        history.push_user_message("first".to_owned());
+        history.push_user_message("second".to_owned());
+
+        let screen = render(&mut history, 10);
+
+        let first = screen.find("› first").expect("no first message");
+        let second = screen.find("› second").expect("no second message");
+        assert!(first < second);
+    }
+
+    #[test]
+    fn a_new_message_wraps_no_entry_out_of_view() {
+        let mut history = history_with_messages(20);
+        render(&mut history, 4);
+
+        let wrapped = wrapped_entries_during(|| {
+            history.push_user_message("new".to_owned());
+            render(&mut history, 4);
+        });
+
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 19", "› new"].map(String::from))
+        );
+    }
+
+    #[test]
+    fn a_message_after_the_first_frame_shows_below_the_banner() {
+        let mut history = History::default();
+        render_to_text(&mut history, 60, 12);
+
+        history.push_user_message("Hello".to_owned());
+
+        let screen = render_to_text(&mut history, 60, 12);
+        let banner = screen.find("homonto v").expect("no banner");
+        let message = screen.find("› Hello").expect("no message");
+        assert!(banner < message);
+    }
+
+    #[test]
+    fn a_new_width_lays_the_history_out_again() {
+        let mut history = History::default();
+        history.push_user_message("one two three four".to_owned());
+        render_to_text(&mut history, 30, 4);
+
+        let screen = render_to_text(&mut history, 10, 4);
+
+        assert_eq!(rows(&screen, 10), ["", "› one two", "three four", ""]);
+    }
+}
