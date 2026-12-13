@@ -1,3 +1,5 @@
+use serde_json::Value;
+
 use crate::provider::azure::api::{InputItem, Role, TypedItem};
 use crate::provider::{ConversationItem, Input};
 
@@ -48,7 +50,7 @@ fn input_item(item: &ConversationItem) -> InputItem {
         } => InputItem::Typed(TypedItem::FunctionCall {
             call_id: call_id.clone(),
             name: name.clone(),
-            arguments: arguments.clone(),
+            arguments: arguments_text(arguments),
         }),
         ConversationItem::ToolAnswer { call_id, text } => {
             tool_answer(call_id.clone(), text.clone())
@@ -60,13 +62,21 @@ fn message(role: Role, content: String) -> InputItem {
     InputItem::Message { role, content }
 }
 
+/// Text that was not JSON goes back as the model wrote it.
+fn arguments_text(arguments: &Value) -> String {
+    match arguments.as_str() {
+        Some(text) => text.to_owned(),
+        None => arguments.to_string(),
+    }
+}
+
 fn tool_answer(call_id: String, output: String) -> InputItem {
     InputItem::Typed(TypedItem::FunctionCallOutput { call_id, output })
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
 
@@ -97,7 +107,7 @@ mod tests {
         let conversation = AzureConversation::from_history(&[ConversationItem::ToolCall {
             call_id: "call_1".to_owned(),
             name: "read".to_owned(),
-            arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+            arguments: json!({"path": "src/main.rs"}),
         }]);
 
         assert_eq!(
