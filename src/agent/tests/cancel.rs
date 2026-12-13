@@ -92,18 +92,43 @@ async fn items_completed_before_escape_stay_in_the_conversation() {
     agent.events_until_turn_ends().await;
 
     let second_request = agent.requests().remove(1);
-    assert_eq!(
-        second_request.conversation,
-        [
-            ConversationItem::User {
-                text: "Hi".to_owned()
-            },
+    assert!(
+        second_request.conversation.starts_with(&[
+            user("Hi"),
             ConversationItem::Assistant {
                 text: "Hel".to_owned()
             },
-            ConversationItem::User {
-                text: "Next".to_owned()
-            },
+        ]),
+        "{:?}",
+        second_request.conversation
+    );
+}
+
+#[tokio::test]
+async fn the_message_after_escape_reaches_the_model_after_a_note_about_the_cancel() {
+    let release = Arc::new(Notify::new());
+    let mut agent = start(vec![
+        Response::Streams(vec![
+            event(ModelEvent::TextChunk("Hel".to_owned())),
+            Step::Hold(release),
+        ]),
+        Response::Streams(vec![completed()]),
+    ]);
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    assert_eq!(agent.next_line().await, "text Hel");
+    agent.send(Command::Cancel).await;
+    agent.events_until_turn_ends().await;
+
+    agent.send(Command::UserMessage("Next".to_owned())).await;
+    agent.events_until_turn_ends().await;
+
+    let second_request = agent.requests().remove(1);
+    assert_eq!(
+        second_request.conversation,
+        [
+            user("Hi"),
+            user("The user interrupted the previous turn on purpose."),
+            user("Next"),
         ]
     );
 }
@@ -148,4 +173,10 @@ async fn dropping_the_command_sender_with_a_queue_cancels_the_turn_without_sendi
         Some("turn cancelled".to_owned())
     );
     assert!(events.recv().await.is_none());
+}
+
+fn user(text: &str) -> ConversationItem {
+    ConversationItem::User {
+        text: text.to_owned(),
+    }
 }
