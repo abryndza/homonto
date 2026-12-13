@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyEvent, MouseEvent};
+use homonto::agent::{self, AgentEvent};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
@@ -18,6 +19,7 @@ use crate::{
 pub(crate) enum Effect {
     Quit,
     CopyToClipboard(String),
+    Send(agent::Command),
 }
 
 #[derive(Default)]
@@ -30,10 +32,7 @@ impl App {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
         match keymap::command(key) {
             Some(Command::Interrupt) => Some(self.interrupt()),
-            Some(Command::Submit) => {
-                self.submit();
-                None
-            }
+            Some(Command::Submit) => self.submit(),
             Some(Command::InsertNewline) => {
                 self.chat_input.insert_newline();
                 None
@@ -42,6 +41,18 @@ impl App {
                 self.chat_input.handle_key(key);
                 None
             }
+        }
+    }
+
+    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+        match event {
+            AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
+            AgentEvent::TurnDone => self.history.end_answer(),
+            AgentEvent::ReasoningSummaryChunk(_)
+            | AgentEvent::QueuedMessagesSent(_)
+            | AgentEvent::Usage(_)
+            | AgentEvent::TurnCancelled
+            | AgentEvent::TurnFailed(_) => {}
         }
     }
 
@@ -88,10 +99,11 @@ impl App {
         }
     }
 
-    fn submit(&mut self) {
-        if let Some(text) = self.chat_input.take_text() {
-            self.history.push_user_message(text);
-        }
+    /// The message goes into the history at once, also during a turn.
+    fn submit(&mut self) -> Option<Effect> {
+        let text = self.chat_input.take_text()?;
+        self.history.push_user_message(text.clone());
+        Some(Effect::Send(agent::Command::UserMessage(text)))
     }
 }
 

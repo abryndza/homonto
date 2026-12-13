@@ -1,17 +1,22 @@
 use std::{
+    collections::VecDeque,
     future::ready,
-    io,
+    io::{self, Write},
     time::{Duration, Instant},
 };
 
 use crossterm::{
     clipboard::CopyToClipboard,
-    event::{Event, EventStream, KeyEventKind},
+    event::{Event, KeyEventKind},
     execute,
 };
-use futures_util::StreamExt;
-use ratatui::{DefaultTerminal, layout::Rect};
-use tokio::time::{self, Interval, MissedTickBehavior};
+use futures_util::{Stream, StreamExt};
+use homonto::agent::{AgentEvent, Command};
+use ratatui::{Terminal, backend::CrosstermBackend, layout::Rect};
+use tokio::{
+    sync::mpsc::{Permit, Sender, UnboundedReceiver},
+    time::{self, Interval, MissedTickBehavior},
+};
 
 use crate::{
     app::{App, Effect},
@@ -22,27 +27,52 @@ use crate::{
 /// events costs one draw instead of one per event.
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
+/// The front end's ends of the channels to the agent loop.
+pub(crate) struct Agent {
+    pub commands: Sender<Command>,
+    pub events: UnboundedReceiver<AgentEvent>,
+}
+
+/// The state the event loop keeps between events.
+struct EventLoop {
+    app: App,
+    /// Commands wait here until the command channel has room, so a full channel never holds
+    /// up key handling.
+    outbox: VecDeque<Command>,
+    dirty: bool,
+    /// The area the app was last drawn in.
+    screen: Rect,
+}
+
 /// Runs until the user quits. Draws at most once per frame, and only after something changed
 /// or while an animation plays.
-pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
-    let mut app = App::default();
-    let mut terminal_events = EventStream::new().filter(|event| ready(!is_mouse_noise(event)));
+pub(crate) async fn run<W: Write>(
+    terminal: &mut Terminal<CrosstermBackend<W>>,
+    terminal_events: impl Stream<Item = io::Result<Event>> + Unpin,
+    mut agent: Agent,
+) -> io::Result<()> {
+    let mut state = EventLoop {
+        app: App::default(),
+        outbox: VecDeque::new(),
+        dirty: true,
+        screen: Rect::default(),
+    };
+    let mut terminal_events = terminal_events.filter(|event| ready(!is_mouse_noise(event)));
     let mut frames = frame_interval();
-    let mut dirty = true;
-    let mut screen = Rect::default();
 
     loop {
         tokio::select! {
             Some(event) = terminal_events.next() => {
-                if on_terminal_event(terminal, &mut app, &event?, screen)? == Flow::Quit {
+                if state.on_terminal_event(terminal, &event?)? == Flow::Quit {
                     return Ok(());
                 }
-                dirty = true;
             }
-            now = frames.tick(), if dirty || app.is_animating() => {
-                app.advance_animations(now.into_std());
-                screen = terminal.draw(|frame| frame.render_widget(&app, frame.area()))?.area;
-                dirty = false;
+            Some(event) = agent.events.recv() => state.on_agent_event(event),
+            Ok(permit) = agent.commands.reserve(), if !state.outbox.is_empty() => {
+                state.send_next_command(permit);
+            }
+            now = frames.tick(), if state.dirty || state.app.is_animating() => {
+                state.draw(terminal, now.into_std())?;
             }
             // `EventStream` never ends, so this runs only if that changes in `crossterm`.
             else => return Ok(()),
@@ -73,14 +103,59 @@ enum Flow {
     Quit,
 }
 
-/// `screen` is the area the app was last drawn in.
-fn on_terminal_event(
-    terminal: &mut DefaultTerminal,
-    app: &mut App,
-    event: &Event,
-    screen: Rect,
-) -> io::Result<Flow> {
-    dispatch(app, event, screen).map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
+impl EventLoop {
+    fn on_terminal_event<W: Write>(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<W>>,
+        event: &Event,
+    ) -> io::Result<Flow> {
+        self.dirty = true;
+        dispatch(&mut self.app, event, self.screen)
+            .map_or(Ok(Flow::Continue), |effect| self.apply(terminal, effect))
+    }
+
+    fn on_agent_event(&mut self, event: AgentEvent) {
+        self.app.handle_agent_event(event);
+        self.dirty = true;
+    }
+
+    fn send_next_command(&mut self, permit: Permit<'_, Command>) {
+        if let Some(command) = self.outbox.pop_front() {
+            permit.send(command);
+        }
+    }
+
+    fn draw<W: Write>(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<W>>,
+        now: Instant,
+    ) -> io::Result<()> {
+        self.app.advance_animations(now);
+        self.screen = terminal
+            .draw(|frame| frame.render_widget(&self.app, frame.area()))?
+            .area;
+        self.dirty = false;
+        Ok(())
+    }
+
+    fn apply<W: Write>(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<W>>,
+        effect: Effect,
+    ) -> io::Result<Flow> {
+        match effect {
+            Effect::Quit => return Ok(Flow::Quit),
+            Effect::CopyToClipboard(text) => {
+                // OSC 52: the terminal puts the text on the system clipboard, also over SSH.
+                execute!(
+                    terminal.backend_mut(),
+                    CopyToClipboard::to_clipboard_from(text)
+                )?;
+            }
+            Effect::Send(command) => self.outbox.push_back(command),
+        }
+        Ok(Flow::Continue)
+    }
 }
 
 /// Key presses, pastes and mouse events reach the app; a resize needs no more than the redraw that
@@ -102,20 +177,6 @@ fn dispatch(app: &mut App, event: &Event, screen: Rect) -> Option<Effect> {
             None
         }
         _ => None,
-    }
-}
-
-fn apply(terminal: &mut DefaultTerminal, effect: Effect) -> io::Result<Flow> {
-    match effect {
-        Effect::Quit => Ok(Flow::Quit),
-        Effect::CopyToClipboard(text) => {
-            // OSC 52: the terminal puts the text on the system clipboard, also over SSH.
-            execute!(
-                terminal.backend_mut(),
-                CopyToClipboard::to_clipboard_from(text)
-            )?;
-            Ok(Flow::Continue)
-        }
     }
 }
 
