@@ -8,6 +8,8 @@ pub(super) enum Content {
     NoMessages,
     UserMessage(String),
     Answer(String),
+    /// Where a cancelled turn stopped. It stands for the note the model gets.
+    Interrupted,
     Error(String),
 }
 
@@ -22,6 +24,7 @@ impl Content {
             Self::NoMessages => vec![Line::from("No messages yet".dark_gray())],
             Self::UserMessage(text) => message_lines(text).collect(),
             Self::Answer(text) => answer_lines(text).collect(),
+            Self::Interrupted => interrupted_lines(),
             Self::Error(message) => error_lines(message).collect(),
         }
     }
@@ -39,6 +42,11 @@ fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
 /// Plain text, then a blank line to set it apart.
 fn answer_lines(answer: &str) -> impl Iterator<Item = Line<'_>> {
     answer.lines().map(Line::from).chain([Line::default()])
+}
+
+/// Dimmed, then a blank line to set it apart.
+fn interrupted_lines() -> Vec<Line<'static>> {
+    vec![Line::from("⏹ Interrupted".dark_gray()), Line::default()]
 }
 
 /// In red, then a blank line to set it apart.

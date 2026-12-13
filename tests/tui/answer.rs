@@ -9,6 +9,9 @@ use crate::support::Tui;
 /// Long enough that a test sees the screen between two pieces of an answer.
 const PAUSE: Duration = Duration::from_secs(1);
 
+/// Longer than any test waits, so the response is still streaming when the test acts.
+const STALL: Duration = Duration::from_secs(60);
+
 #[test]
 fn the_answer_streams_in_below_the_message() {
     let mut steps = ResponseSteps::new()
@@ -66,6 +69,27 @@ fn a_broken_stream_replaces_the_unfinished_answer_with_the_error() {
     let screen = tui.screen();
     assert!(!screen.contains("Unfinished answer"), "{screen}");
     assert_in_order(&screen, &["› Hello", "network error"]);
+}
+
+#[test]
+fn escape_replaces_the_unfinished_answer_with_interrupted() {
+    let steps = vec![
+        Step::response_created("resp_1"),
+        Step::message_added("msg_1"),
+        Step::content_part_added("msg_1"),
+        Step::text_delta("msg_1", "Unfinished answer"),
+        Step::Wait(STALL),
+    ];
+    let tui = Tui::answering([stream(steps)], 60, 12);
+    send(&tui, "Hello");
+    tui.wait_for("Unfinished answer");
+
+    tui.press(&["Escape"]);
+
+    tui.wait_for("⏹ Interrupted");
+    let screen = tui.screen();
+    assert!(!screen.contains("Unfinished answer"), "{screen}");
+    assert_in_order(&screen, &["› Hello", "⏹ Interrupted"]);
 }
 
 fn send(tui: &Tui, message: &str) {
