@@ -17,7 +17,6 @@ pub(crate) enum Effect {
     Quit,
     CopyToClipboard(String),
     SendMessage(String),
-    /// Cancel the current response, if there is one.
     Cancel,
 }
 

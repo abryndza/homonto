@@ -102,6 +102,18 @@ pub enum Step {
     Disconnect,
 }
 
+impl Reply {
+    /// A `200 OK` stream that sends each step as one chunk.
+    #[must_use]
+    pub fn stream(steps: Vec<Step>) -> Self {
+        Self::Stream {
+            status: StatusCode::OK,
+            steps,
+            chunking: None,
+        }
+    }
+}
+
 /// Cuts the body into chunks of `size` bytes with a pause between them. Chunks cross step
 /// boundaries, as network reads do; a `Wait` or `Disconnect` step still comes after every
 /// byte of the steps before it.

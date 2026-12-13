@@ -1,15 +1,17 @@
 use std::{
     error::Error,
+    io,
     time::{Duration, Instant},
 };
 
+use homonto::agent::AgentEvent;
 use ratatui::layout::Rect;
 use tokio::time::{self, Interval, MissedTickBehavior};
 
 use crate::{
-    agent::Agent,
+    agent::{Agent, AgentError},
     app::{App, Effect},
-    terminal::Terminal,
+    terminal::{Input, Terminal},
 };
 
 /// About 60 frames per second: often enough to look smooth, rare enough that a burst of
@@ -27,26 +29,43 @@ pub(crate) async fn run(terminal: &mut Terminal, agent: &mut Agent) -> Result<()
     loop {
         tokio::select! {
             input = terminal.next_input() => {
-                let Some(input) = input else {
-                    return Ok(()); // the terminal is gone
-                };
-                let effect = app.handle(input?, screen, Instant::now());
-                if apply(terminal, agent, effect).await? == Flow::Quit {
+                if on_input(terminal, agent, &mut app, input, screen).await? == Flow::Quit {
                     return Ok(());
                 }
                 dirty = true;
             }
-            event = agent.next_event() => {
-                // The history can't show answers yet, so the event has nowhere to go.
-                event?;
-            }
+            event = agent.next_event() => on_agent_event(event)?,
             now = frames.tick(), if dirty || app.is_animating() => {
-                app.advance_animations(now.into_std());
-                screen = terminal.draw(&app)?;
+                screen = on_frame(terminal, &mut app, now.into_std())?;
                 dirty = false;
             }
         }
     }
+}
+
+async fn on_input(
+    terminal: &mut Terminal,
+    agent: &Agent,
+    app: &mut App,
+    input: Option<io::Result<Input>>,
+    screen: Rect,
+) -> Result<Flow, Box<dyn Error>> {
+    let Some(input) = input else {
+        return Ok(Flow::Quit); // the terminal is gone
+    };
+    let effect = app.handle(input?, screen, Instant::now());
+    apply(terminal, agent, effect).await
+}
+
+fn on_agent_event(event: Result<AgentEvent, AgentError>) -> Result<(), AgentError> {
+    // The history can't show answers yet, so the event has nowhere to go.
+    event.map(drop)
+}
+
+/// Returns the area the app was drawn in.
+fn on_frame(terminal: &mut Terminal, app: &mut App, now: Instant) -> io::Result<Rect> {
+    app.advance_animations(now);
+    terminal.draw(&*app)
 }
 
 /// After a pause the first tick fires at once, then `Delay` keeps the next ones a frame

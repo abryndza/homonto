@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use fake_azure::{API_KEY, FakeAzure, Reply, Request, ResponseSteps, Scenario, StatusCode, Step};
+use fake_azure::{API_KEY, FakeAzure, Reply, Request, ResponseSteps, Scenario, Step};
 use tui_test::{
     AutomaticRecording, AutomaticRecordingMode, Backend, KeyAction, OpenOptions, Operation,
     OperationResult, RunOptions, Session,
@@ -163,11 +163,7 @@ impl Drop for Tui {
 }
 
 pub(crate) fn stream(steps: Vec<Step>) -> Reply {
-    Reply::Stream {
-        status: StatusCode::OK,
-        steps,
-        chunking: None,
-    }
+    Reply::stream(steps)
 }
 
 /// Sessions share one daemon by name, so tests running in parallel need names of their own.

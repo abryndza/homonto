@@ -2,7 +2,7 @@
 //! stream come out.
 
 use crate::support::{MODEL, answer, provider, start};
-use fake_azure::{FakeAzure, Reply, ResponseSteps, StatusCode, Step};
+use fake_azure::{FakeAzure, Reply, ResponseSteps, Step};
 use futures_util::StreamExt;
 use homonto::provider::{
     ConversationItem, Effort, Input, ModelEvent, Provider, ProviderError, Usage,
@@ -137,11 +137,7 @@ async fn a_stream_dropped_halfway_keeps_the_items_completed_so_far() {
 }
 
 fn stream(steps: Vec<Step>) -> Reply {
-    Reply::Stream {
-        status: StatusCode::OK,
-        steps,
-        chunking: None,
-    }
+    Reply::stream(steps)
 }
 
 /// The `input` of the request the server got as the `index`th, from 0.
