@@ -2,12 +2,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
+use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::json;
 use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 
-use crate::provider::ToolSpec;
 use crate::tool::{ToolError, ToolExecution, ToolOutput, ToolResult};
 
 const MAX_LINES: usize = 2000;
@@ -17,34 +16,18 @@ const MAX_BYTES: usize = 256 * 1024;
 const READ_LIMIT: usize = MAX_BYTES + 4;
 const CUT_NOTICE: &str = "\n[cut: the file is longer than 2000 lines or 256 KB]";
 
-/// Reads the beginning of a text file.
-#[derive(Deserialize)]
+/// Reads the beginning of a text file. The model sees the doc comments of the fields.
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Read {
+    /// Absolute, or relative to the working directory.
     path: PathBuf,
 }
 
 impl Read {
     pub(super) const NAME: &str = "read";
-
-    pub(super) fn spec() -> ToolSpec {
-        ToolSpec {
-            name: Self::NAME,
-            description: "Reads a text file. A file longer than 2000 lines or 256 KB is cut: \
-                          only its beginning comes back, with a note at the end.",
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Absolute, or relative to the working directory.",
-                    },
-                },
-                "required": ["path"],
-                "additionalProperties": false,
-            }),
-        }
-    }
+    pub(super) const DESCRIPTION: &str = "Reads a text file. A file longer than 2000 lines or \
+        256 KB is cut: only its beginning comes back, with a note at the end.";
 }
 
 #[async_trait]

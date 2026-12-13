@@ -1,6 +1,8 @@
 //! The only place that knows every tool: what to tell the model about them and how to turn its
 //! tool calls into executions.
 
+use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
 use serde::de::DeserializeOwned;
 
 use crate::provider::ToolSpec;
@@ -8,7 +10,7 @@ use crate::tool::read::Read;
 use crate::tool::{ToolError, ToolExecution};
 
 pub fn specs() -> Vec<ToolSpec> {
-    vec![Read::spec()]
+    vec![spec::<Read>(Read::NAME, Read::DESCRIPTION)]
 }
 
 /// `arguments` is the JSON string the model wrote.
@@ -16,6 +18,23 @@ pub fn create(name: &str, arguments: &str) -> Result<Box<dyn ToolExecution>, Too
     match name {
         Read::NAME => parse::<Read>(arguments),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
+    }
+}
+
+/// The schema comes from the same struct that `parse` reads the arguments into, so the two can't
+/// drift apart.
+fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpec {
+    let mut settings = SchemaSettings::draft2020_12();
+    settings.meta_schema = None;
+    let mut schema = settings.into_generator().into_root_schema_for::<T>();
+    // The name and the doc comment of the Rust type are for us. The model gets `description`.
+    schema.remove("title");
+    schema.remove("description");
+
+    ToolSpec {
+        name,
+        description,
+        parameters: schema.into(),
     }
 }
 
@@ -31,9 +50,44 @@ where
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Map, Value, json};
+    use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn the_schema_of_read_describes_its_arguments() {
+        let parameters = specs()
+            .into_iter()
+            .find(|spec| spec.name == "read")
+            .map(|spec| spec.parameters);
+
+        assert_eq!(
+            parameters,
+            Some(json!({
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Absolute, or relative to the working directory.",
+                    },
+                },
+                "required": ["path"],
+                "additionalProperties": false,
+            }))
+        );
+    }
+
+    #[test]
+    fn every_tool_the_model_knows_can_be_created() {
+        for spec in specs() {
+            let error = create(spec.name, "{}").err();
+
+            assert!(
+                !matches!(error, Some(ToolError::UnknownTool(_))),
+                "{error:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_read_call_becomes_an_execution_with_its_arguments() {
@@ -52,73 +106,25 @@ mod tests {
 
     #[test]
     fn a_missing_argument_is_an_error() {
-        assert_invalid_arguments("read", "{}");
+        assert_invalid_arguments("{}");
+    }
+
+    #[test]
+    fn an_unexpected_argument_is_an_error() {
+        assert_invalid_arguments(r#"{"path":"src/main.rs","limit":10}"#);
     }
 
     #[test]
     fn arguments_that_are_not_json_are_an_error() {
-        assert_invalid_arguments("read", "src/main.rs");
+        assert_invalid_arguments("src/main.rs");
     }
 
-    /// The schema is written by hand next to the struct with the arguments, so they can drift
-    /// apart.
-    #[test]
-    fn every_spec_matches_the_arguments_its_tool_takes() {
-        let specs = specs();
-        assert_ne!(specs.len(), 0);
-
-        for spec in specs {
-            let mut arguments = example_arguments(&spec);
-            assert!(
-                create(spec.name, &json!(arguments).to_string()).is_ok(),
-                "{} rejects {arguments:?}",
-                spec.name
-            );
-
-            arguments.insert("unexpected".to_owned(), json!(1));
-            assert_invalid_arguments(spec.name, &json!(arguments).to_string());
-        }
-    }
-
-    #[test]
-    fn every_schema_is_strict() {
-        let specs = specs();
-        assert_ne!(specs.len(), 0);
-
-        for ToolSpec { parameters, .. } in specs {
-            let properties: Vec<&String> = properties(&parameters).keys().collect();
-            assert_eq!(parameters.get("required"), Some(&json!(properties)));
-            assert_eq!(parameters.get("additionalProperties"), Some(&json!(false)));
-        }
-    }
-
-    fn assert_invalid_arguments(name: &str, arguments: &str) {
-        let error = create(name, arguments).err();
+    fn assert_invalid_arguments(arguments: &str) {
+        let error = create("read", arguments).err();
 
         assert!(
             matches!(error, Some(ToolError::InvalidArguments(_))),
-            "{name} {arguments}: {error:?}"
+            "{error:?}"
         );
-    }
-
-    fn example_arguments(spec: &ToolSpec) -> Map<String, Value> {
-        properties(&spec.parameters)
-            .iter()
-            .map(|(name, property)| (name.clone(), example(property)))
-            .collect()
-    }
-
-    fn example(property: &Value) -> Value {
-        match property.get("type").and_then(Value::as_str) {
-            Some("string") => json!("text"),
-            other => panic!("no example for an argument of type {other:?}"),
-        }
-    }
-
-    fn properties(parameters: &Value) -> &Map<String, Value> {
-        parameters
-            .get("properties")
-            .and_then(Value::as_object)
-            .expect("the schema has no properties")
     }
 }

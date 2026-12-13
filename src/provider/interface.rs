@@ -29,8 +29,7 @@ pub trait Provider: Send {
 pub struct ToolSpec {
     pub name: &'static str,
     pub description: &'static str,
-    /// The JSON schema of the arguments. The API checks it in strict mode: `required` lists every
-    /// property and `additionalProperties` is `false`.
+    /// JSON Schema of the arguments. Each provider fits it to what its model service accepts.
     pub parameters: Value,
 }
 
