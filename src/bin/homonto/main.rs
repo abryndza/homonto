@@ -1,10 +1,10 @@
+mod agent_loop_channels;
 mod app;
 mod banner;
 mod chat_input;
 mod event_loop;
 mod history;
 mod keymap;
-mod reasoning_status;
 mod terminal;
 #[cfg(test)]
 mod test_support;
@@ -20,7 +20,7 @@ use ratatui::DefaultTerminal;
 use tokio::sync::mpsc;
 
 use crate::{
-    event_loop::AgentLoopChannels,
+    agent_loop_channels::AgentLoopChannels,
     terminal::{BracketedPaste, KeyboardEnhancement, MouseCapture},
 };
 
@@ -62,7 +62,7 @@ fn spawn_agent_loop(provider: Box<dyn Provider>) -> AgentLoopChannels {
     let (commands, command_receiver) = mpsc::channel(COMMAND_CAPACITY);
     let (event_sender, events) = mpsc::unbounded_channel();
     tokio::spawn(AgentLoop::new(provider, command_receiver, event_sender).run());
-    AgentLoopChannels { commands, events }
+    AgentLoopChannels::new(commands, events)
 }
 
 async fn run(terminal: &mut DefaultTerminal, agent_loop: AgentLoopChannels) -> io::Result<()> {

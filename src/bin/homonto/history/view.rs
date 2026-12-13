@@ -7,21 +7,15 @@ use ratatui::{
     widgets::{Paragraph, Widget, Wrap},
 };
 
-use crate::{
-    banner::Banner,
-    history::{entries::History, queue::push_queued_lines},
-};
+use crate::{banner::Banner, history::entries::History};
 
-impl Widget for &mut History {
+impl Widget for &History {
     fn render(self, area: Rect, buf: &mut Buffer) {
         // Wraps the whole history on every frame, so a frame costs more the longer the
         // conversation grows. Accepted for now: wrapping only the entries in view is #145.
         let paragraph = self.paragraph();
-        let newest_top = newest_top(&paragraph, area);
-        let top = u16::try_from(self.window_top(newest_top)).unwrap_or(u16::MAX);
+        let top = scroll_top(&paragraph, area);
         paragraph.scroll((top, 0)).render(area, buf);
-        self.height = area.height;
-        self.newest_top = newest_top;
     }
 }
 
@@ -38,7 +32,7 @@ impl History {
         self.banner.is_playing()
     }
 
-    /// Where the banner horse is on screen when the history is drawn in `area`. `None` while
+    /// Where the banner horse is on screen when the history is drawn in `area`. `None` once
     /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
     pub(crate) fn horse_area(&self, area: Rect) -> Option<Rect> {
         let banner_width = self.banner.lines().iter().map(Line::width).max();
@@ -46,8 +40,7 @@ impl History {
             return None;
         }
 
-        let newest_top = newest_top(&self.paragraph(), area);
-        let top = u16::try_from(self.window_top(newest_top)).unwrap_or(u16::MAX);
+        let top = scroll_top(&self.paragraph(), area);
         let horse = Banner::HORSE_AREA;
         let hidden_rows = top.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
@@ -65,29 +58,29 @@ impl History {
     }
 
     fn paragraph(&self) -> Paragraph<'_> {
-        let mut lines: Vec<Line> = self
+        let lines: Vec<Line> = self
             .entries
             .iter()
             .flat_map(|entry| entry.lines(&self.banner))
             .collect();
-        push_queued_lines(&self.queued, &mut lines);
         Paragraph::new(lines).wrap(Wrap { trim: false })
     }
 }
 
-/// The first row of the window in `area` that ends with the newest line.
-fn newest_top(paragraph: &Paragraph, area: Rect) -> usize {
-    paragraph
+/// How many lines scroll out at the top to keep the newest one in view.
+fn scroll_top(paragraph: &Paragraph, area: Rect) -> u16 {
+    let overflow = paragraph
         .line_count(area.width)
-        .saturating_sub(usize::from(area.height))
+        .saturating_sub(usize::from(area.height));
+    u16::try_from(overflow).unwrap_or(u16::MAX)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        history::test_support::{history_with_messages, render},
-        test_support::{render_to_text, rows},
+        history::test_support::{history_with_messages, render, rows},
+        test_support::render_to_text,
     };
 
     #[test]
@@ -108,9 +101,9 @@ mod tests {
 
     #[test]
     fn keeps_the_newest_message_in_view() {
-        let mut history = history_with_messages(10);
+        let history = history_with_messages(10);
 
-        let screen = render(&mut history, 3);
+        let screen = render(&history, 3);
 
         assert!(screen.contains("message 9"));
         assert!(!screen.contains("message 0"));
@@ -121,7 +114,7 @@ mod tests {
         let mut history = History::default();
         history.push_user_message("one\ntwo\nthree\nfour".to_owned());
 
-        let screen = render_to_text(&mut history, 8, 3);
+        let screen = render_to_text(&history, 8, 3);
 
         assert_eq!(rows(&screen, 8), ["  three", "  four", ""]);
     }
@@ -131,7 +124,7 @@ mod tests {
         let mut history = History::default();
         history.push_user_message("one two three four five six".to_owned());
 
-        let screen = render_to_text(&mut history, 10, 3);
+        let screen = render_to_text(&history, 10, 3);
 
         assert_eq!(rows(&screen, 10), ["three four", "five six", ""]);
     }
