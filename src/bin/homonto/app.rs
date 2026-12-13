@@ -14,8 +14,11 @@ use ratatui::{
 use crate::{
     chat_input::ChatInput,
     history::History,
-    keymap::{self, Command},
+    keymap::{self, Command, Wheel},
 };
+
+/// How far one turn of the mouse wheel scrolls the history.
+const WHEEL_ROWS: usize = 3;
 
 /// What the event loop has to do after the app handled an event.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,6 +41,14 @@ impl App {
             Some(Command::Submit) => self.submit(),
             Some(Command::InsertNewline) => {
                 self.chat_input.insert_newline();
+                None
+            }
+            Some(Command::ScrollPageUp) => {
+                self.history.scroll_page_up();
+                None
+            }
+            Some(Command::ScrollPageDown) => {
+                self.history.scroll_page_down();
                 None
             }
             None => {
@@ -68,8 +79,16 @@ impl App {
     }
 
     /// `area` is the whole screen, as the app was last drawn in it. A click on the banner
-    /// horse plays one of its animations.
+    /// horse plays one of its animations; the wheel scrolls the history.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
+        match keymap::wheel(mouse) {
+            Some(Wheel::Up) => self.history.scroll_up(WHEEL_ROWS),
+            Some(Wheel::Down) => self.history.scroll_down(WHEEL_ROWS),
+            None => self.click(mouse, area, now),
+        }
+    }
+
+    fn click(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
         let Some(position) = keymap::click(mouse) else {
             return;
         };
@@ -114,7 +133,7 @@ impl App {
     }
 }
 
-impl Widget for &App {
+impl Widget for &mut App {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let [history, chat_input] = self.layout(area);
 
@@ -125,16 +144,16 @@ impl Widget for &App {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::KeyCode;
+    use crossterm::event::{KeyCode, MouseEventKind};
 
     use super::*;
     use crate::test_support::{
-        ctrl, key, left_click, render_to_buffer, render_to_text, shift, type_text,
+        ctrl, key, left_click, mouse, render_to_buffer, render_to_text, rows, shift, type_text,
     };
 
     #[test]
     fn chat_input_sits_below_history() {
-        let screen = render(&App::default());
+        let screen = render(&mut App::default());
 
         let history = screen
             .find("No messages yet")
@@ -151,7 +170,7 @@ mod tests {
 
         type_text(|key| assert_eq!(app.handle_key(key), None), "Hello");
 
-        assert!(render(&app).contains("Hello"));
+        assert!(render(&mut app).contains("Hello"));
     }
 
     #[test]
@@ -161,7 +180,7 @@ mod tests {
 
         app.handle_key(key(KeyCode::Enter));
 
-        let screen = render(&app);
+        let screen = render(&mut app);
         assert!(screen.contains("› Hello"));
         assert!(screen.contains("Type a message"));
     }
@@ -198,7 +217,7 @@ mod tests {
         app.handle_agent_event(AgentEvent::QueuedMessagesSent(vec!["Again".to_owned()]));
         app.handle_agent_event(AgentEvent::TextChunk("Second".to_owned()));
 
-        let screen = render(&app);
+        let screen = render(&mut app);
         let first = screen.find("First").expect("no first answer");
         let message = screen.find("› Again").expect("no queued message");
         let second = screen.find("Second").expect("no second answer");
@@ -213,7 +232,7 @@ mod tests {
 
         app.handle_agent_event(AgentEvent::TurnCancelled);
 
-        assert!(!render(&app).contains("Unfinished"));
+        assert!(!render(&mut app).contains("Unfinished"));
     }
 
     #[test]
@@ -242,7 +261,7 @@ mod tests {
 
         app.handle_paste("first\rsecond");
 
-        let screen = render(&app);
+        let screen = render(&mut app);
         assert!(screen.contains("first"));
         assert!(screen.contains("second"));
         assert!(screen.contains("No messages yet"));
@@ -251,12 +270,12 @@ mod tests {
     #[test]
     fn clicking_the_horse_plays_an_animation() {
         let mut app = App::default();
-        let still = render_buffer(&app);
+        let still = render_buffer(&mut app);
 
         app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
 
         assert!(app.is_animating());
-        assert_ne!(render_buffer(&app), still);
+        assert_ne!(render_buffer(&mut app), still);
     }
 
     #[test]
@@ -281,9 +300,43 @@ mod tests {
         assert!(!app.is_animating());
     }
 
+    #[test]
+    fn page_up_and_page_down_scroll_the_history() {
+        let mut app = app_with_messages(10);
+        let newest = render(&mut app);
+
+        app.handle_key(key(KeyCode::PageUp));
+        let older = render(&mut app);
+        app.handle_key(key(KeyCode::PageDown));
+
+        assert!(!older.contains("message 9"), "{older}");
+        assert_eq!(render(&mut app), newest);
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_history_by_three_lines() {
+        let mut app = app_with_messages(10);
+        let newest = screen_rows(&mut app);
+
+        app.handle_mouse(
+            mouse(MouseEventKind::ScrollUp, 6, 3),
+            SCREEN,
+            Instant::now(),
+        );
+        let older = screen_rows(&mut app);
+        app.handle_mouse(
+            mouse(MouseEventKind::ScrollDown, 6, 3),
+            SCREEN,
+            Instant::now(),
+        );
+
+        assert_eq!(older.get(3), newest.first());
+        assert_eq!(screen_rows(&mut app), newest);
+    }
+
     const SCREEN: Rect = Rect::new(0, 0, 60, 12);
 
-    fn render_buffer(app: &App) -> Buffer {
+    fn render_buffer(app: &mut App) -> Buffer {
         render_to_buffer(app, SCREEN)
     }
 
@@ -296,7 +349,19 @@ mod tests {
         assert_eq!(app.handle_key(key), None);
     }
 
-    fn render(app: &App) -> String {
+    fn render(app: &mut App) -> String {
         render_to_text(app, 30, 10)
+    }
+
+    fn screen_rows(app: &mut App) -> Vec<String> {
+        rows(&render(app), 30)
+    }
+
+    fn app_with_messages(count: usize) -> App {
+        let mut app = App::default();
+        for number in 0..count {
+            send(&mut app, &format!("message {number}"));
+        }
+        app
     }
 }

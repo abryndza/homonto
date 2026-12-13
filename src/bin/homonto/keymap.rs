@@ -11,6 +11,16 @@ pub(crate) enum Command {
     Submit,
     /// Shift+Enter, or Ctrl+J in terminals that send Shift+Enter as Enter.
     InsertNewline,
+    /// `PageUp`.
+    ScrollPageUp,
+    /// `PageDown`.
+    ScrollPageDown,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Wheel {
+    Up,
+    Down,
 }
 
 /// `None` means the key is no shortcut, so it goes on to the chat input.
@@ -27,6 +37,8 @@ pub(crate) fn command(key: KeyEvent) -> Option<Command> {
         KeyCode::Char('j') if ctrl => Some(Command::InsertNewline),
         KeyCode::Enter if shift => Some(Command::InsertNewline),
         KeyCode::Enter => Some(Command::Submit),
+        KeyCode::PageUp => Some(Command::ScrollPageUp),
+        KeyCode::PageDown => Some(Command::ScrollPageDown),
         _ => None,
     }
 }
@@ -36,6 +48,19 @@ pub(crate) fn command(key: KeyEvent) -> Option<Command> {
 pub(crate) fn click(mouse: MouseEvent) -> Option<Position> {
     let is_left_click = mouse.kind == MouseEventKind::Down(MouseButton::Left);
     is_left_click.then(|| Position::new(mouse.column, mouse.row))
+}
+
+/// `None` for any mouse event but a turn of the wheel up or down.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other mouse event is no turn of the wheel"
+)]
+pub(crate) const fn wheel(mouse: MouseEvent) -> Option<Wheel> {
+    match mouse.kind {
+        MouseEventKind::ScrollUp => Some(Wheel::Up),
+        MouseEventKind::ScrollDown => Some(Wheel::Down),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -71,6 +96,44 @@ mod tests {
     #[test]
     fn plain_j_is_no_shortcut() {
         assert_eq!(command(key(KeyCode::Char('j'))), None);
+    }
+
+    #[test]
+    fn page_up_scrolls_a_page_up() {
+        assert_eq!(command(key(KeyCode::PageUp)), Some(Command::ScrollPageUp));
+    }
+
+    #[test]
+    fn page_down_scrolls_a_page_down() {
+        assert_eq!(
+            command(key(KeyCode::PageDown)),
+            Some(Command::ScrollPageDown)
+        );
+    }
+
+    #[test]
+    fn the_wheel_turns_up_or_down() {
+        assert_eq!(
+            wheel(mouse(MouseEventKind::ScrollUp, 6, 3)),
+            Some(Wheel::Up)
+        );
+        assert_eq!(
+            wheel(mouse(MouseEventKind::ScrollDown, 6, 3)),
+            Some(Wheel::Down)
+        );
+    }
+
+    #[test]
+    fn other_mouse_events_are_no_wheel() {
+        let events = [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Moved,
+            MouseEventKind::ScrollLeft,
+        ];
+
+        for kind in events {
+            assert_eq!(wheel(mouse(kind, 6, 3)), None, "{kind:?} is a wheel");
+        }
     }
 
     #[test]
