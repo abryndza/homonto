@@ -18,6 +18,18 @@ async fn a_missing_file_is_a_tool_error_that_names_the_file() {
     assert!(message.contains("no/such/file.rs"), "{message}");
 }
 
+#[tokio::test]
+async fn a_huge_file_gives_only_its_beginning() {
+    let text = format!("a{}", "ą".repeat(200_000));
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/huge.txt");
+    tokio::fs::write(path, &text).await.unwrap();
+
+    let ToolOutput(output) = read(path).await.unwrap();
+
+    assert!(output.starts_with("aąą"));
+    assert!(output.len() < text.len(), "{} bytes", output.len());
+}
+
 async fn read(path: &str) -> ToolResult {
     let read = Box::new(Read { path: path.into() });
     read.execute().await
