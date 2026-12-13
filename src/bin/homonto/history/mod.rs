@@ -1,4 +1,3 @@
-mod answer;
 mod content;
 mod entries;
 #[cfg(test)]
