@@ -61,8 +61,9 @@ impl Drop for BracketedPaste {
     }
 }
 
-/// Makes the terminal report mouse clicks, so the banner horse can react to them. Most
-/// terminals then select text only with Shift held. Dropping it turns that off again.
+/// Makes the terminal report mouse clicks and the wheel, so the banner horse can react to clicks
+/// and the wheel can scroll the history. Most terminals then select text only with Shift held.
+/// Dropping it turns that off again.
 pub(crate) struct MouseCapture;
 
 impl MouseCapture {

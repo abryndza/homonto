@@ -8,6 +8,8 @@ pub(super) enum Content {
     NoMessages,
     UserMessage(String),
     Answer(String),
+    /// Where a cancelled turn stopped. It stands for the note the model gets.
+    Cancelled,
     Error(String),
 }
 
@@ -22,23 +24,33 @@ impl Content {
             Self::NoMessages => vec![Line::from("No messages yet".dark_gray())],
             Self::UserMessage(text) => message_lines(text).collect(),
             Self::Answer(text) => answer_lines(text).collect(),
+            Self::Cancelled => cancelled_lines(),
             Self::Error(message) => error_lines(message).collect(),
         }
     }
 }
 
-/// The message with a `›` before its first line, then a blank line to set it apart.
-fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
-    let text = message.lines().enumerate().map(|(index, line)| {
+/// The message, then a blank line to set it apart.
+pub(super) fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
+    prefixed_lines(message).chain([Line::default()])
+}
+
+/// The message with a `›` before its first line.
+pub(super) fn prefixed_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
+    message.lines().enumerate().map(|(index, line)| {
         let prefix = if index == 0 { "› " } else { "  " };
         Line::from(vec![prefix.dark_gray(), line.into()])
-    });
-    text.chain([Line::default()])
+    })
 }
 
 /// Plain text, then a blank line to set it apart.
 fn answer_lines(answer: &str) -> impl Iterator<Item = Line<'_>> {
     answer.lines().map(Line::from).chain([Line::default()])
+}
+
+/// Dimmed, then a blank line to set it apart.
+fn cancelled_lines() -> Vec<Line<'static>> {
+    vec![Line::from("⏹ Interrupted".dark_gray()), Line::default()]
 }
 
 /// In red, then a blank line to set it apart.
@@ -55,6 +67,6 @@ mod tests {
 
     #[test]
     fn shows_a_hint_when_empty() {
-        assert!(render(&History::default(), 3).contains("No messages yet"));
+        assert!(render(&mut History::default(), 3).contains("No messages yet"));
     }
 }
