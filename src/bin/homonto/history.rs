@@ -12,13 +12,16 @@ use crate::banner::Banner;
 
 const WRAP: Wrap = Wrap { trim: false };
 
-/// The banner, then the messages. Each entry remembers how many lines it wraps to, so a
-/// frame wraps only the entries in view.
+/// The banner, then the messages, then the queued messages. Each entry remembers how many
+/// lines it wraps to, so a frame wraps only the entries in view.
 pub(crate) struct History {
     banner: Banner,
     entries: Vec<Entry>,
     /// The sum of every entry's `line_count`, so a frame need not add them up.
     rows: usize,
+    /// Always `Content::QueuedMessages`. It stays below the entries, also below a streamed
+    /// answer that grows.
+    queued: Entry,
     /// The index of the answer that is still streaming. A message sent during the turn goes
     /// below it, so it need not be the last entry.
     streamed_answer: Option<usize>,
@@ -44,9 +47,11 @@ enum Content {
     /// Stands where the messages go until the first one arrives.
     NoMessages,
     UserMessage(String),
+    /// Sent during a turn, not in the conversation yet.
+    QueuedMessages(Vec<String>),
     Answer(String),
     /// Where a cancelled turn stopped. It stands for the note the model gets.
-    Interrupted,
+    Cancelled,
     Error(String),
 }
 
@@ -56,6 +61,11 @@ impl Default for History {
             banner: Banner::default(),
             entries: Vec::new(),
             rows: 0,
+            queued: Entry {
+                content: Content::QueuedMessages(Vec::new()),
+                start: 0,
+                line_count: 0,
+            },
             streamed_answer: None,
             width: 0,
             height: 0,
@@ -68,7 +78,37 @@ impl Default for History {
 }
 
 impl History {
-    pub(crate) fn push_user_message(&mut self, text: String) {
+    fn push_user_message(&mut self, text: String) {
+        self.drop_no_messages();
+        self.push(Content::UserMessage(text));
+    }
+
+    pub(crate) fn push_queued_message(&mut self, text: String) {
+        self.drop_no_messages();
+        if let Content::QueuedMessages(queued) = &mut self.queued.content {
+            queued.push(text);
+        }
+        self.count_queued_lines();
+    }
+
+    /// The messages joined the conversation in the order they were queued: they leave the
+    /// front of the queue and show as user messages.
+    pub(crate) fn push_sent_messages(&mut self, messages: Vec<String>) {
+        if let Content::QueuedMessages(queued) = &mut self.queued.content {
+            queued.drain(..messages.len().min(queued.len()));
+        }
+        self.count_queued_lines();
+
+        for text in messages {
+            self.push_user_message(text);
+        }
+    }
+
+    fn count_queued_lines(&mut self) {
+        self.queued.line_count = self.queued.content.line_count(&self.banner, self.width);
+    }
+
+    fn drop_no_messages(&mut self) {
         if let Some(Entry {
             content: Content::NoMessages,
             ..
@@ -76,7 +116,6 @@ impl History {
         {
             self.pop();
         }
-        self.push(Content::UserMessage(text));
     }
 
     /// Starts an answer, or adds `text` to the one that is streaming. Only the text from the
@@ -127,8 +166,8 @@ impl History {
         }
     }
 
-    pub(crate) fn push_interrupted(&mut self) {
-        self.push(Content::Interrupted);
+    pub(crate) fn push_cancelled(&mut self) {
+        self.push(Content::Cancelled);
     }
 
     pub(crate) fn push_error(&mut self, message: String) {
@@ -226,6 +265,7 @@ impl History {
             entry.line_count = entry.content.line_count(&self.banner, width);
             self.rows += entry.line_count;
         }
+        self.count_queued_lines();
     }
 
     /// The first row of the window `height` rows high that is in view.
@@ -236,7 +276,7 @@ impl History {
 
     /// The first row of the window that ends with the newest line.
     fn newest_window_top(&self, height: u16) -> usize {
-        self.rows.saturating_sub(usize::from(height))
+        (self.rows + self.queued.line_count).saturating_sub(usize::from(height))
     }
 
     /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
@@ -249,12 +289,19 @@ impl History {
 
         let mut lines = Vec::new();
         let mut in_view = self.entries.iter().skip(first);
+        // With the queue taller than the window, `top` may lie below the last entry.
         let hidden_rows = in_view.next().map_or(0, |entry| {
-            self.push_last_rows(entry, entry.start + entry.line_count - top, &mut lines)
+            let end = entry.start + entry.line_count;
+            self.push_last_rows(entry, end.saturating_sub(top), &mut lines)
+                + top.saturating_sub(end)
         });
         let bottom = top + usize::from(height);
         for entry in in_view.take_while(|entry| entry.start < bottom) {
             push_entry_lines(entry.content.lines(&self.banner), &mut lines);
+        }
+        // The queue takes no rows while it is empty, so a frame need not wrap it.
+        if self.queued.line_count > 0 {
+            push_entry_lines(self.queued.content.lines(&self.banner), &mut lines);
         }
         (lines, hidden_rows)
     }
@@ -301,8 +348,13 @@ impl Content {
             Self::Banner => Box::new(banner.lines().into_iter().chain([Line::default()])),
             Self::NoMessages => Box::new([Line::from("No messages yet".dark_gray())].into_iter()),
             Self::UserMessage(text) => Box::new(message_lines(text)),
+            Self::QueuedMessages(messages) => {
+                let mut lines = Vec::new();
+                push_queued_lines(messages, &mut lines);
+                Box::new(lines.into_iter())
+            }
             Self::Answer(text) => Box::new(answer_lines(text)),
-            Self::Interrupted => Box::new(interrupted_lines().into_iter()),
+            Self::Cancelled => Box::new(cancelled_lines().into_iter()),
             Self::Error(message) => Box::new(error_lines(message)),
         }
     }
@@ -334,8 +386,13 @@ impl Widget for &mut History {
     }
 }
 
-/// The message with a `›` before its first line, then a blank line to set it apart.
+/// The message, then a blank line to set it apart.
 fn message_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
+    prefixed_lines(message).chain([Line::default()])
+}
+
+/// The message with a `›` before its first line.
+fn prefixed_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     fn prefixed<'a>(prefix: &'static str, line: &'a str) -> Line<'a> {
         Line::from(vec![prefix.dark_gray(), line.into()])
     }
@@ -343,7 +400,23 @@ fn message_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     let mut text = message.lines();
     let first = text.next().map(|line| prefixed("› ", line));
     let rest = text.map(|line| prefixed("  ", line));
-    first.into_iter().chain(rest).chain([Line::default()])
+    first.into_iter().chain(rest)
+}
+
+/// Each message dimmed like a user message, then a hint under the last one.
+fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line<'a>>) {
+    let Some((last, others)) = messages.split_last() else {
+        return;
+    };
+
+    for message in others {
+        lines.extend(message_lines(message).map(Line::dark_gray));
+    }
+    lines.extend(prefixed_lines(last).map(Line::dark_gray));
+    lines.push(Line::from(
+        "  queued · Esc to interrupt and send now".dark_gray(),
+    ));
+    lines.push(Line::default());
 }
 
 /// The rows the lines of `text` wrap to, as part of an answer.
@@ -359,7 +432,7 @@ fn answer_lines(answer: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
 }
 
 /// Dimmed, then a blank line to set it apart.
-fn interrupted_lines() -> [Line<'static>; 2] {
+fn cancelled_lines() -> [Line<'static>; 2] {
     [Line::from("⏹ Interrupted".dark_gray()), Line::default()]
 }
 
@@ -716,6 +789,109 @@ mod tests {
         assert_eq!(rows(&screen, 30), ["", "network error", ""]);
         let buffer = render_to_buffer(&mut history, Rect::new(0, 0, 30, 3));
         assert_eq!(buffer[(0, 1)].fg, Color::Red);
+    }
+
+    #[test]
+    fn a_queued_message_shows_dimmed_with_a_hint_below() {
+        let mut history = History::default();
+        history.push_user_message("Hi".to_owned());
+        render_to_text(&mut history, 50, 4);
+
+        history.push_queued_message("Again".to_owned());
+
+        let screen = render_to_text(&mut history, 50, 4);
+        assert_eq!(
+            rows(&screen, 50),
+            [
+                "",
+                "› Again",
+                "  queued · Esc to interrupt and send now",
+                ""
+            ]
+        );
+        let buffer = render_to_buffer(&mut history, Rect::new(0, 0, 50, 4));
+        assert_eq!(buffer[(2, 1)].fg, Color::DarkGray);
+    }
+
+    #[test]
+    fn two_queued_messages_share_one_hint_under_the_last() {
+        let mut history = History::default();
+
+        history.push_queued_message("First".to_owned());
+        history.push_queued_message("Second".to_owned());
+
+        let screen = render_to_text(&mut history, 50, 5);
+        assert_eq!(
+            rows(&screen, 50),
+            [
+                "› First",
+                "",
+                "› Second",
+                "  queued · Esc to interrupt and send now",
+                ""
+            ]
+        );
+    }
+
+    #[test]
+    fn shows_the_end_of_a_queue_taller_than_the_screen() {
+        let mut history = History::default();
+        history.push_user_message("Hi".to_owned());
+
+        history.push_queued_message("First".to_owned());
+        history.push_queued_message("Second".to_owned());
+
+        let screen = render_to_text(&mut history, 50, 2);
+        assert_eq!(
+            rows(&screen, 50),
+            ["  queued · Esc to interrupt and send now", ""]
+        );
+    }
+
+    #[test]
+    fn queued_messages_stay_below_a_growing_answer() {
+        let mut history = History::default();
+        history.push_answer_chunk("Hel".to_owned());
+
+        history.push_queued_message("Again".to_owned());
+        history.push_answer_chunk("lo".to_owned());
+
+        let screen = render_to_text(&mut history, 50, 5);
+        assert_eq!(
+            rows(&screen, 50),
+            [
+                "Hello",
+                "",
+                "› Again",
+                "  queued · Esc to interrupt and send now",
+                ""
+            ]
+        );
+    }
+
+    #[test]
+    fn sent_messages_leave_the_queue_as_user_messages() {
+        let mut history = History::default();
+        history.push_queued_message("First".to_owned());
+        history.push_queued_message("Second".to_owned());
+        render_to_text(&mut history, 50, 5);
+
+        history.push_sent_messages(vec!["First".to_owned()]);
+
+        let screen = render_to_text(&mut history, 50, 5);
+        assert_eq!(
+            rows(&screen, 50),
+            [
+                "› First",
+                "",
+                "› Second",
+                "  queued · Esc to interrupt and send now",
+                ""
+            ]
+        );
+        let buffer = render_to_buffer(&mut history, Rect::new(0, 0, 50, 5));
+        assert_eq!(buffer[(2, 0)].fg, Color::Reset);
+        assert_eq!(buffer[(2, 2)].fg, Color::DarkGray);
     }
 
     #[test]
