@@ -6,7 +6,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use fake_azure::{API_KEY, FakeAzure, Scenario};
+use fake_azure::{API_KEY, FakeAzure, Reply, Scenario};
 use tui_test::{
     AutomaticRecording, AutomaticRecordingMode, Backend, KeyAction, OpenOptions, Operation,
     OperationResult, RunOptions, Session,
@@ -21,10 +21,20 @@ pub(crate) struct Tui {
 }
 
 impl Tui {
-    /// Starts homonto against a fake-azure without replies, so every request gets an error,
-    /// and waits until it has drawn the chat input.
+    /// Starts homonto against a fake-azure without replies: every request gets an error.
     pub(crate) fn start(cols: u16, rows: u16) -> Self {
-        let server = FakeAzure::start(Scenario::new([])).expect("the fake server did not start");
+        Self::answering([], cols, rows)
+    }
+
+    /// Starts homonto against a fake-azure that answers the requests with `replies`, in
+    /// order, and waits until it has drawn the chat input.
+    pub(crate) fn answering(
+        replies: impl IntoIterator<Item = Reply>,
+        cols: u16,
+        rows: u16,
+    ) -> Self {
+        let server =
+            FakeAzure::start(Scenario::new(replies)).expect("the fake server did not start");
         let session = Session::new(unique_session_name());
         let defaults = OpenOptions::default();
         session

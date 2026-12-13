@@ -6,6 +6,7 @@ use std::{
 
 use crossterm::event::Event;
 use futures_util::{Stream, StreamExt};
+use homonto::agent::AgentEvent;
 use tokio::{
     io::AsyncWrite,
     time::{self, Interval, MissedTickBehavior},
@@ -83,10 +84,7 @@ impl<W: AsyncWrite + Unpin> EventLoop<W> {
                         return Ok(());
                     }
                 }
-                // The history shows none of the agent loop's events yet.
-                event = self.agent_loop.next_event() => {
-                    event?;
-                }
+                event = self.agent_loop.next_event() => self.on_agent_event(event?),
                 flushed = self.screen.flush(), if !self.screen.is_flushed() => flushed?,
                 now = frames.tick(), if self.needs_frame() => self.draw(now.into_std())?,
             }
@@ -98,6 +96,11 @@ impl<W: AsyncWrite + Unpin> EventLoop<W> {
         self.app
             .handle_terminal_event(event, self.screen.area(), Instant::now())
             .map_or(Ok(Flow::Continue), |effect| self.apply(effect))
+    }
+
+    fn on_agent_event(&mut self, event: AgentEvent) {
+        self.app.handle_agent_event(event);
+        self.dirty = true;
     }
 
     /// While the terminal still takes the last frame, changes wait for the next one instead
