@@ -607,6 +607,22 @@ mod tests {
     }
 
     #[test]
+    fn a_view_scrolled_up_wraps_no_entry_below_it() {
+        let mut history = history_with_messages(20);
+        render(&mut history, 4);
+        history.scroll_page_up();
+
+        let wrapped = wrapped_entries_during(|| {
+            render(&mut history, 4);
+        });
+
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 16", "› message 17"].map(String::from))
+        );
+    }
+
+    #[test]
     fn page_down_shows_the_lines_a_screen_below() {
         let mut history = history_with_messages(10);
         render(&mut history, 4);
