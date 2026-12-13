@@ -121,6 +121,18 @@ mod tests {
     }
 
     #[test]
+    fn a_title_whose_closing_stars_two_chunks_split_shows_whole() {
+        let mut status = ReasoningStatus::default();
+        status.start_part();
+
+        status.push_chunk("**Calc*");
+        status.push_chunk("* rest");
+
+        let screen = render_to_text(&status, 40, 1);
+        assert!(screen.contains("• Calc "), "{screen}");
+    }
+
+    #[test]
     fn a_hidden_status_line_takes_no_row() {
         let mut status = ReasoningStatus::default();
         status.start();
