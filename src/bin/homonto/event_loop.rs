@@ -132,7 +132,7 @@ impl EventLoop {
     ) -> io::Result<()> {
         self.app.advance_animations(now);
         self.screen = terminal
-            .draw(|frame| frame.render_widget(&mut self.app, frame.area()))?
+            .draw(|frame| frame.render_widget(&self.app, frame.area()))?
             .area;
         self.dirty = false;
         Ok(())
