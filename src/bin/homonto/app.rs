@@ -16,6 +16,9 @@ use crate::{
 pub(crate) enum Effect {
     Quit,
     CopyToClipboard(String),
+    SendMessage(String),
+    /// Cancel the current response, if there is one.
+    Cancel,
 }
 
 #[derive(Default)]
@@ -29,7 +32,8 @@ impl App {
     pub(crate) fn handle(&mut self, input: Input, screen: Rect, now: Instant) -> Option<Effect> {
         match input {
             Input::Interrupt => return Some(self.interrupt()),
-            Input::Submit => self.submit(),
+            Input::Submit => return self.submit(),
+            Input::Cancel => return Some(Effect::Cancel),
             Input::InsertNewline => self.chat_input.insert_newline(),
             Input::Key(key) => self.chat_input.handle_key(key),
             Input::Paste(text) => self.chat_input.insert_text(&text),
@@ -74,10 +78,10 @@ impl App {
         }
     }
 
-    fn submit(&mut self) {
-        if let Some(text) = self.chat_input.take_text() {
-            self.history.push_user_message(text);
-        }
+    fn submit(&mut self) -> Option<Effect> {
+        let text = self.chat_input.take_text()?;
+        self.history.push_user_message(text.clone());
+        Some(Effect::SendMessage(text))
     }
 }
 
@@ -129,6 +133,34 @@ mod tests {
         let screen = render(&app);
         assert!(screen.contains("› Hello"));
         assert!(screen.contains("Type a message"));
+    }
+
+    #[test]
+    fn submit_sends_the_message_to_the_agent() {
+        let mut app = App::default();
+        type_hello(&mut app);
+
+        let effect = handle(&mut app, Input::Submit);
+
+        assert_eq!(effect, Some(Effect::SendMessage("Hello".to_owned())));
+    }
+
+    #[test]
+    fn submit_sends_nothing_when_the_input_is_empty() {
+        let mut app = App::default();
+
+        assert_eq!(handle(&mut app, Input::Submit), None);
+    }
+
+    #[test]
+    fn cancel_goes_to_the_agent_and_keeps_the_typed_text() {
+        let mut app = App::default();
+        type_hello(&mut app);
+
+        let effect = handle(&mut app, Input::Cancel);
+
+        assert_eq!(effect, Some(Effect::Cancel));
+        assert!(render(&app).contains("Hello"));
     }
 
     #[test]
