@@ -24,10 +24,10 @@ impl History {
         self.scrolled_top = (top < self.newest_top).then_some(top);
     }
 
-    /// The first row in view, when the window that ends with the newest line starts at
-    /// `newest_top`.
-    pub(super) fn window_top(&self, newest_top: usize) -> usize {
-        self.scrolled_top.map_or(newest_top, |top| top.min(newest_top))
+    /// The first row in view, when the window that ends with the newest line starts at row
+    /// `newest`.
+    pub(super) fn window_top(&self, newest: usize) -> usize {
+        self.scrolled_top.map_or(newest, |top| top.min(newest))
     }
 }
 
