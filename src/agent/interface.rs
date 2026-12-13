@@ -12,17 +12,12 @@ pub enum Command {
 #[derive(Debug)]
 pub enum AgentEvent {
     TextChunk(String),
-    /// The chunks after it belong to a new part of the reasoning summary.
-    ReasoningSummaryPartStarted,
     ReasoningSummaryChunk(String),
-    /// User messages joined the conversation, at the start of each request: the message that
-    /// starts a turn, or the queued messages.
-    MessagesSent(Vec<String>),
+    /// Queued messages joined the conversation.
+    QueuedMessagesSent(Vec<String>),
     /// After each completed request.
     Usage(Usage),
     TurnDone,
-    /// With queued messages the turn goes on: `MessagesSent` follows.
     TurnCancelled,
-    /// With queued messages the turn goes on: `MessagesSent` follows.
     TurnFailed(ProviderError),
 }
