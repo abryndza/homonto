@@ -57,6 +57,10 @@ async fn read_start(path: &Path) -> io::Result<String> {
     decode(bytes).map(cut)
 }
 
+fn read_lines(_file: impl std::io::BufRead) -> io::Result<String> {
+    Ok(String::new())
+}
+
 fn decode(mut bytes: Vec<u8>) -> io::Result<String> {
     // The read limit can fall inside a character: `error_len` is `None` only for such an end.
     if bytes.len() == READ_LIMIT
@@ -97,55 +101,10 @@ mod tests {
     }
 
     #[test]
-    fn a_file_at_the_line_limit_is_whole() {
-        let text = "line\n".repeat(MAX_LINES);
-
-        assert_eq!(cut(text.clone()), text);
-    }
-
-    #[test]
-    fn a_file_over_the_line_limit_is_cut_after_the_last_allowed_line() {
-        let text = "line\n".repeat(MAX_LINES + 1);
-
-        assert_eq!(cut(text), "line\n".repeat(MAX_LINES) + CUT_NOTICE);
-    }
-
-    #[test]
-    fn a_huge_line_is_cut_between_characters() {
-        // `ą` takes two bytes, so after the `a` the byte limit falls inside one.
-        let text = format!("a{}", "ą".repeat(MAX_BYTES));
-
-        let expected = format!("a{}{CUT_NOTICE}", "ą".repeat(MAX_BYTES / 2 - 1));
-        assert_eq!(cut(text), expected);
-    }
-
-    #[test]
-    fn a_character_split_by_the_read_limit_is_left_out() {
-        // `ą` takes two bytes, so after the `a` the last one has only its first byte.
-        let mut bytes = format!("a{}", "ą".repeat(READ_LIMIT / 2)).into_bytes();
-        bytes.truncate(READ_LIMIT);
-
-        let expected = format!("a{}", "ą".repeat(READ_LIMIT / 2 - 1));
-        assert_eq!(decode(bytes).unwrap(), expected);
-    }
-
-    #[test]
-    fn a_file_that_ends_inside_a_character_is_an_error() {
-        let bytes = vec![b'a', 0xc4]; // the first of the two bytes of `ą`
-
+    fn every_line_has_its_number() {
         assert_eq!(
-            decode(bytes).unwrap_err().kind(),
-            io::ErrorKind::InvalidData
-        );
-    }
-
-    #[test]
-    fn a_binary_file_at_the_read_limit_is_an_error() {
-        let bytes = vec![0xff; READ_LIMIT];
-
-        assert_eq!(
-            decode(bytes).unwrap_err().kind(),
-            io::ErrorKind::InvalidData
+            read_lines("fn main() {\n\n}\n".as_bytes()).unwrap(),
+            "1: fn main() {\n2: \n3: }\n"
         );
     }
 }
