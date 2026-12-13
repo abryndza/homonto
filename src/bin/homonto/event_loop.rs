@@ -129,7 +129,10 @@ mod tests {
     use futures_util::stream;
     use homonto::agent::Command;
     use ratatui::{Viewport, layout::Rect};
-    use tokio::{io::duplex, time::timeout};
+    use tokio::{
+        io::{AsyncReadExt, duplex},
+        time::timeout,
+    };
 
     use super::*;
     use crate::test_support::{agent_loop_with_room_for, ctrl, key};
@@ -223,18 +226,25 @@ mod tests {
     #[tokio::test]
     async fn quitting_writes_the_last_frame_to_the_end() {
         let (agent_loop, _unread_commands, _events) = agent_loop_with_room_for(1);
-        let mut output = Vec::new();
-        let mut screen = Screen::new(&mut output, VIEWPORT).unwrap();
-        screen.draw("Last frame").unwrap();
+        let (output, mut terminal) = duplex(4);
+        let mut screen = Screen::new(output, VIEWPORT).unwrap();
+        screen.draw("Goodbye").unwrap();
 
         let quit = run(
             screen,
             terminal_events(vec![Event::Key(ctrl('c'))]),
             agent_loop,
         );
-        timeout(TIMEOUT, quit).await.unwrap().unwrap();
+        let mut received = String::new();
+        let (quit, read) = timeout(TIMEOUT, async {
+            tokio::join!(quit, terminal.read_to_string(&mut received))
+        })
+        .await
+        .expect("the event loop did not quit");
 
-        assert!(String::from_utf8(output).unwrap().contains("Last frame"));
+        quit.unwrap();
+        read.unwrap();
+        assert!(received.contains("Goodbye"), "got {received:?}");
     }
 
     const VIEWPORT: Viewport = Viewport::Fixed(Rect::new(0, 0, 40, 10));

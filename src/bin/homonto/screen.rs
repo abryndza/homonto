@@ -87,7 +87,7 @@ mod tests {
         let mut screen = Screen::new(Vec::new(), VIEWPORT).unwrap();
 
         screen.draw("Hello").unwrap();
-        assert!(screen.output.is_empty());
+        assert_eq!(written(&screen.output), "");
         assert!(!screen.is_flushed());
 
         screen.flush().await.unwrap();
