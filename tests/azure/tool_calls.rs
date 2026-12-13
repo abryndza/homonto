@@ -12,7 +12,7 @@ use crate::support::{answer, provider, start};
 async fn a_call_of_a_real_tool_can_be_run() {
     let arguments = received(r#"{"path":"src/main.rs"}"#).await;
 
-    let execution = tools_factory::create("read", arguments).unwrap();
+    let execution = tools_factory::create("read", &arguments).unwrap();
 
     assert_eq!(execution.describe(), "read src/main.rs");
 }
@@ -43,7 +43,7 @@ async fn every_kind_of_value_keeps_its_type() {
 async fn broken_arguments_are_a_tool_error_and_not_a_failed_response() {
     let arguments = received(r#"{"path":"src/ma"#).await;
 
-    let error = tools_factory::create("read", arguments).err();
+    let error = tools_factory::create("read", &arguments).err();
 
     assert!(
         matches!(error, Some(ToolError::InvalidArguments(_))),
