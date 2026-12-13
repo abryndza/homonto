@@ -742,6 +742,20 @@ mod tests {
     }
 
     #[test]
+    fn a_view_scrolled_up_wraps_no_queued_message() {
+        let mut history = history_with_messages(20);
+        history.push_queued_message("Again".to_owned());
+        render(&mut history, 4);
+        history.scroll_page_up();
+
+        let wrapped = wrapped_entries_during(|| {
+            render(&mut history, 4);
+        });
+
+        assert!(!wrapped.contains("› Again"), "{wrapped:?}");
+    }
+
+    #[test]
     fn sent_messages_leave_the_queue_as_user_messages() {
         let mut history = History::default();
         history.push_queued_message("First".to_owned());
