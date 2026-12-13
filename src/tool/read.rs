@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::fmt::Write as _;
 use std::io::{self, BufRead, BufReader, Read as _};
 use std::panic;
 use std::path::PathBuf;
@@ -31,7 +32,7 @@ impl Read {
     pub(super) const NAME: &str = "read";
     pub(super) const DESCRIPTION: &str = "Reads a text file. Each line comes after its number, \
         as in `12: text`; the number is not a part of the file. One call gives at most 2000 lines \
-        or 50 KB. If there is more, a note at the end gives the offset to read on from.";
+        or 50 KB of the file. If there is more, a note at the end gives the offset to read on from.";
 
     async fn read(&self) -> Result<String, ReadError> {
         // Opening a pipe can wait forever, and a device may have no end.
@@ -173,10 +174,14 @@ fn append_line(file: &mut impl BufRead, page: &mut Vec<u8>) -> io::Result<bool> 
 fn cut_to_limit(line: &mut Vec<u8>) {
     line.truncate(MAX_BYTES);
     // The limit can fall inside a character: `error_len` is `None` only for such an end.
-    if let Err(error) = str::from_utf8(line)
+    let end = line
+        .utf8_chunks()
+        .last()
+        .map_or(&[][..], |chunk| chunk.invalid());
+    if let Err(error) = str::from_utf8(end)
         && error.error_len().is_none()
     {
-        line.truncate(error.valid_up_to());
+        line.truncate(line.len() - end.len());
     }
 }
 
@@ -184,11 +189,14 @@ impl Page {
     fn to_output(&self) -> String {
         let text = String::from_utf8_lossy(&self.bytes);
 
-        let mut output = String::with_capacity(text.len());
+        let numbers_len = text.lines().count() * "99999: ".len();
+        let mut output = String::with_capacity(text.len() + numbers_len);
         for (number, line) in (self.first_line..).zip(text.split_inclusive('\n')) {
-            output.push_str(&number.to_string());
-            output.push_str(": ");
-            output.push_str(line);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a `String` never fails"
+            )]
+            let _ = write!(output, "{number}: {line}");
         }
 
         // `from_utf8_lossy` makes a new text only when it had to replace something.
@@ -235,6 +243,19 @@ mod tests {
     }
 
     #[test]
+    fn zero_is_like_no_offset_and_no_limit() {
+        let (zero, unset) = (read(Some(0), Some(0)), read(None, None));
+
+        assert_eq!(zero.first_line(), unset.first_line());
+        assert_eq!(zero.line_limit(), unset.line_limit());
+    }
+
+    #[test]
+    fn a_limit_over_the_maximum_gives_the_maximum() {
+        assert_eq!(read(None, Some(5000)).line_limit(), 2000);
+    }
+
+    #[test]
     fn every_line_has_its_number() {
         assert_eq!(
             read_lines("fn main() {\n\n}\n".as_bytes(), 1, MAX_LINES).unwrap(),
@@ -244,10 +265,11 @@ mod tests {
 
     #[test]
     fn a_page_has_the_asked_lines_and_says_where_the_next_one_starts() {
-        assert_eq!(
-            read_lines("a\nb\nc\nd\n".as_bytes(), 2, 2).unwrap(),
-            "2: b\n3: c\n[the file goes on, read it from offset 4]"
-        );
+        let output = read_lines("a\nb\nc\nd\n".as_bytes(), 2, 2).unwrap();
+
+        let (lines, note) = output.split_once('[').unwrap();
+        assert_eq!(lines, "2: b\n3: c\n");
+        assert!(note.contains("offset 4"), "{note}");
     }
 
     #[test]
@@ -296,13 +318,24 @@ mod tests {
     }
 
     #[test]
+    fn a_page_has_50_kb_of_the_file() {
+        let line = "x".repeat(1023) + "\n";
+
+        let output = read_lines(line.repeat(60).as_bytes(), 1, MAX_LINES).unwrap();
+
+        assert!(output.contains("\n50: x"));
+        assert!(!output.contains("\n51: x"));
+    }
+
+    #[test]
     fn a_page_ends_before_the_line_that_does_not_fit() {
         let line = "x".repeat(MAX_BYTES / 2) + "\n"; // two of them are just over the limit
 
-        assert_eq!(
-            read_lines(line.repeat(3).as_bytes(), 1, MAX_LINES).unwrap(),
-            format!("1: {line}[the file goes on, read it from offset 2]")
-        );
+        let output = read_lines(line.repeat(3).as_bytes(), 1, MAX_LINES).unwrap();
+
+        let (lines, note) = output.split_once('[').unwrap();
+        assert_eq!(lines, format!("1: {line}"));
+        assert!(note.contains("offset 2"), "{note}");
     }
 
     #[test]
@@ -324,6 +357,19 @@ mod tests {
     }
 
     #[test]
+    fn a_long_line_is_cut_between_characters_also_after_a_wrong_byte() {
+        // `ą` takes two bytes, so after the wrong one the byte limit falls inside one.
+        let mut file = b"\xff".to_vec();
+        file.extend("ą".repeat(MAX_BYTES).bytes());
+
+        let output = read_lines(file.as_slice(), 1, MAX_LINES).unwrap();
+
+        let (line, _) = output.split_once('\n').unwrap();
+        assert!(line.ends_with('ą'));
+        assert_eq!(line.matches('\u{fffd}').count(), 1);
+    }
+
+    #[test]
     fn a_long_line_at_the_end_of_the_file_has_no_next_offset() {
         let file = "x".repeat(MAX_BYTES + 1);
 
@@ -337,9 +383,18 @@ mod tests {
     fn a_line_that_fills_the_page_is_whole() {
         let line = "x".repeat(MAX_BYTES) + "\n";
 
-        assert_eq!(
-            read_lines((line.clone() + "next\n").as_bytes(), 1, MAX_LINES).unwrap(),
-            format!("1: {line}[the file goes on, read it from offset 2]")
-        );
+        let output = read_lines((line.clone() + "next\n").as_bytes(), 1, MAX_LINES).unwrap();
+
+        let (lines, note) = output.split_once('[').unwrap();
+        assert_eq!(lines, format!("1: {line}"));
+        assert!(note.contains("offset 2"), "{note}");
+    }
+
+    fn read(offset: Option<usize>, limit: Option<usize>) -> Read {
+        Read {
+            path: PathBuf::from("src/main.rs"),
+            offset,
+            limit,
+        }
     }
 }

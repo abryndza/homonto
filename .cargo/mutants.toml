@@ -14,4 +14,6 @@ exclude_re = [
     # three bytes or with the BOM alone. No event fits in that, so the events stay the same.
     'replace < with <= in SseParser::skip_bom',
     'replace && with \|\| in SseParser::skip_bom',
+    # They only change the capacity reserved for the output, the text stays the same.
+    'replace (\+|\*) with .* in Page::to_output',
 ]

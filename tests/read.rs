@@ -20,23 +20,6 @@ async fn offset_and_limit_choose_the_lines() {
 }
 
 #[tokio::test]
-async fn zero_is_like_no_offset_and_no_limit() {
-    let path = file("zeros.txt", b"a\nb\n").await;
-
-    assert_eq!(read_page(&path, 0, 0).await, read(&path).await);
-}
-
-#[tokio::test]
-async fn a_limit_over_the_maximum_gives_the_maximum() {
-    let path = file("many_lines.txt", &b"a\n".repeat(2001)).await;
-
-    let ToolOutput(output) = read_page(&path, 1, 5000).await.unwrap();
-
-    assert!(output.contains("\n2000: a\n"));
-    assert!(!output.contains("\n2001: a\n"));
-}
-
-#[tokio::test]
 async fn a_device_without_an_end_is_an_error() {
     assert!(read("/dev/zero").await.is_err());
 }
