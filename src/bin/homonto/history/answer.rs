@@ -63,8 +63,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        history::test_support::{history_with_messages, render, rows, wrapped_entries_during},
-        test_support::{render_to_buffer, render_to_text},
+        history::test_support::{history_with_messages, render, wrapped_entries_during},
+        test_support::{render_to_buffer, render_to_text, rows},
     };
 
     #[test]

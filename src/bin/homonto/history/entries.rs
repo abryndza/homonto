@@ -12,6 +12,11 @@ pub(crate) struct History {
     pub(super) streamed_answer: Option<usize>,
     /// The width every entry's `line_count` is for.
     pub(super) width: u16,
+    /// The height of the last frame: one page of scrolling.
+    pub(super) height: u16,
+    /// The first row of the window. `None` while the view is at the bottom: it then follows
+    /// the newest line.
+    pub(super) scrolled_top: Option<usize>,
 }
 
 pub(super) struct Entry {
@@ -27,6 +32,8 @@ impl Default for History {
             rows: 0,
             streamed_answer: None,
             width: 0,
+            height: 0,
+            scrolled_top: None,
         };
         history.push(Content::Banner);
         history.push(Content::NoMessages);
@@ -81,8 +88,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        history::test_support::{history_with_messages, render, rows, wrapped_entries_during},
-        test_support::render_to_text,
+        history::test_support::{history_with_messages, render, wrapped_entries_during},
+        test_support::{render_to_text, rows},
     };
 
     #[test]

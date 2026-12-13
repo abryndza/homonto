@@ -29,15 +29,6 @@ pub(super) fn wrapped_entries_during(work: impl FnOnce()) -> BTreeSet<String> {
     WRAPPED_ENTRIES.take().into_iter().collect()
 }
 
-/// The screen's rows without the spaces that pad them to `width`.
-pub(super) fn rows(screen: &str, width: usize) -> Vec<String> {
-    let characters: Vec<char> = screen.chars().collect();
-    characters
-        .chunks(width)
-        .map(|row| row.iter().collect::<String>().trim_end().to_owned())
-        .collect()
-}
-
 pub(super) fn render(history: &mut History, height: u16) -> String {
     render_to_text(history, 30, height)
 }

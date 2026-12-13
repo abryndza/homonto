@@ -18,7 +18,8 @@ use crate::{
 impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
         self.wrap_to(area.width);
-        let top = self.newest_window_top(area.height);
+        self.height = area.height;
+        let top = self.window_top(area.height);
 
         let (lines, hidden_rows) = self.window(top);
         let scroll = u16::try_from(hidden_rows).unwrap_or(u16::MAX);
@@ -42,7 +43,7 @@ impl History {
         self.banner.is_playing()
     }
 
-    /// Where the banner horse is on screen when the history is drawn in `area`. `None` once
+    /// Where the banner horse is on screen when the history is drawn in `area`. `None` while
     /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
     pub(crate) fn horse_area(&mut self, area: Rect) -> Option<Rect> {
         let banner_width = self.banner.lines().iter().map(Line::width).max();
@@ -51,7 +52,7 @@ impl History {
         }
 
         self.wrap_to(area.width);
-        let top = u16::try_from(self.newest_window_top(area.height)).unwrap_or(u16::MAX);
+        let top = u16::try_from(self.window_top(area.height)).unwrap_or(u16::MAX);
         let horse = Banner::HORSE_AREA;
         let hidden_rows = top.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
@@ -69,7 +70,7 @@ impl History {
     }
 
     /// The first row of the window that ends with the newest line.
-    fn newest_window_top(&self, height: u16) -> usize {
+    pub(super) fn newest_window_top(&self, height: u16) -> usize {
         self.rows.saturating_sub(usize::from(height))
     }
 
@@ -132,8 +133,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        history::test_support::{history_with_messages, render, rows, wrapped_entries_during},
-        test_support::render_to_text,
+        history::test_support::{history_with_messages, render, wrapped_entries_during},
+        test_support::{render_to_text, rows},
     };
 
     #[test]
