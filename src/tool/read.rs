@@ -11,7 +11,7 @@ use crate::tool::{ToolError, ToolExecution, ToolOutput, ToolResult};
 
 const MAX_LINES: usize = 2000;
 /// A file can have one huge line, which the line limit would let through.
-const MAX_BYTES: usize = 256 * 1024;
+const MAX_BYTES: usize = 50 * 1024;
 /// One whole character (at most 4 bytes) over `MAX_BYTES`, to see that the file is longer.
 const READ_LIMIT: usize = MAX_BYTES + 4;
 const CUT_NOTICE: &str = "\n[cut: the file is longer than 2000 lines or 256 KB]";
@@ -57,7 +57,19 @@ async fn read_start(path: &Path) -> io::Result<String> {
     decode(bytes).map(cut)
 }
 
-fn read_lines(file: impl BufRead, offset: usize, limit: usize) -> io::Result<String> {
+#[derive(Debug, thiserror::Error)]
+enum ReadError {
+    #[error("{}", .0.kind())]
+    Io(#[from] io::Error),
+
+    #[error("binary file")]
+    Binary,
+
+    #[error("offset {offset} is past the end, the file has {lines} lines")]
+    PastEnd { offset: usize, lines: usize },
+}
+
+fn read_lines(file: impl BufRead, offset: usize, limit: usize) -> Result<String, ReadError> {
     read_page(file, offset, limit).map(|page| page.to_output())
 }
 
@@ -67,9 +79,13 @@ struct Page {
     next_line: Option<usize>,
 }
 
-fn read_page(mut file: impl BufRead, first_line: usize, limit: usize) -> io::Result<Page> {
-    for _ in 1..first_line {
-        file.skip_until(b'\n')?;
+fn read_page(mut file: impl BufRead, first_line: usize, limit: usize) -> Result<Page, ReadError> {
+    let skipped = skip_lines(&mut file, first_line - 1)?;
+    if first_line > 1 && is_at_end(&mut file)? {
+        return Err(ReadError::PastEnd {
+            offset: first_line,
+            lines: skipped,
+        });
     }
 
     let mut page = Page {
@@ -86,7 +102,21 @@ fn read_page(mut file: impl BufRead, first_line: usize, limit: usize) -> io::Res
         file.read_until(b'\n', &mut page.bytes)?;
         line += 1;
     }
+
+    if page.bytes.contains(&0) {
+        return Err(ReadError::Binary);
+    }
     Ok(page)
+}
+
+/// Returns how many lines it skipped: fewer than `count` when the file ends first.
+fn skip_lines(file: &mut impl BufRead, count: usize) -> io::Result<usize> {
+    for skipped in 0..count {
+        if file.skip_until(b'\n')? == 0 {
+            return Ok(skipped);
+        }
+    }
+    Ok(count)
 }
 
 fn is_at_end(file: &mut impl BufRead) -> io::Result<bool> {
@@ -197,5 +227,60 @@ mod tests {
         let error = read_lines(b"\x7fELF\x02\0\0".as_slice(), 1, MAX_LINES).unwrap_err();
 
         assert!(error.to_string().contains("binary"), "{error}");
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_are_replaced_and_the_note_says_so() {
+        // `za` and `port` around the ISO-8859-2 bytes of `żół`.
+        let output = read_lines(b"za\xbf\xf3\xb3\nport\n".as_slice(), 1, MAX_LINES).unwrap();
+
+        let (lines, note) = output.split_once('[').unwrap();
+        assert_eq!(lines, "1: za\u{fffd}\u{fffd}\u{fffd}\n2: port\n");
+        assert!(note.contains("not valid UTF-8"), "{note}");
+    }
+
+    #[test]
+    fn a_page_ends_before_the_line_that_does_not_fit() {
+        let line = "x".repeat(MAX_BYTES / 2) + "\n"; // two of them are just over the limit
+
+        assert_eq!(
+            read_lines(line.repeat(3).as_bytes(), 1, MAX_LINES).unwrap(),
+            format!("1: {line}[cut: to read on, use offset 2]")
+        );
+    }
+
+    #[test]
+    fn a_line_longer_than_a_page_is_cut_between_characters_and_the_next_one_can_be_read() {
+        // `ą` takes two bytes, so after the `a` the byte limit falls inside one.
+        let file = format!("a{}\nnext\n", "ą".repeat(MAX_BYTES));
+
+        let output = read_lines(file.as_bytes(), 1, MAX_LINES).unwrap();
+
+        let (line, notes) = output.split_once('\n').unwrap();
+        assert_eq!(line, format!("1: a{}", "ą".repeat(MAX_BYTES / 2 - 1)));
+        assert!(notes.contains("line 1 is longer"), "{notes}");
+        assert!(notes.contains("use offset 2"), "{notes}");
+        assert!(!notes.contains("UTF-8"), "{notes}");
+        assert_eq!(read_lines(file.as_bytes(), 2, MAX_LINES).unwrap(), "2: next\n");
+    }
+
+    #[test]
+    fn a_long_line_at_the_end_of_the_file_has_no_next_offset() {
+        let file = "x".repeat(MAX_BYTES + 1);
+
+        let output = read_lines(file.as_bytes(), 1, MAX_LINES).unwrap();
+
+        assert!(output.contains("line 1 is longer"), "{output}");
+        assert!(!output.contains("use offset"), "{output}");
+    }
+
+    #[test]
+    fn a_line_that_fills_the_page_is_whole() {
+        let file = "x".repeat(MAX_BYTES) + "\n";
+
+        assert_eq!(
+            read_lines(file.as_bytes(), 1, MAX_LINES).unwrap(),
+            format!("1: {file}")
+        );
     }
 }
