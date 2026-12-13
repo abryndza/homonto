@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::fmt::Write as _;
 use std::io::{self, BufRead, BufReader, Read as _};
 use std::panic;
 use std::path::PathBuf;
@@ -189,14 +188,11 @@ impl Page {
     fn to_output(&self) -> String {
         let text = String::from_utf8_lossy(&self.bytes);
 
-        let numbers_len = text.lines().count() * "99999: ".len();
-        let mut output = String::with_capacity(text.len() + numbers_len);
+        let mut output = String::with_capacity(text.len());
         for (number, line) in (self.first_line..).zip(text.split_inclusive('\n')) {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "writing to a `String` never fails"
-            )]
-            let _ = write!(output, "{number}: {line}");
+            output.push_str(&number.to_string());
+            output.push_str(": ");
+            output.push_str(line);
         }
 
         // `from_utf8_lossy` makes a new text only when it had to replace something.
@@ -233,11 +229,7 @@ mod tests {
 
     #[test]
     fn the_description_names_the_file() {
-        let read = Read {
-            path: PathBuf::from("src/main.rs"),
-            offset: None,
-            limit: None,
-        };
+        let read = read(None, None);
 
         assert_eq!(read.describe(), "read src/main.rs");
     }
