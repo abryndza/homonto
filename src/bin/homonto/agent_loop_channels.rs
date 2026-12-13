@@ -68,14 +68,13 @@ mod tests {
     #[tokio::test]
     async fn commands_wait_for_room_and_go_out_in_order() {
         let (mut agent_loop, mut commands, _events) = agent_loop_with_room_for(1);
-        let sent = ["first", "second", "third"].map(|text| Command::UserMessage(text.to_owned()));
-        for command in sent.clone() {
-            agent_loop.send(command);
+        for text in ["first", "second", "third"] {
+            agent_loop.send(message(text));
         }
 
         let received = async {
             let mut received = Vec::new();
-            while received.len() < sent.len() {
+            while received.len() < 3 {
                 received.extend(commands.recv().await);
             }
             received
@@ -85,7 +84,10 @@ mod tests {
             received = timeout(TIMEOUT, received) => received,
         };
 
-        assert_eq!(received.expect("the commands never arrived"), sent);
+        assert_eq!(
+            received.expect("the commands never arrived"),
+            [message("first"), message("second"), message("third")]
+        );
     }
 
     #[tokio::test]
@@ -122,5 +124,9 @@ mod tests {
         let event = timeout(TIMEOUT, agent_loop.next_event()).await;
 
         assert!(matches!(event, Ok(Err(_))), "got {event:?}");
+    }
+
+    fn message(text: &str) -> Command {
+        Command::UserMessage(text.to_owned())
     }
 }
