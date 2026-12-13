@@ -989,6 +989,7 @@ dependencies = [
  "globset",
  "ignore",
  "ratatui",
+ "ratatui-crossterm",
  "ratatui-textarea",
  "reqwest",
  "serde",
