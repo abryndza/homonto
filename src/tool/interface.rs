@@ -7,6 +7,8 @@ pub trait ToolExecution: Send {
     /// have many lines: only the front end knows how much fits on the screen.
     fn describe(&self) -> String;
 
+    /// Consumes the call, so running it twice doesn't compile: a second run would repeat what the
+    /// tool does, e.g. a command. It is a `Box`, since a `dyn` value can't be moved without one.
     async fn execute(self: Box<Self>) -> ToolResult;
 }
 
