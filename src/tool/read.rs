@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -57,8 +57,17 @@ async fn read_start(path: &Path) -> io::Result<String> {
     decode(bytes).map(cut)
 }
 
-fn read_lines(_file: impl std::io::BufRead) -> io::Result<String> {
-    Ok(String::new())
+fn read_lines(mut file: impl BufRead, _offset: usize, _limit: usize) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+
+    let mut output = String::new();
+    for (index, line) in String::from_utf8_lossy(&bytes).split_inclusive('\n').enumerate() {
+        output.push_str(&(index + 1).to_string());
+        output.push_str(": ");
+        output.push_str(line);
+    }
+    Ok(output)
 }
 
 fn decode(mut bytes: Vec<u8>) -> io::Result<String> {
@@ -103,8 +112,24 @@ mod tests {
     #[test]
     fn every_line_has_its_number() {
         assert_eq!(
-            read_lines("fn main() {\n\n}\n".as_bytes()).unwrap(),
+            read_lines("fn main() {\n\n}\n".as_bytes(), 1, MAX_LINES).unwrap(),
             "1: fn main() {\n2: \n3: }\n"
+        );
+    }
+
+    #[test]
+    fn a_page_has_the_asked_lines_and_says_where_the_next_one_starts() {
+        assert_eq!(
+            read_lines("a\nb\nc\nd\n".as_bytes(), 2, 2).unwrap(),
+            "2: b\n3: c\n[cut: to read on, use offset 4]"
+        );
+    }
+
+    #[test]
+    fn the_last_page_has_no_note() {
+        assert_eq!(
+            read_lines("a\nb\nc\nd".as_bytes(), 3, 2).unwrap(),
+            "3: c\n4: d"
         );
     }
 }
