@@ -9,7 +9,7 @@ exclude_re = [
     'replace \| with \^ in empty_textarea',
     # They write escape codes to the real terminal on the way out; a test sees no screen
     # change and can't read the terminal's mode.
-    '<impl Drop for (KeyboardEnhancement|BracketedPaste)>::drop',
+    '<impl Drop for (KeyboardEnhancement|BracketedPaste|HiddenCursor)>::drop',
     # Both only make the parser wait for more bytes when the stream starts with fewer than
     # three bytes or with the BOM alone. No event fits in that, so the events stay the same.
     'replace < with <= in SseParser::skip_bom',

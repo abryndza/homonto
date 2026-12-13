@@ -3,6 +3,7 @@
 use std::io::{self, stdout};
 
 use crossterm::{
+    cursor::{Hide, Show},
     event::{
         DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
         KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
@@ -79,5 +80,26 @@ impl Drop for MouseCapture {
     )]
     fn drop(&mut self) {
         let _ = execute!(stdout(), DisableMouseCapture);
+    }
+}
+
+/// Dropping it shows the cursor again. Ratatui hides the cursor for every frame, but the frames
+/// are drawn into memory, so what it writes to undo that never reaches the terminal.
+pub(crate) struct HiddenCursor;
+
+impl HiddenCursor {
+    pub(crate) fn enable() -> io::Result<Self> {
+        execute!(stdout(), Hide)?;
+        Ok(Self)
+    }
+}
+
+impl Drop for HiddenCursor {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "best-effort cleanup on the way out; there is nothing to do if it fails"
+    )]
+    fn drop(&mut self) {
+        let _ = execute!(stdout(), Show);
     }
 }
