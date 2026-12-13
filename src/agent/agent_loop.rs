@@ -120,6 +120,9 @@ fn push_messages(provider: &mut dyn Provider, messages: Vec<String>) {
 fn forward(events: &UnboundedSender<AgentEvent>, event: ModelEvent) {
     match event {
         ModelEvent::TextChunk(text) => send(events, AgentEvent::TextChunk(text)),
+        ModelEvent::ReasoningSummaryPartStarted => {
+            send(events, AgentEvent::ReasoningSummaryPartStarted);
+        }
         ModelEvent::ReasoningSummaryChunk(text) => {
             send(events, AgentEvent::ReasoningSummaryChunk(text));
         }
