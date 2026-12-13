@@ -43,6 +43,7 @@ async fn the_rest_of_a_huge_file_is_not_read() {
 }
 
 async fn read(path: &str) -> ToolResult {
-    let arguments = json!({ "path": path }).to_string();
-    tools_factory::create("read", &arguments)?.execute().await
+    tools_factory::create("read", json!({ "path": path }))?
+        .execute()
+        .await
 }

@@ -7,6 +7,9 @@ use serde_json::Value;
 
 /// Keeps the conversation in the form its model service needs, so each request adds only
 /// what is new since the last one. The conversation is append-only.
+///
+/// Every provider needs the tests in `tests/azure/tool_calls.rs`: the compiler can't check that the
+/// arguments of a tool call were unpacked correctly.
 #[async_trait]
 pub trait Provider: Send {
     fn push(&mut self, input: Input);
@@ -74,8 +77,10 @@ pub enum ConversationItem {
     ToolCall {
         call_id: String,
         name: String,
-        /// The arguments as the model wrote them: a JSON string, not yet parsed.
-        arguments: String,
+        /// A JSON object with the fields of the tool's schema, whatever form the API sends it in.
+        /// Not checked against the schema yet. Text that is not JSON comes as `Value::String`, so
+        /// the model gets a tool error instead of a failed turn.
+        arguments: Value,
     },
     ToolAnswer {
         call_id: String,

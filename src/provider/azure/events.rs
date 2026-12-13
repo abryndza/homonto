@@ -1,3 +1,5 @@
+use serde_json::Value;
+
 use crate::provider::azure::api::{ContentPart, OutputItem, StreamEvent};
 use crate::provider::azure::conversation::AzureConversation;
 use crate::provider::azure::error::api_error;
@@ -46,7 +48,8 @@ fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option
         } => ConversationItem::ToolCall {
             call_id,
             name,
-            arguments,
+            // Broken JSON is the model's mistake, so it goes on as text and ends as a tool error.
+            arguments: serde_json::from_str(&arguments).unwrap_or(Value::String(arguments)),
         },
         OutputItem::Reasoning { encrypted_content } => {
             conversation.push_reasoning(encrypted_content);
@@ -151,7 +154,7 @@ mod tests {
             Some(&ModelEvent::ItemCompleted(ConversationItem::ToolCall {
                 call_id: "call_1".to_owned(),
                 name: "read".to_owned(),
-                arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+                arguments: json!({"path": "src/main.rs"}),
             }))
         );
     }

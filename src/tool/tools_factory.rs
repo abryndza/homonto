@@ -4,6 +4,7 @@
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use crate::provider::ToolSpec;
 use crate::tool::read::Read;
@@ -13,8 +14,7 @@ pub fn specs() -> Vec<ToolSpec> {
     vec![spec::<Read>(Read::NAME, Read::DESCRIPTION)]
 }
 
-/// `arguments` is the JSON string the model wrote.
-pub fn create(name: &str, arguments: &str) -> Result<Box<dyn ToolExecution>, ToolError> {
+pub fn create(name: &str, arguments: Value) -> Result<Box<dyn ToolExecution>, ToolError> {
     match name {
         Read::NAME => parse::<Read>(arguments),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
@@ -40,11 +40,11 @@ fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpe
     }
 }
 
-fn parse<T>(arguments: &str) -> Result<Box<dyn ToolExecution>, ToolError>
+fn parse<T>(arguments: Value) -> Result<Box<dyn ToolExecution>, ToolError>
 where
     T: ToolExecution + DeserializeOwned + 'static,
 {
-    match serde_json::from_str::<T>(arguments) {
+    match serde_json::from_value::<T>(arguments) {
         Ok(execution) => Ok(Box::new(execution)),
         Err(error) => Err(ToolError::InvalidArguments(error.to_string())),
     }
@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn every_tool_the_model_knows_can_be_created() {
         for spec in specs() {
-            let error = create(spec.name, "{}").err();
+            let error = create(spec.name, json!({})).err();
 
             assert!(
                 !matches!(error, Some(ToolError::UnknownTool(_))),
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn a_read_call_becomes_an_execution_with_its_arguments() {
-        let execution = create("read", r#"{"path":"src/main.rs"}"#).unwrap();
+        let execution = create("read", json!({"path": "src/main.rs"})).unwrap();
 
         assert_eq!(execution.describe(), "read src/main.rs");
     }
@@ -101,27 +101,27 @@ mod tests {
     #[test]
     fn an_unknown_tool_is_an_error_that_names_it() {
         assert_eq!(
-            create("fly", "{}").err(),
+            create("fly", json!({})).err(),
             Some(ToolError::UnknownTool("fly".to_owned()))
         );
     }
 
     #[test]
     fn a_missing_argument_is_an_error() {
-        assert_invalid_arguments("{}");
+        assert_invalid_arguments(json!({}));
     }
 
     #[test]
     fn an_unexpected_argument_is_an_error() {
-        assert_invalid_arguments(r#"{"path":"src/main.rs","limit":10}"#);
+        assert_invalid_arguments(json!({"path": "src/main.rs", "limit": 10}));
     }
 
     #[test]
     fn arguments_that_are_not_json_are_an_error() {
-        assert_invalid_arguments("src/main.rs");
+        assert_invalid_arguments(json!("src/main.rs"));
     }
 
-    fn assert_invalid_arguments(arguments: &str) {
+    fn assert_invalid_arguments(arguments: Value) {
         let error = create("read", arguments).err();
 
         assert!(

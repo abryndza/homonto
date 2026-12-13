@@ -32,7 +32,7 @@ async fn a_streamed_answer_ends_with_its_items_and_usage() {
             ModelEvent::ItemCompleted(ConversationItem::ToolCall {
                 call_id: "call_1".to_owned(),
                 name: "read".to_owned(),
-                arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+                arguments: serde_json::json!({"path": "src/main.rs"}),
             }),
             ModelEvent::Completed { usage: usage() },
         ]
