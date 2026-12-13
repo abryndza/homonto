@@ -333,6 +333,10 @@ mod tests {
         render_to_buffer(app, SCREEN)
     }
 
+    fn handle_terminal_event(app: &mut App, event: &Event) -> Option<Effect> {
+        app.handle_terminal_event(event, SCREEN, Instant::now())
+    }
+
     fn send(app: &mut App, message: &str) {
         type_text(|key| drop_effect(app, key), message);
         app.handle_key(key(KeyCode::Enter));
