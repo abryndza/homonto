@@ -32,6 +32,7 @@ fn key_input(key: KeyEvent) -> Input {
         KeyCode::Char('j') if ctrl => Input::InsertNewline,
         KeyCode::Enter if shift => Input::InsertNewline,
         KeyCode::Enter => Input::Submit,
+        KeyCode::Esc => Input::Cancel,
         _ => Input::Key(key),
     }
 }
@@ -76,6 +77,11 @@ mod tests {
     #[test]
     fn ctrl_j_inserts_a_newline() {
         assert_eq!(press(ctrl('j')), Some(Input::InsertNewline));
+    }
+
+    #[test]
+    fn escape_cancels() {
+        assert_eq!(press(key(KeyCode::Esc)), Some(Input::Cancel));
     }
 
     #[test]

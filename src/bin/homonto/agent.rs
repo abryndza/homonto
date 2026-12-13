@@ -1,0 +1,85 @@
+//! The agent loop as the rest of the front end sees it: plain methods, no channels or tasks.
+
+use std::{env, io, path::Path};
+
+use homonto::{
+    agent::{AgentEvent, AgentLoop, Command},
+    provider::{ConfigError, ProviderKind, create_provider},
+};
+use tokio::sync::mpsc::{self, Sender, UnboundedReceiver};
+
+/// The agent loop takes commands also while a response streams, so they don't pile up.
+const COMMAND_CAPACITY: usize = 32;
+
+/// A running agent loop. Dropping it ends the loop.
+pub(crate) struct Agent {
+    commands: Sender<Command>,
+    events: UnboundedReceiver<AgentEvent>,
+}
+
+impl Agent {
+    /// Call it inside the Tokio runtime: the agent loop runs in a task of its own.
+    pub(crate) fn start() -> Result<Self, AgentError> {
+        let directory = env::current_dir().map_err(AgentError::WorkingDirectory)?;
+        let client = reqwest::Client::new();
+        let provider =
+            create_provider(ProviderKind::Azure, &client, system_prompt(&directory), &[])?;
+
+        let (commands, command_receiver) = mpsc::channel(COMMAND_CAPACITY);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the agent loop must not wait for the front end; the model's pace bounds it"
+        )]
+        let (event_sender, events) = mpsc::unbounded_channel();
+        tokio::spawn(AgentLoop::new(provider, command_receiver, event_sender).run());
+
+        Ok(Self { commands, events })
+    }
+
+    /// Starts a turn, or queues the message if one is running.
+    pub(crate) async fn send_message(&self, text: String) -> Result<(), AgentError> {
+        self.send(Command::UserMessage(text)).await
+    }
+
+    /// Does nothing if no response is streaming.
+    pub(crate) async fn cancel(&self) -> Result<(), AgentError> {
+        self.send(Command::Cancel).await
+    }
+
+    /// Waits for the next event. Dropping the future loses no event.
+    pub(crate) async fn next_event(&mut self) -> Result<AgentEvent, AgentError> {
+        self.events.recv().await.ok_or(AgentError::Stopped)
+    }
+
+    async fn send(&self, command: Command) -> Result<(), AgentError> {
+        let sent = self.commands.send(command).await;
+        sent.map_err(|_unsent| AgentError::Stopped)
+    }
+}
+
+fn system_prompt(directory: &Path) -> String {
+    format!(
+        "You are homonto, a coding agent running in the user's terminal.
+Operating system: {}
+Working directory: {}
+
+Help the user with software engineering tasks. Keep answers short and clear.
+You have no tools yet: you cannot read files or run commands. If you need to see a file or \
+         a command's output, ask the user to paste it.",
+        env::consts::OS,
+        directory.display(),
+    )
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum AgentError {
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+
+    #[error("cannot read the working directory: {0}")]
+    WorkingDirectory(#[source] io::Error),
+
+    /// The loop runs as long as `Agent` lives, so this means it panicked.
+    #[error("the agent loop stopped unexpectedly")]
+    Stopped,
+}

@@ -21,6 +21,8 @@ pub(crate) enum Input {
     Interrupt,
     /// Enter.
     Submit,
+    /// Escape: cancels the current response.
+    Cancel,
     /// Shift+Enter, or Ctrl+J in terminals that send Shift+Enter as Enter.
     InsertNewline,
     /// A key that is no shortcut, so it edits the text in the chat input.

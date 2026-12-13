@@ -1,3 +1,4 @@
+mod agent;
 mod app;
 mod components;
 mod event_loop;
@@ -5,29 +6,30 @@ mod terminal;
 #[cfg(test)]
 mod test_support;
 
-use std::{io, process::ExitCode};
+use std::{error::Error, process::ExitCode};
 
-use crate::terminal::Terminal;
+use crate::{agent::Agent, terminal::Terminal};
 
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => report(&error),
+        Err(error) => report(&*error),
     }
 }
 
 /// The terminal is restored when this returns.
-async fn run() -> io::Result<()> {
+async fn run() -> Result<(), Box<dyn Error>> {
+    let mut agent = Agent::start()?;
     let mut terminal = Terminal::open()?;
-    event_loop::run(&mut terminal).await
+    event_loop::run(&mut terminal, &mut agent).await
 }
 
 #[expect(
     clippy::print_stderr,
     reason = "the terminal is restored, so stderr is the only place left to tell the user"
 )]
-fn report(error: &io::Error) -> ExitCode {
+fn report(error: &dyn Error) -> ExitCode {
     eprintln!("error: {error}");
     ExitCode::FAILURE
 }

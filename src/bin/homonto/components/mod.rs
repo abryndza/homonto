@@ -1,4 +1,3 @@
-mod banner;
 mod chat_input;
 mod history;
 
