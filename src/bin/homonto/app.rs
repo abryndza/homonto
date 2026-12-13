@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyEvent, MouseEvent};
-use homonto::agent;
+use homonto::agent::{self, AgentEvent};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
@@ -41,6 +41,18 @@ impl App {
                 self.chat_input.handle_key(key);
                 None
             }
+        }
+    }
+
+    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+        match event {
+            AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
+            AgentEvent::TurnDone => self.history.end_answer(),
+            AgentEvent::ReasoningSummaryChunk(_)
+            | AgentEvent::QueuedMessagesSent(_)
+            | AgentEvent::Usage(_)
+            | AgentEvent::TurnCancelled
+            | AgentEvent::TurnFailed(_) => {}
         }
     }
 
