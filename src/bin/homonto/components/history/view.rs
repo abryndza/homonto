@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -6,12 +8,13 @@ use ratatui::{
     widgets::{Paragraph, Widget, Wrap},
 };
 
-use crate::components::history::banner::Banner;
+use crate::components::history::{banner::Banner, entry::Entry};
 
 /// Draws the history in an area and tells where its parts are there.
 pub(super) struct HistoryView<'a> {
     pub(super) banner: &'a Banner,
-    pub(super) user_messages: &'a [String],
+    pub(super) entries: &'a [Entry],
+    pub(super) queued_messages: &'a VecDeque<String>,
 }
 
 impl HistoryView<'_> {
@@ -43,14 +46,17 @@ impl HistoryView<'_> {
     fn paragraph(&self) -> Paragraph<'_> {
         let mut lines: Vec<Line> = self.banner.lines();
         lines.push(Line::default());
-        if self.user_messages.is_empty() {
+        if self.entries.is_empty() {
             lines.push(Line::from("No messages yet".dark_gray()));
-        } else {
-            lines.extend(
-                self.user_messages
-                    .iter()
-                    .flat_map(|message| message_lines(message)),
-            );
+        }
+        for entry in self.entries {
+            push_entry(&mut lines, entry);
+        }
+        if !self.queued_messages.is_empty() {
+            lines.push(Line::from("Queued".dark_gray()));
+        }
+        for text in self.queued_messages {
+            push_user_message(&mut lines, text);
         }
         Paragraph::new(lines).wrap(Wrap { trim: false })
     }
@@ -58,8 +64,8 @@ impl HistoryView<'_> {
 
 impl Widget for HistoryView<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        // Lays out the whole history on every draw. Fine while it holds only user messages;
-        // streamed answers will need the cache from the history design.
+        // Lays out the whole history on every draw, so a long conversation makes each chunk
+        // of an answer cost more. A cache of the laid out entries has to replace this.
         let paragraph = self.paragraph();
         let top = scroll_top(&paragraph, area);
         paragraph.scroll((top, 0)).render(area, buf);
@@ -74,13 +80,24 @@ fn scroll_top(paragraph: &Paragraph, area: Rect) -> u16 {
     u16::try_from(overflow).unwrap_or(u16::MAX)
 }
 
+/// The entry, then a blank line to set it apart.
+fn push_entry<'a>(lines: &mut Vec<Line<'a>>, entry: &'a Entry) {
+    match entry {
+        Entry::UserMessage(text) => return push_user_message(lines, text),
+        Entry::AssistantMessage(text) => lines.extend(text.lines().map(Line::from)),
+        Entry::Error(text) => lines.extend(text.lines().map(|line| Line::from(line.red()))),
+        Entry::Cancelled => lines.push(Line::from("Cancelled".dark_gray())),
+    }
+    lines.push(Line::default());
+}
+
 /// The message with a `›` before its first line, then a blank line to set it apart.
-fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
-    let text = message.lines().enumerate().map(|(index, line)| {
+fn push_user_message<'a>(lines: &mut Vec<Line<'a>>, text: &'a str) {
+    lines.extend(text.lines().enumerate().map(|(index, line)| {
         let prefix = if index == 0 { "› " } else { "  " };
         Line::from(vec![prefix.dark_gray(), line.into()])
-    });
-    text.chain([Line::default()])
+    }));
+    lines.push(Line::default());
 }
 
 #[cfg(test)]
@@ -133,6 +150,21 @@ mod tests {
         assert!(!screen.contains("first"));
     }
 
+    #[test]
+    fn answer_keeps_its_line_breaks() {
+        let entries = [Entry::AssistantMessage("one\n\ntwo".to_owned())];
+        let view = HistoryView {
+            banner: &Banner::default(),
+            entries: &entries,
+            queued_messages: &VecDeque::new(),
+        };
+
+        // Three lines of the answer and the blank one after it, as wide as the screen.
+        let screen = render_to_text(view, 5, 4);
+
+        assert_eq!(screen, "one       two       ");
+    }
+
     fn render(messages: &[&str], width: u16, height: u16) -> String {
         with_view(messages, |view| render_to_text(view, width, height))
     }
@@ -142,10 +174,14 @@ mod tests {
     }
 
     fn with_view<T>(messages: &[&str], check: impl FnOnce(HistoryView) -> T) -> T {
-        let user_messages: Vec<String> = messages.iter().map(ToString::to_string).collect();
+        let entries: Vec<Entry> = messages
+            .iter()
+            .map(|message| Entry::UserMessage(message.to_string()))
+            .collect();
         check(HistoryView {
             banner: &Banner::default(),
-            user_messages: &user_messages,
+            entries: &entries,
+            queued_messages: &VecDeque::new(),
         })
     }
 }

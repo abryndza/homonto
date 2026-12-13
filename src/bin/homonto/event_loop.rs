@@ -4,12 +4,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use homonto::agent::AgentEvent;
 use ratatui::layout::Rect;
 use tokio::time::{self, Interval, MissedTickBehavior};
 
 use crate::{
-    agent::{Agent, AgentError},
+    agent::Agent,
     app::{App, Effect},
     terminal::{Input, Terminal},
 };
@@ -34,7 +33,10 @@ pub(crate) async fn run(terminal: &mut Terminal, agent: &mut Agent) -> Result<()
                 }
                 dirty = true;
             }
-            event = agent.next_event() => on_agent_event(event)?,
+            event = agent.next_event() => {
+                app.handle_agent_event(event?);
+                dirty = true;
+            }
             now = frames.tick(), if dirty || app.is_animating() => {
                 screen = on_frame(terminal, &mut app, now.into_std())?;
                 dirty = false;
@@ -55,11 +57,6 @@ async fn on_input(
     };
     let effect = app.handle(input?, screen, Instant::now());
     apply(terminal, agent, effect).await
-}
-
-fn on_agent_event(event: Result<AgentEvent, AgentError>) -> Result<(), AgentError> {
-    // The history can't show answers yet, so the event has nowhere to go.
-    event.map(drop)
 }
 
 /// Returns the area the app was drawn in.

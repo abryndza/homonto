@@ -1,4 +1,5 @@
 mod banner;
+mod entry;
 mod state;
 mod view;
 

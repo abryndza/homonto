@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use homonto::agent::AgentEvent;
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Position, Rect},
@@ -41,6 +42,10 @@ impl App {
             Input::Resize => {}
         }
         None
+    }
+
+    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+        self.history.handle_agent_event(event);
     }
 
     pub(crate) fn advance_animations(&mut self, now: Instant) {
