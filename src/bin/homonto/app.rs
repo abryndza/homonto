@@ -50,12 +50,11 @@ impl App {
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
-            AgentEvent::TurnDone => self.history.end_answer(),
+            // Queued messages go out with the next request, so its answer is a new one.
+            AgentEvent::TurnDone | AgentEvent::QueuedMessagesSent(_) => self.history.end_answer(),
+            AgentEvent::TurnCancelled => self.history.drop_answer(),
             AgentEvent::TurnFailed(error) => self.fail_turn(&error),
-            AgentEvent::ReasoningSummaryChunk(_)
-            | AgentEvent::QueuedMessagesSent(_)
-            | AgentEvent::Usage(_)
-            | AgentEvent::TurnCancelled => {}
+            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) => {}
         }
     }
 
@@ -168,6 +167,56 @@ mod tests {
     }
 
     #[test]
+    fn enter_sends_the_message_to_the_agent_loop() {
+        let mut app = App::default();
+        type_text(|key| drop_effect(&mut app, key), "Hello");
+
+        let effect = app.handle_key(key(KeyCode::Enter));
+
+        assert_eq!(
+            effect,
+            Some(Effect::Send(agent::Command::UserMessage(
+                "Hello".to_owned()
+            )))
+        );
+    }
+
+    #[test]
+    fn enter_on_an_empty_chat_input_sends_nothing() {
+        let mut app = App::default();
+
+        assert_eq!(app.handle_key(key(KeyCode::Enter)), None);
+    }
+
+    #[test]
+    fn an_answer_to_queued_messages_starts_below_them() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("First".to_owned()));
+        send(&mut app, "Again");
+
+        app.handle_agent_event(AgentEvent::QueuedMessagesSent(vec!["Again".to_owned()]));
+        app.handle_agent_event(AgentEvent::TextChunk("Second".to_owned()));
+
+        let screen = render(&app);
+        let first = screen.find("First").expect("no first answer");
+        let message = screen.find("› Again").expect("no queued message");
+        let second = screen.find("Second").expect("no second answer");
+        assert!(first < message && message < second, "{screen}");
+    }
+
+    #[test]
+    fn a_cancelled_turn_drops_the_unfinished_answer() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Unfinished".to_owned()));
+
+        app.handle_agent_event(AgentEvent::TurnCancelled);
+
+        assert!(!render(&app).contains("Unfinished"));
+    }
+
+    #[test]
     fn ctrl_c_quits_when_nothing_is_selected() {
         let mut app = App::default();
         type_text(|key| drop_effect(&mut app, key), "Hello");
@@ -236,6 +285,11 @@ mod tests {
 
     fn render_buffer(app: &App) -> Buffer {
         render_to_buffer(app, SCREEN)
+    }
+
+    fn send(app: &mut App, message: &str) {
+        type_text(|key| drop_effect(app, key), message);
+        app.handle_key(key(KeyCode::Enter));
     }
 
     fn drop_effect(app: &mut App, key: KeyEvent) {
