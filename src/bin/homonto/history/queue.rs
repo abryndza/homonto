@@ -38,59 +38,6 @@ pub(super) fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line
 }
 
 #[cfg(test)]
-use crate::history::test_support::record_wrapped_entry;
-use crate::history::{
-    content::{WRAP, message_lines, prefixed_lines},
-    entries::History,
-};
-
-impl History {
-    pub(crate) fn push_queued_message(&mut self, text: String) {
-        self.drop_no_messages();
-        self.queued.push(text);
-        self.count_queued_lines();
-    }
-
-    /// The messages joined the conversation in the order they were queued: they leave the
-    /// front of the queue and show as user messages.
-    pub(crate) fn push_sent_messages(&mut self, messages: Vec<String>) {
-        self.queued.drain(..messages.len().min(self.queued.len()));
-        self.count_queued_lines();
-
-        for text in messages {
-            self.push_user_message(text);
-        }
-    }
-
-    pub(super) fn count_queued_lines(&mut self) {
-        let mut lines = Vec::new();
-        push_queued_lines(&self.queued, &mut lines);
-        self.queued_rows = Paragraph::new(lines).wrap(WRAP).line_count(self.width);
-    }
-}
-
-/// Each message dimmed like a user message, then a hint under the last one.
-pub(super) fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line<'a>>) {
-    let Some((last, others)) = messages.split_last() else {
-        return;
-    };
-    #[cfg(test)]
-    let first_line = lines.len();
-
-    for message in others {
-        lines.extend(message_lines(message).map(Line::dark_gray));
-    }
-    lines.extend(prefixed_lines(last).map(Line::dark_gray));
-    lines.push(Line::from(
-        "  queued · Esc to interrupt and send now".dark_gray(),
-    ));
-    lines.push(Line::default());
-
-    #[cfg(test)]
-    record_wrapped_entry(lines.get(first_line));
-}
-
-#[cfg(test)]
 mod tests {
     use ratatui::{layout::Rect, style::Color};
 
