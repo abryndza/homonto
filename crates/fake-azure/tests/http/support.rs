@@ -43,10 +43,6 @@ async fn send(
     request.send().await.expect("the request failed")
 }
 
-pub(crate) fn stream(steps: Vec<Step>) -> Reply {
-    Reply::stream(steps)
-}
-
 pub(crate) fn raw(text: &str) -> Step {
     Step::Raw(text.to_owned())
 }

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 #[tokio::test]
 async fn a_streamed_answer_ends_with_its_items_and_usage() {
-    let server = start([stream(
+    let server = start([Reply::stream(
         ResponseSteps::new()
             .text(["Hel", "lo"])
             .tool_call("read", r#"{"path":"src/main.rs"}"#)
@@ -43,8 +43,8 @@ async fn a_streamed_answer_ends_with_its_items_and_usage() {
 #[tokio::test]
 async fn the_next_request_carries_the_items_of_the_last_response() {
     let server = start([
-        stream(ResponseSteps::new().reasoning([]).text(["Hello"]).build()),
-        stream(ResponseSteps::new().text(["Fine"]).build()),
+        Reply::stream(ResponseSteps::new().reasoning([]).text(["Hello"]).build()),
+        Reply::stream(ResponseSteps::new().text(["Fine"]).build()),
     ]);
     let mut provider = provider(&server);
 
@@ -67,7 +67,10 @@ async fn a_body_cut_before_completed_is_stream_closed_and_keeps_completed_items(
     let mut cut = ResponseSteps::new().text(["Hello"]).text(["Wor"]).build();
     // Drops `response.completed`, then the end of the second message.
     cut.truncate(cut.len() - 4);
-    let server = start([stream(cut), stream(ResponseSteps::new().build())]);
+    let server = start([
+        Reply::stream(cut),
+        Reply::stream(ResponseSteps::new().build()),
+    ]);
     let mut provider = provider(&server);
 
     let (_, error) = answer(&mut provider, "Hi").await;
@@ -91,7 +94,7 @@ async fn a_body_cut_before_completed_is_stream_closed_and_keeps_completed_items(
 async fn a_broken_connection_is_a_network_error() {
     let mut steps = ResponseSteps::new().text(["Hello"]).build();
     steps.insert(steps.len() - 1, Step::Disconnect);
-    let server = start([stream(steps)]);
+    let server = start([Reply::stream(steps)]);
     let mut provider = provider(&server);
 
     let (events, error) = answer(&mut provider, "Hi").await;
@@ -111,8 +114,8 @@ async fn a_broken_connection_is_a_network_error() {
 #[tokio::test]
 async fn a_stream_dropped_halfway_keeps_the_items_completed_so_far() {
     let server = start([
-        stream(ResponseSteps::new().text(["Hello"]).text(["World"]).build()),
-        stream(ResponseSteps::new().build()),
+        Reply::stream(ResponseSteps::new().text(["Hello"]).text(["World"]).build()),
+        Reply::stream(ResponseSteps::new().build()),
     ]);
     let mut provider = provider(&server);
 
@@ -134,10 +137,6 @@ async fn a_stream_dropped_halfway_keeps_the_items_completed_so_far() {
             {"role": "user", "content": "Go on"},
         ])
     );
-}
-
-fn stream(steps: Vec<Step>) -> Reply {
-    Reply::stream(steps)
 }
 
 /// The `input` of the request the server got as the `index`th, from 0.

@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use fake_azure::{API_KEY, FakeAzure, Reply, Request, ResponseSteps, Scenario, Step};
+use fake_azure::{API_KEY, FakeAzure, Reply, Request, ResponseSteps, Scenario};
 use tui_test::{
     AutomaticRecording, AutomaticRecordingMode, Backend, KeyAction, OpenOptions, Operation,
     OperationResult, RunOptions, Session,
@@ -24,7 +24,7 @@ pub(crate) struct Tui {
 impl Tui {
     /// Starts homonto with a fake model that gives the same short answer to every request.
     pub(crate) fn start(cols: u16, rows: u16) -> Self {
-        let answer = stream(ResponseSteps::new().text(["Hi."]).build());
+        let answer = Reply::stream(ResponseSteps::new().text(["Hi."]).build());
         Self::start_with(cols, rows, Scenario::new([answer]).repeating())
     }
 
@@ -160,10 +160,6 @@ impl Drop for Tui {
         // The session may already be gone after the program quit; nothing is left to close then.
         drop(self.session.execute(Operation::Close));
     }
-}
-
-pub(crate) fn stream(steps: Vec<Step>) -> Reply {
-    Reply::stream(steps)
 }
 
 /// Sessions share one daemon by name, so tests running in parallel need names of their own.

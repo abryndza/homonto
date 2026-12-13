@@ -2,10 +2,10 @@
 
 use std::{env, time::Duration};
 
-use fake_azure::{Request, ResponseSteps, Scenario, Step};
+use fake_azure::{Reply, Request, ResponseSteps, Scenario, Step};
 use serde_json::{Value, json};
 
-use crate::support::{Tui, stream};
+use crate::support::Tui;
 
 #[test]
 fn sent_message_reaches_the_model() {
@@ -22,11 +22,11 @@ fn sent_message_reaches_the_model() {
 
 #[test]
 fn escape_cancels_the_response() {
-    let never_ends = stream(vec![
+    let never_ends = Reply::stream(vec![
         Step::response_created("resp_1"),
         Step::Wait(Duration::from_secs(60)),
     ]);
-    let answer = stream(ResponseSteps::new().text(["Hi."]).build());
+    let answer = Reply::stream(ResponseSteps::new().text(["Hi."]).build());
     let tui = Tui::start_with(40, 10, Scenario::new([never_ends, answer]));
     send(&tui, "first");
     tui.wait_for_requests(1);

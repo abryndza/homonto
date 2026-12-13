@@ -1,7 +1,7 @@
 use std::net::TcpStream;
 
-use crate::support::{post, post_with_key, raw, start, stream};
-use fake_azure::{API_KEY, FakeAzure, Record, Scenario};
+use crate::support::{post, post_with_key, raw, start};
+use fake_azure::{API_KEY, FakeAzure, Record, Reply, Scenario};
 use reqwest::StatusCode;
 
 #[tokio::test]
@@ -39,7 +39,7 @@ async fn unauthorized_reply_has_the_azure_error_code() {
 
 #[tokio::test]
 async fn unauthorized_request_does_not_use_up_a_reply() {
-    let server = start([stream(vec![raw("hello")])]);
+    let server = start([Reply::stream(vec![raw("hello")])]);
     post_with_key(&server, Some("wrong-key")).await;
 
     let response = post_with_key(&server, Some(API_KEY)).await;
@@ -63,7 +63,10 @@ async fn other_path_is_not_found() {
 
 #[tokio::test]
 async fn request_after_the_last_reply_is_a_server_error() {
-    let server = start([stream(vec![raw("one")]), stream(vec![raw("two")])]);
+    let server = start([
+        Reply::stream(vec![raw("one")]),
+        Reply::stream(vec![raw("two")]),
+    ]);
     post(&server).await;
     post(&server).await;
 
