@@ -86,12 +86,12 @@ fn agent_loop_stopped() -> io::Error {
     io::Error::other("the agent loop stopped")
 }
 
-/// Mouse capture reports every move, scroll and release too. Only a left click matters,
-/// and each of the rest would cost a redraw.
+/// Mouse capture reports every move and release too. Only a left click and the wheel
+/// matter, and each of the rest would cost a redraw.
 fn is_mouse_noise(event: &io::Result<Event>) -> bool {
     matches!(
         event,
-        Ok(Event::Mouse(mouse)) if keymap::click(*mouse).is_none()
+        Ok(Event::Mouse(mouse)) if keymap::click(*mouse).is_none() && keymap::wheel(*mouse).is_none()
     )
 }
 
@@ -188,7 +188,7 @@ fn dispatch(app: &mut App, event: &Event, screen: Rect) -> Option<Effect> {
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEventKind};
     use futures_util::stream;
     use ratatui::{TerminalOptions, Viewport};
     use tokio::{
@@ -197,7 +197,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::test_support::{ctrl, key};
+    use crate::test_support::{ctrl, key, mouse};
 
     /// Much longer than the loop needs, so only a stuck loop runs into it.
     const TIMEOUT: Duration = Duration::from_secs(5);
@@ -318,6 +318,30 @@ mod tests {
         let effect = dispatch(&mut app, &Event::Key(released(ctrl('c'))), Rect::default());
 
         assert!(effect.is_none());
+    }
+
+    #[test]
+    fn clicks_and_the_wheel_are_no_mouse_noise() {
+        let events = [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::ScrollUp,
+            MouseEventKind::ScrollDown,
+        ];
+
+        for kind in events {
+            let event = Ok(Event::Mouse(mouse(kind, 6, 3)));
+            assert!(!is_mouse_noise(&event), "{kind:?} is noise");
+        }
+    }
+
+    #[test]
+    fn moves_and_releases_are_mouse_noise() {
+        let events = [MouseEventKind::Moved, MouseEventKind::Up(MouseButton::Left)];
+
+        for kind in events {
+            let event = Ok(Event::Mouse(mouse(kind, 6, 3)));
+            assert!(is_mouse_noise(&event), "{kind:?} is no noise");
+        }
     }
 
     fn released(key: KeyEvent) -> KeyEvent {
