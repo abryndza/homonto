@@ -1,11 +1,11 @@
 use std::{num::NonZeroUsize, time::Duration};
 
-use crate::support::{post, raw, start, stream};
+use crate::support::{post, raw, start};
 use fake_azure::{Chunking, HeaderMap, HeaderValue, Reply, StatusCode, Step, header};
 
 #[tokio::test]
 async fn stream_reply_is_an_event_stream_of_its_steps() {
-    let server = start([stream(vec![
+    let server = start([Reply::stream(vec![
         Step::Event {
             event: Some("response.created".to_owned()),
             data: Some("{}".to_owned()),
@@ -44,7 +44,10 @@ async fn json_reply_has_its_status_headers_and_body() {
 
 #[tokio::test]
 async fn replies_answer_requests_in_order() {
-    let server = start([stream(vec![raw("one")]), stream(vec![raw("two")])]);
+    let server = start([
+        Reply::stream(vec![raw("one")]),
+        Reply::stream(vec![raw("two")]),
+    ]);
 
     let first = post(&server).await.text().await.unwrap();
     let second = post(&server).await.text().await.unwrap();
@@ -76,7 +79,7 @@ async fn chunked_reply_arrives_in_pieces_of_at_most_the_chunk_size() {
 
 #[tokio::test]
 async fn disconnect_breaks_the_body_after_the_bytes_before_it() {
-    let server = start([stream(vec![raw("event: delta\n"), Step::Disconnect])]);
+    let server = start([Reply::stream(vec![raw("event: delta\n"), Step::Disconnect])]);
     let mut response = post(&server).await;
 
     let first = response.chunk().await.unwrap();

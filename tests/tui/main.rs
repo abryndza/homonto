@@ -1,3 +1,5 @@
+mod agent;
+mod start;
 mod support;
 
 use support::Tui;

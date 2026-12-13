@@ -4,8 +4,11 @@
 use std::{
     process,
     sync::atomic::{AtomicUsize, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 
+use fake_azure::{API_KEY, FakeAzure, Reply, Request, ResponseSteps, Scenario};
 use tui_test::{
     AutomaticRecording, AutomaticRecordingMode, Backend, KeyAction, OpenOptions, Operation,
     OperationResult, RunOptions, Session,
@@ -15,11 +18,19 @@ const TIMEOUT_MS: u64 = 5_000;
 
 pub(crate) struct Tui {
     session: Session,
+    server: FakeAzure,
 }
 
 impl Tui {
-    /// Starts homonto and waits until it has drawn the chat input.
+    /// Starts homonto with a fake model that gives the same short answer to every request.
     pub(crate) fn start(cols: u16, rows: u16) -> Self {
+        let answer = Reply::stream(ResponseSteps::new().text(["Hi."]).build());
+        Self::start_with(cols, rows, Scenario::new([answer]).repeating())
+    }
+
+    /// Starts homonto and waits until it has drawn the chat input.
+    pub(crate) fn start_with(cols: u16, rows: u16, scenario: Scenario) -> Self {
+        let server = FakeAzure::start(scenario).expect("the fake server did not start");
         let session = Session::new(unique_session_name());
         let defaults = OpenOptions::default();
         session
@@ -31,7 +42,10 @@ impl Tui {
                 cols,
                 rows,
                 cwd: None,
-                env: Vec::new(),
+                env: vec![
+                    ("AZURE_OPENAI_ENDPOINT".to_owned(), server.url().to_owned()),
+                    ("AZURE_OPENAI_KEY".to_owned(), API_KEY.to_owned()),
+                ],
                 wait_ready: Some(false),
                 restart: true,
                 timeouts: defaults.timeouts,
@@ -43,7 +57,7 @@ impl Tui {
             })
             .expect("homonto did not start");
 
-        let tui = Self { session };
+        let tui = Self { session, server };
         tui.wait_for("Type a message");
         tui
     }
@@ -77,6 +91,28 @@ impl Tui {
             .get_by_text(text)
             .wait_with_timeout(Some(TIMEOUT_MS))
             .unwrap_or_else(|error| panic!("{text:?} never showed up: {error}\n{}", self.screen()));
+    }
+
+    /// Waits until the model has got `count` requests and returns them, oldest first.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "these tests are synchronous, so there is no runtime to block"
+    )]
+    pub(crate) fn wait_for_requests(&self, count: usize) -> Vec<Request> {
+        let deadline = Instant::now() + Duration::from_millis(TIMEOUT_MS);
+        loop {
+            let requests = self.server.requests();
+            if requests.len() >= count {
+                return requests;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "expected {count} requests, got {}:\n{}",
+                requests.len(),
+                self.screen()
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// The visible rows, one line each.

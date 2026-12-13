@@ -42,6 +42,15 @@ pub(crate) fn render_to_text(widget: impl Widget, width: u16, height: u16) -> St
     buf.content().iter().map(Cell::symbol).collect()
 }
 
+/// The rows of a screen from `render_to_text`, without the spaces that pad them to `width`.
+pub(crate) fn rows(screen: &str, width: usize) -> Vec<String> {
+    let characters: Vec<char> = screen.chars().collect();
+    characters
+        .chunks(width)
+        .map(|row| row.iter().collect::<String>().trim_end().to_owned())
+        .collect()
+}
+
 /// The screen with colors, for changes that text alone doesn't show.
 pub(crate) fn render_to_buffer(widget: impl Widget, area: Rect) -> Buffer {
     let mut buf = Buffer::empty(area);

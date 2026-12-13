@@ -1,6 +1,6 @@
 //! Requests to the fake server, as homonto sends them.
 
-use fake_azure::{API_KEY, FakeAzure, Reply, Scenario, StatusCode, Step};
+use fake_azure::{API_KEY, FakeAzure, Reply, Scenario, Step};
 
 #[expect(
     clippy::expect_used,
@@ -41,14 +41,6 @@ async fn send(
         request = request.header("api-key", api_key);
     }
     request.send().await.expect("the request failed")
-}
-
-pub(crate) fn stream(steps: Vec<Step>) -> Reply {
-    Reply::Stream {
-        status: StatusCode::OK,
-        steps,
-        chunking: None,
-    }
 }
 
 pub(crate) fn raw(text: &str) -> Step {

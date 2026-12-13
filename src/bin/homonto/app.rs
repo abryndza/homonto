@@ -1,23 +1,24 @@
 use std::time::Instant;
 
-use crossterm::event::{KeyEvent, MouseEvent};
+use homonto::agent::AgentEvent;
 use ratatui::{
     buffer::Buffer,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     widgets::Widget,
 };
 
 use crate::{
-    chat_input::ChatInput,
-    history::History,
-    keymap::{self, Command},
+    components::{ChatInput, History},
+    terminal::Input,
 };
 
-/// What the event loop has to do after the app handled an event.
+/// What the event loop has to do after the app handled an input.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
     Quit,
     CopyToClipboard(String),
+    SendMessage(String),
+    Cancel,
 }
 
 #[derive(Default)]
@@ -27,52 +28,32 @@ pub(crate) struct App {
 }
 
 impl App {
-    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
-        match keymap::command(key) {
-            Some(Command::Interrupt) => Some(self.interrupt()),
-            Some(Command::Submit) => {
-                self.submit();
-                None
-            }
-            Some(Command::InsertNewline) => {
-                self.chat_input.insert_newline();
-                None
-            }
-            None => {
-                self.chat_input.handle_key(key);
-                None
-            }
+    /// `screen` is the area the app was last drawn in.
+    pub(crate) fn handle(&mut self, input: Input, screen: Rect, now: Instant) -> Option<Effect> {
+        match input {
+            Input::Interrupt => return Some(self.interrupt()),
+            Input::Submit => return self.submit(),
+            Input::Cancel => return Some(Effect::Cancel),
+            Input::InsertNewline => self.chat_input.insert_newline(),
+            Input::Key(key) => self.chat_input.handle_key(key),
+            Input::Paste(text) => self.chat_input.insert_text(&text),
+            Input::Click(position) => self.click(position, screen, now),
+            // The redraw that follows every input is enough.
+            Input::Resize => {}
         }
+        None
     }
 
-    pub(crate) fn handle_paste(&mut self, text: &str) {
-        self.chat_input.insert_text(text);
-    }
-
-    /// `area` is the whole screen, as the app was last drawn in it. A click on the banner
-    /// horse plays one of its animations.
-    pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
-        let Some(position) = keymap::click(mouse) else {
-            return;
-        };
-
-        let [history, _] = self.layout(area);
-        let on_horse = self
-            .history
-            .horse_area(history)
-            .is_some_and(|horse| horse.contains(position));
-
-        if on_horse {
-            self.history.play_banner(now);
-        }
+    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+        self.history.handle_agent_event(event);
     }
 
     pub(crate) fn advance_animations(&mut self, now: Instant) {
-        self.history.advance_banner(now);
+        self.history.advance_animations(now);
     }
 
     pub(crate) fn is_animating(&self) -> bool {
-        self.history.is_banner_playing()
+        self.history.is_animating()
     }
 
     fn layout(&self, area: Rect) -> [Rect; 2] {
@@ -88,10 +69,14 @@ impl App {
         }
     }
 
-    fn submit(&mut self) {
-        if let Some(text) = self.chat_input.take_text() {
-            self.history.push_user_message(text);
-        }
+    /// Only the history reacts to clicks.
+    fn click(&mut self, position: Position, screen: Rect, now: Instant) {
+        let [history, _] = self.layout(screen);
+        self.history.click(position, history, now);
+    }
+
+    fn submit(&mut self) -> Option<Effect> {
+        self.chat_input.take_text().map(Effect::SendMessage)
     }
 }
 
@@ -109,9 +94,7 @@ mod tests {
     use crossterm::event::KeyCode;
 
     use super::*;
-    use crate::test_support::{
-        ctrl, key, left_click, render_to_buffer, render_to_text, shift, type_text,
-    };
+    use crate::test_support::{render_to_buffer, render_to_text, shift, type_text};
 
     #[test]
     fn chat_input_sits_below_history() {
@@ -130,39 +113,74 @@ mod tests {
     fn typing_goes_to_chat_input() {
         let mut app = App::default();
 
-        type_text(|key| assert_eq!(app.handle_key(key), None), "Hello");
+        type_hello(&mut app);
 
         assert!(render(&app).contains("Hello"));
     }
 
     #[test]
-    fn enter_moves_the_message_to_history() {
+    fn message_sent_by_the_agent_shows_in_history() {
         let mut app = App::default();
-        type_text(|key| drop_effect(&mut app, key), "Hello");
 
-        app.handle_key(key(KeyCode::Enter));
+        app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
 
-        let screen = render(&app);
-        assert!(screen.contains("› Hello"));
-        assert!(screen.contains("Type a message"));
+        assert!(render(&app).contains("› Hello"));
     }
 
     #[test]
-    fn ctrl_c_quits_when_nothing_is_selected() {
+    fn submit_sends_the_message_to_the_agent() {
         let mut app = App::default();
-        type_text(|key| drop_effect(&mut app, key), "Hello");
+        type_hello(&mut app);
 
-        assert_eq!(app.handle_key(ctrl('c')), Some(Effect::Quit));
+        let effect = handle(&mut app, Input::Submit);
+
+        assert_eq!(effect, Some(Effect::SendMessage("Hello".to_owned())));
     }
 
     #[test]
-    fn ctrl_c_copies_the_selection() {
+    fn submit_empties_the_chat_input() {
         let mut app = App::default();
-        type_text(|key| drop_effect(&mut app, key), "Hello");
-        app.handle_key(shift(KeyCode::Left));
-        app.handle_key(shift(KeyCode::Left));
+        type_hello(&mut app);
 
-        let effect = app.handle_key(ctrl('c'));
+        handle(&mut app, Input::Submit);
+
+        assert!(render(&app).contains("Type a message"));
+    }
+
+    #[test]
+    fn submit_sends_nothing_when_the_input_is_empty() {
+        let mut app = App::default();
+
+        assert_eq!(handle(&mut app, Input::Submit), None);
+    }
+
+    #[test]
+    fn cancel_goes_to_the_agent_and_keeps_the_typed_text() {
+        let mut app = App::default();
+        type_hello(&mut app);
+
+        let effect = handle(&mut app, Input::Cancel);
+
+        assert_eq!(effect, Some(Effect::Cancel));
+        assert!(render(&app).contains("Hello"));
+    }
+
+    #[test]
+    fn interrupt_quits_when_nothing_is_selected() {
+        let mut app = App::default();
+        type_hello(&mut app);
+
+        assert_eq!(handle(&mut app, Input::Interrupt), Some(Effect::Quit));
+    }
+
+    #[test]
+    fn interrupt_copies_the_selection() {
+        let mut app = App::default();
+        type_hello(&mut app);
+        handle(&mut app, Input::Key(shift(KeyCode::Left)));
+        handle(&mut app, Input::Key(shift(KeyCode::Left)));
+
+        let effect = handle(&mut app, Input::Interrupt);
 
         assert_eq!(effect, Some(Effect::CopyToClipboard("lo".to_owned())));
     }
@@ -171,7 +189,7 @@ mod tests {
     fn pasted_newlines_stay_in_the_chat_input() {
         let mut app = App::default();
 
-        app.handle_paste("first\rsecond");
+        handle(&mut app, Input::Paste("first\rsecond".to_owned()));
 
         let screen = render(&app);
         assert!(screen.contains("first"));
@@ -184,7 +202,7 @@ mod tests {
         let mut app = App::default();
         let still = render_buffer(&app);
 
-        app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
+        handle(&mut app, Input::Click(Position::new(6, 3)));
 
         assert!(app.is_animating());
         assert_ne!(render_buffer(&app), still);
@@ -194,11 +212,10 @@ mod tests {
     fn clicking_where_the_horse_was_after_it_scrolled_away_does_nothing() {
         let mut app = App::default();
         for _ in 0..10 {
-            type_text(|key| drop_effect(&mut app, key), "Hello");
-            app.handle_key(key(KeyCode::Enter));
+            app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
         }
 
-        app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
+        handle(&mut app, Input::Click(Position::new(6, 3)));
 
         assert!(!app.is_animating());
     }
@@ -207,7 +224,7 @@ mod tests {
     fn clicking_beside_the_horse_does_nothing() {
         let mut app = App::default();
 
-        app.handle_mouse(left_click(40, 3), SCREEN, Instant::now());
+        handle(&mut app, Input::Click(Position::new(40, 3)));
 
         assert!(!app.is_animating());
     }
@@ -218,8 +235,15 @@ mod tests {
         render_to_buffer(app, SCREEN)
     }
 
-    fn drop_effect(app: &mut App, key: KeyEvent) {
-        assert_eq!(app.handle_key(key), None);
+    fn type_hello(app: &mut App) {
+        type_text(
+            |key| assert_eq!(handle(app, Input::Key(key)), None),
+            "Hello",
+        );
+    }
+
+    fn handle(app: &mut App, input: Input) -> Option<Effect> {
+        app.handle(input, SCREEN, Instant::now())
     }
 
     fn render(app: &App) -> String {

@@ -1,8 +1,12 @@
-use crate::support::{post_body, post_with_key, raw, recorded_bodies, start, stream};
+use crate::support::{post_body, post_with_key, raw, recorded_bodies, start};
+use fake_azure::Reply;
 
 #[tokio::test]
 async fn requests_are_recorded_in_order() {
-    let server = start([stream(vec![raw("one")]), stream(vec![raw("two")])]);
+    let server = start([
+        Reply::stream(vec![raw("one")]),
+        Reply::stream(vec![raw("two")]),
+    ]);
 
     post_body(&server, r#"{"n":1}"#).await;
     post_body(&server, r#"{"n":2}"#).await;
@@ -30,7 +34,7 @@ async fn request_after_the_last_reply_is_recorded() {
 
 #[tokio::test]
 async fn request_over_axums_default_body_limit_is_recorded_and_answered() {
-    let server = start([stream(vec![raw("one")])]);
+    let server = start([Reply::stream(vec![raw("one")])]);
     let body = "x".repeat(3 * 1024 * 1024);
 
     let response = post_body(&server, body.clone()).await;
