@@ -1,12 +1,15 @@
 use crate::{banner::Banner, history::content::Content};
 
-/// The banner, then the messages. Each entry remembers how many lines it wraps to, so a
-/// frame wraps only the entries in view.
+/// The banner, then the messages, then the queued messages. Each entry remembers how many
+/// lines it wraps to, so a frame wraps only the entries in view.
 pub(crate) struct History {
     pub(super) banner: Banner,
     pub(super) entries: Vec<Entry>,
     /// The sum of every entry's `line_count`, so a frame need not add them up.
     pub(super) rows: usize,
+    /// Always `Content::QueuedMessages`. It stays below the entries, also below a streamed
+    /// answer that grows.
+    pub(super) queued: Entry,
     /// The index of the answer that is still streaming. A message sent during the turn goes
     /// below it, so it need not be the last entry.
     pub(super) streamed_answer: Option<usize>,
@@ -33,6 +36,11 @@ impl Default for History {
             banner: Banner::default(),
             entries: Vec::new(),
             rows: 0,
+            queued: Entry {
+                content: Content::QueuedMessages(Vec::new()),
+                start: 0,
+                line_count: 0,
+            },
             streamed_answer: None,
             width: 0,
             height: 0,
@@ -45,7 +53,12 @@ impl Default for History {
 }
 
 impl History {
-    pub(crate) fn push_user_message(&mut self, text: String) {
+    pub(super) fn push_user_message(&mut self, text: String) {
+        self.drop_no_messages();
+        self.push(Content::UserMessage(text));
+    }
+
+    pub(super) fn drop_no_messages(&mut self) {
         if let Some(Entry {
             content: Content::NoMessages,
             ..
@@ -53,7 +66,6 @@ impl History {
         {
             self.pop();
         }
-        self.push(Content::UserMessage(text));
     }
 
     pub(super) fn push(&mut self, content: Content) {
@@ -85,6 +97,7 @@ impl History {
             entry.line_count = entry.content.line_count(&self.banner, width);
             self.rows += entry.line_count;
         }
+        self.count_queued_lines();
     }
 }
 

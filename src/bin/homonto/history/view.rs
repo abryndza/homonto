@@ -71,7 +71,7 @@ impl History {
 
     /// The first row of the window that ends with the newest line.
     pub(super) fn newest_window_top(&self, height: u16) -> usize {
-        self.rows.saturating_sub(usize::from(height))
+        (self.rows + self.queued.line_count).saturating_sub(usize::from(height))
     }
 
     /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
@@ -84,12 +84,19 @@ impl History {
 
         let mut lines = Vec::new();
         let mut in_view = self.entries.iter().skip(first);
+        // With the queue taller than the window, `top` may lie below the last entry.
         let hidden_rows = in_view.next().map_or(0, |entry| {
-            self.push_last_rows(entry, entry.start + entry.line_count - top, &mut lines)
+            let end = entry.start + entry.line_count;
+            self.push_last_rows(entry, end.saturating_sub(top), &mut lines)
+                + top.saturating_sub(end)
         });
         let bottom = top + usize::from(height);
         for entry in in_view.take_while(|entry| entry.start < bottom) {
             push_entry_lines(entry.content.lines(&self.banner), &mut lines);
+        }
+        // The queue takes no rows while it is empty, so a frame need not wrap it.
+        if self.queued.line_count > 0 {
+            push_entry_lines(self.queued.content.lines(&self.banner), &mut lines);
         }
         (lines, hidden_rows)
     }
