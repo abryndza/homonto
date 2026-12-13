@@ -34,11 +34,13 @@ impl History {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use ratatui::layout::Rect;
 
     use super::*;
     use crate::{
-        history::test_support::{history_with_messages, render},
+        history::test_support::{history_with_messages, render, wrapped_entries_during},
         test_support::{render_to_buffer, render_to_text, rows},
     };
 
@@ -64,6 +66,22 @@ mod tests {
 
         let screen = render_to_text(&mut history, 30, 4);
         assert_eq!(rows(&screen, 30), ["› message 6", "", "› message 7", ""]);
+    }
+
+    #[test]
+    fn a_view_scrolled_up_wraps_no_entry_below_it() {
+        let mut history = history_with_messages(20);
+        render(&mut history, 4);
+        history.scroll_page_up();
+
+        let wrapped = wrapped_entries_during(|| {
+            render(&mut history, 4);
+        });
+
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 16", "› message 17"].map(String::from))
+        );
     }
 
     #[test]

@@ -21,7 +21,7 @@ impl Widget for &mut History {
         self.height = area.height;
         let top = self.window_top(area.height);
 
-        let (lines, hidden_rows) = self.window(top);
+        let (lines, hidden_rows) = self.window(top, area.height);
         let scroll = u16::try_from(hidden_rows).unwrap_or(u16::MAX);
         Paragraph::new(lines)
             .wrap(WRAP)
@@ -74,10 +74,10 @@ impl History {
         self.rows.saturating_sub(usize::from(height))
     }
 
-    /// The lines of the entries from the one that holds row `top` on, and how many of the
+    /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
     /// rows they wrap to lie above `top`. The search walks back from the newest entry, so it
     /// passes only the entries below `top`.
-    fn window(&self, top: usize) -> (Vec<Line<'_>>, usize) {
+    fn window(&self, top: usize, height: u16) -> (Vec<Line<'_>>, usize) {
         let mut start = self.rows;
         let first = self.entries.iter().rposition(|entry| {
             start -= entry.line_count;
@@ -89,8 +89,16 @@ impl History {
             .entries
             .iter()
             .skip(first.unwrap_or(self.entries.len()));
+        let mut entry_start = start;
         let hidden_rows = in_view.next().map_or(0, |entry| {
-            self.push_last_rows(entry, start + entry.line_count - top, &mut lines)
+            entry_start += entry.line_count;
+            self.push_last_rows(entry, entry_start - top, &mut lines)
+        });
+        let bottom = top + usize::from(height);
+        let in_view = in_view.take_while(|entry| {
+            let starts_in_view = entry_start < bottom;
+            entry_start += entry.line_count;
+            starts_in_view
         });
         for entry in in_view {
             push_entry_lines(entry.content.lines(&self.banner), &mut lines);
