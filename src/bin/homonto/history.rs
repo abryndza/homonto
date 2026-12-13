@@ -67,8 +67,8 @@ impl History {
         self.push(Content::UserMessage(text));
     }
 
-    /// Starts an answer, or adds `text` to the one that is streaming. Only the answer's last
-    /// line, which `text` extends, is wrapped again: the lines above it keep their rows.
+    /// Starts an answer, or adds `text` to the one that is streaming. Only the text from the
+    /// answer's last line break on is wrapped again: the lines above it keep their rows.
     pub(crate) fn push_answer_chunk(&mut self, text: String) {
         let streamed = self
             .streamed_answer
@@ -83,10 +83,10 @@ impl History {
             return;
         };
 
-        let last_line = answer.rfind('\n').map_or(0, |newline| newline + 1);
-        let old_rows = text_rows(answer.split_at(last_line).1, self.width);
+        let last_break = answer.rfind('\n').unwrap_or(0);
+        let old_rows = text_rows(answer.split_at(last_break).1, self.width);
         answer.push_str(&text);
-        let new_rows = text_rows(answer.split_at(last_line).1, self.width);
+        let new_rows = text_rows(answer.split_at(last_break).1, self.width);
         *line_count = *line_count - old_rows + new_rows;
         self.rows = self.rows - old_rows + new_rows;
     }
@@ -467,6 +467,31 @@ mod tests {
             rows(&screen, 10),
             ["five", "", "six seven", "eight", "nine", ""]
         );
+    }
+
+    #[test]
+    fn a_short_answer_streamed_in_pieces_leaves_the_horse_in_place() {
+        let mut history = History::default();
+        let area = Rect::new(0, 2, 60, 12);
+        render_to_buffer(&mut history, area);
+
+        for piece in ["Hel", "lo", " there"] {
+            history.push_answer_chunk(piece.to_owned());
+        }
+
+        assert_eq!(history.horse_area(area), Some(Rect::new(3, 3, 10, 4)));
+    }
+
+    #[test]
+    fn dropping_a_long_answer_brings_the_horse_back_into_view() {
+        let mut history = History::default();
+        let area = Rect::new(0, 2, 60, 12);
+        render_to_buffer(&mut history, area);
+        history.push_answer_chunk("1\n2\n3\n4\n5\n6".to_owned());
+
+        history.drop_answer();
+
+        assert_eq!(history.horse_area(area), Some(Rect::new(3, 3, 10, 4)));
     }
 
     #[test]
