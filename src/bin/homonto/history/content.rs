@@ -55,6 +55,6 @@ mod tests {
 
     #[test]
     fn shows_a_hint_when_empty() {
-        assert!(render(&History::default(), 3).contains("No messages yet"));
+        assert!(render(&mut History::default(), 3).contains("No messages yet"));
     }
 }

@@ -48,3 +48,12 @@ pub(crate) fn render_to_buffer(widget: impl Widget, area: Rect) -> Buffer {
     widget.render(area, &mut buf);
     buf
 }
+
+/// The screen's rows without the spaces that pad them to `width`.
+pub(crate) fn rows(screen: &str, width: usize) -> Vec<String> {
+    let characters: Vec<char> = screen.chars().collect();
+    characters
+        .chunks(width)
+        .map(|row| row.iter().collect::<String>().trim_end().to_owned())
+        .collect()
+}

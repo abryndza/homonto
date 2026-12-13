@@ -37,10 +37,7 @@ mod tests {
     use ratatui::{layout::Rect, style::Color};
 
     use super::*;
-    use crate::{
-        history::test_support::rows,
-        test_support::{render_to_buffer, render_to_text},
-    };
+    use crate::test_support::{render_to_buffer, render_to_text, rows};
 
     #[test]
     fn an_answer_grows_below_its_message_without_a_prefix() {
@@ -50,7 +47,7 @@ mod tests {
         history.push_answer_chunk("Hel".to_owned());
         history.push_answer_chunk("lo".to_owned());
 
-        let screen = render_to_text(&history, 10, 4);
+        let screen = render_to_text(&mut history, 10, 4);
         assert_eq!(rows(&screen, 10), ["› Hi", "", "Hello", ""]);
     }
 
@@ -58,18 +55,18 @@ mod tests {
     fn the_newest_line_of_a_growing_answer_stays_in_view() {
         let mut history = History::default();
         history.push_answer_chunk("one\ntwo".to_owned());
-        render_to_text(&history, 10, 3);
+        render_to_text(&mut history, 10, 3);
 
         history.push_answer_chunk("\nthree\nfour".to_owned());
 
-        let screen = render_to_text(&history, 10, 3);
+        let screen = render_to_text(&mut history, 10, 3);
         assert_eq!(rows(&screen, 10), ["three", "four", ""]);
     }
 
     #[test]
     fn an_answer_streamed_in_pieces_wraps_like_the_whole_answer() {
         let mut history = History::default();
-        render_to_text(&history, 10, 6);
+        render_to_text(&mut history, 10, 6);
 
         for piece in [
             "one two",
@@ -82,7 +79,7 @@ mod tests {
             history.push_answer_chunk(piece.to_owned());
         }
 
-        let screen = render_to_text(&history, 10, 6);
+        let screen = render_to_text(&mut history, 10, 6);
         assert_eq!(
             rows(&screen, 10),
             ["five", "", "six seven", "eight", "nine", ""]
@@ -93,7 +90,7 @@ mod tests {
     fn a_short_answer_streamed_in_pieces_leaves_the_horse_in_place() {
         let mut history = History::default();
         let area = Rect::new(0, 2, 60, 12);
-        render_to_buffer(&history, area);
+        render_to_buffer(&mut history, area);
 
         for piece in ["Hel", "lo", " there"] {
             history.push_answer_chunk(piece.to_owned());
@@ -106,7 +103,7 @@ mod tests {
     fn dropping_a_long_answer_brings_the_horse_back_into_view() {
         let mut history = History::default();
         let area = Rect::new(0, 2, 60, 12);
-        render_to_buffer(&history, area);
+        render_to_buffer(&mut history, area);
         history.push_answer_chunk("1\n2\n3\n4\n5\n6".to_owned());
 
         history.drop_answer();
@@ -122,34 +119,34 @@ mod tests {
         history.push_user_message("Again".to_owned());
         history.push_answer_chunk("lo".to_owned());
 
-        let screen = render_to_text(&history, 10, 4);
+        let screen = render_to_text(&mut history, 10, 4);
         assert_eq!(rows(&screen, 10), ["Hello", "", "› Again", ""]);
     }
 
     #[test]
     fn a_message_sent_while_the_answer_streams_moves_down_as_it_grows() {
         let mut history = History::default();
-        render_to_text(&history, 10, 2);
+        render_to_text(&mut history, 10, 2);
         history.push_answer_chunk("one".to_owned());
         history.push_user_message("Again".to_owned());
 
         history.push_answer_chunk("\ntwo\nthree".to_owned());
 
-        let screen = render_to_text(&history, 10, 2);
+        let screen = render_to_text(&mut history, 10, 2);
         assert_eq!(rows(&screen, 10), ["› Again", ""]);
     }
 
     #[test]
     fn a_message_sent_while_the_answer_streams_moves_up_when_it_is_dropped() {
         let mut history = History::default();
-        render_to_text(&history, 10, 4);
+        render_to_text(&mut history, 10, 4);
         history.push_user_message("Hi".to_owned());
         history.push_answer_chunk("one\ntwo\nthree".to_owned());
         history.push_user_message("Again".to_owned());
 
         history.drop_answer();
 
-        let screen = render_to_text(&history, 10, 4);
+        let screen = render_to_text(&mut history, 10, 4);
         assert_eq!(rows(&screen, 10), ["› Hi", "", "› Again", ""]);
     }
 
@@ -161,7 +158,7 @@ mod tests {
         history.end_answer();
         history.push_answer_chunk("Second".to_owned());
 
-        let screen = render_to_text(&history, 10, 4);
+        let screen = render_to_text(&mut history, 10, 4);
         assert_eq!(rows(&screen, 10), ["First", "", "Second", ""]);
     }
 
@@ -174,7 +171,7 @@ mod tests {
 
         history.drop_answer();
 
-        let screen = render_to_text(&history, 10, 4);
+        let screen = render_to_text(&mut history, 10, 4);
         assert_eq!(rows(&screen, 10), ["› Hi", "", "› Again", ""]);
     }
 
@@ -185,9 +182,9 @@ mod tests {
 
         history.push_error("network error".to_owned());
 
-        let screen = render_to_text(&history, 30, 3);
+        let screen = render_to_text(&mut history, 30, 3);
         assert_eq!(rows(&screen, 30), ["", "network error", ""]);
-        let buffer = render_to_buffer(&history, Rect::new(0, 0, 30, 3));
+        let buffer = render_to_buffer(&mut history, Rect::new(0, 0, 30, 3));
         assert_eq!(buffer[(0, 1)].fg, Color::Red);
     }
 }
