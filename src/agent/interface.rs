@@ -12,6 +12,8 @@ pub enum Command {
 #[derive(Debug)]
 pub enum AgentEvent {
     TextChunk(String),
+    /// The chunks after it belong to a new part of the reasoning summary.
+    ReasoningSummaryPartStarted,
     ReasoningSummaryChunk(String),
     /// User messages joined the conversation, at the start of each request: the message that
     /// starts a turn, or the queued messages.

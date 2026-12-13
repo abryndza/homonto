@@ -110,6 +110,7 @@ impl Agent {
 pub(super) fn describe(event: &AgentEvent) -> String {
     match event {
         AgentEvent::TextChunk(text) => format!("text {text}"),
+        AgentEvent::ReasoningSummaryPartStarted => "reasoning part".to_owned(),
         AgentEvent::ReasoningSummaryChunk(text) => format!("reasoning {text}"),
         AgentEvent::MessagesSent(messages) => format!("sent {messages:?}"),
         AgentEvent::Usage(usage) => format!("usage {}", usage.output_tokens),

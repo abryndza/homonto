@@ -51,8 +51,9 @@ impl ReasoningStatus {
             return;
         };
 
+        let searched = start.len();
         start.push_str(text);
-        match heading(start) {
+        match heading(start, searched) {
             Heading::Pending => {}
             Heading::Title(found) => {
                 *title = Some(found.to_owned());
@@ -74,12 +75,18 @@ impl ReasoningStatus {
     }
 }
 
-/// A title is the text between `**` at the very start of a part.
-fn heading(part_start: &str) -> Heading<'_> {
+/// A title is the text between `**` at the very start of a part. The first `searched` bytes
+/// hold no closing `**`, so the search starts at their end, one byte back for a `**` that
+/// two chunks split.
+fn heading(part_start: &str, searched: usize) -> Heading<'_> {
     match part_start.strip_prefix("**") {
-        Some(rest) => rest
-            .split_once("**")
-            .map_or(Heading::Pending, |(title, _)| Heading::Title(title)),
+        Some(rest) => {
+            let from = rest.floor_char_boundary(searched.saturating_sub("***".len()));
+            let (_, unsearched) = rest.split_at(from);
+            unsearched.find("**").map_or(Heading::Pending, |end| {
+                Heading::Title(rest.split_at(from + end).0)
+            })
+        }
         None if "**".starts_with(part_start) => Heading::Pending,
         None => Heading::Untitled,
     }
@@ -99,6 +106,19 @@ impl Widget for &ReasoningStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::render_to_text;
+
+    #[test]
+    fn a_title_closed_in_a_later_chunk_shows_whole() {
+        let mut status = ReasoningStatus::default();
+        status.start_part();
+
+        status.push_chunk("**Calculating");
+        status.push_chunk(" multiplication**\n\nThe user");
+
+        let screen = render_to_text(&status, 40, 1);
+        assert!(screen.contains("• Calculating multiplication "), "{screen}");
+    }
 
     #[test]
     fn a_hidden_status_line_takes_no_row() {
