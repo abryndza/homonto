@@ -156,7 +156,7 @@ impl History {
             let answer = self.entries.remove(index);
             self.rows -= answer.line_count;
             for entry in self.entries.iter_mut().skip(index) {
-                entry.start += answer.line_count;
+                entry.start -= answer.line_count;
             }
         }
     }
@@ -316,7 +316,7 @@ impl History {
             .lines(&self.banner)
             .rev()
             .take_while(|line| {
-                let needed = covered < rows;
+                let needed = covered <= rows;
                 if needed {
                     covered += Paragraph::new(line.clone())
                         .wrap(WRAP)
