@@ -17,7 +17,7 @@ pub(super) enum Content {
     UserMessage(String),
     Answer(String),
     /// Where a cancelled turn stopped. It stands for the note the model gets.
-    Interrupted,
+    Cancelled,
     Error(String),
 }
 
@@ -38,7 +38,7 @@ impl Content {
             Self::NoMessages => Box::new([Line::from("No messages yet".dark_gray())].into_iter()),
             Self::UserMessage(text) => Box::new(message_lines(text)),
             Self::Answer(text) => Box::new(answer_lines(text)),
-            Self::Interrupted => Box::new(interrupted_lines().into_iter()),
+            Self::Cancelled => Box::new(cancelled_lines().into_iter()),
             Self::Error(message) => Box::new(error_lines(message)),
         }
     }
@@ -76,7 +76,7 @@ fn answer_lines(answer: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
 }
 
 /// Dimmed, then a blank line to set it apart.
-fn interrupted_lines() -> [Line<'static>; 2] {
+fn cancelled_lines() -> [Line<'static>; 2] {
     [Line::from("⏹ Interrupted".dark_gray()), Line::default()]
 }
 

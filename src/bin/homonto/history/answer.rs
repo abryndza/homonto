@@ -54,8 +54,8 @@ impl History {
         }
     }
 
-    pub(crate) fn push_interrupted(&mut self) {
-        self.push(Content::Interrupted);
+    pub(crate) fn push_cancelled(&mut self) {
+        self.push(Content::Cancelled);
     }
 
     pub(crate) fn push_error(&mut self, message: String) {
