@@ -159,7 +159,12 @@ impl History {
     /// Adds the lines of `entry` that hold its last `rows` rows, and returns how many of
     /// their rows lie above those. It walks back from the entry's last line, so the lines
     /// above are neither built nor wrapped.
-    fn push_last_rows<'a>(&self, entry: &'a Entry, rows: usize, lines: &mut Vec<Line<'a>>) -> usize {
+    fn push_last_rows<'a>(
+        &self,
+        entry: &'a Entry,
+        rows: usize,
+        lines: &mut Vec<Line<'a>>,
+    ) -> usize {
         let mut covered = 0;
         let last_lines: Vec<Line<'a>> = entry
             .content
@@ -168,7 +173,9 @@ impl History {
             .take_while(|line| {
                 let needed = covered < rows;
                 if needed {
-                    covered += Paragraph::new(line.clone()).wrap(WRAP).line_count(self.width);
+                    covered += Paragraph::new(line.clone())
+                        .wrap(WRAP)
+                        .line_count(self.width);
                 }
                 needed
             })
@@ -222,10 +229,13 @@ impl Widget for &mut History {
 
 /// The message with a `›` before its first line, then a blank line to set it apart.
 fn message_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
-    let prefixed = |prefix, line| Line::from(vec![Span::from(prefix).dark_gray(), line.into()]);
+    fn prefixed<'a>(prefix: &'static str, line: &'a str) -> Line<'a> {
+        Line::from(vec![prefix.dark_gray(), line.into()])
+    }
+
     let mut text = message.lines();
     let first = text.next().map(|line| prefixed("› ", line));
-    let rest = text.map(move |line| prefixed("  ", line));
+    let rest = text.map(|line| prefixed("  ", line));
     first.into_iter().chain(rest).chain([Line::default()])
 }
 
