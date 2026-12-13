@@ -91,12 +91,18 @@ impl App {
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
-            // Queued messages go out with the next request, so its answer is a new one.
-            AgentEvent::TurnDone | AgentEvent::MessagesSent(_) => self.history.end_answer(),
+            AgentEvent::MessagesSent(messages) => self.send_messages(messages),
+            AgentEvent::TurnDone => self.history.end_answer(),
             AgentEvent::TurnCancelled => self.cancel_turn(),
             AgentEvent::TurnFailed(error) => self.fail_turn(&error),
             AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) => {}
         }
+    }
+
+    /// The messages go out with a new request, so its answer is a new one.
+    fn send_messages(&mut self, messages: Vec<String>) {
+        self.history.end_answer();
+        self.history.push_sent_messages(messages);
     }
 
     fn cancel_turn(&mut self) {
@@ -160,10 +166,11 @@ impl App {
         }
     }
 
-    /// The message goes into the history at once, also during a turn.
+    /// The message waits in the queue until the agent loop sends it, also between turns: only
+    /// the agent loop knows whether a turn still runs.
     fn submit(&mut self) -> Option<Effect> {
         let text = self.chat_input.take_text()?;
-        self.history.push_user_message(text.clone());
+        self.history.push_queued_message(text.clone());
         Some(Effect::Send(agent::Command::UserMessage(text)))
     }
 }
@@ -252,11 +259,33 @@ mod tests {
     }
 
     #[test]
+    fn a_message_waits_in_the_queue_until_the_agent_loop_sends_it() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Hel".to_owned()));
+
+        queue(&mut app, "Again");
+        let queued = render(&mut app);
+        app.handle_agent_event(AgentEvent::TurnDone);
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Again".to_owned()]));
+
+        assert!(
+            queued.contains("› Again") && queued.contains("queued ·"),
+            "{queued}"
+        );
+        let sent = render(&mut app);
+        assert!(
+            sent.contains("› Again") && !sent.contains("queued ·"),
+            "{sent}"
+        );
+    }
+
+    #[test]
     fn an_answer_to_queued_messages_starts_below_them() {
         let mut app = App::default();
         send(&mut app, "Hi");
         app.handle_agent_event(AgentEvent::TextChunk("First".to_owned()));
-        send(&mut app, "Again");
+        queue(&mut app, "Again");
 
         app.handle_agent_event(AgentEvent::MessagesSent(vec!["Again".to_owned()]));
         app.handle_agent_event(AgentEvent::TextChunk("Second".to_owned()));
@@ -290,6 +319,45 @@ mod tests {
         let message = screen.find("› Hi").expect("no message");
         let interrupted = screen.find("⏹ Interrupted").expect("no interrupted line");
         assert!(message < interrupted, "{screen}");
+    }
+
+    #[test]
+    fn a_steer_replaces_the_unfinished_answer_and_sends_the_queue() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Unfinished".to_owned()));
+        queue(&mut app, "Instead");
+
+        app.handle_agent_event(AgentEvent::TurnCancelled);
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Instead".to_owned()]));
+        app.handle_agent_event(AgentEvent::TextChunk("Sure".to_owned()));
+
+        let screen = render_to_text(&mut app, 60, 16);
+        assert!(
+            !screen.contains("Unfinished") && !screen.contains("queued ·"),
+            "{screen}"
+        );
+        assert_in_order(&screen, &["› Hi", "⏹ Interrupted", "› Instead", "Sure"]);
+    }
+
+    #[test]
+    fn a_failed_response_with_a_queue_shows_the_error_then_sends_the_queue() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        app.handle_agent_event(AgentEvent::TextChunk("Unfinished".to_owned()));
+        queue(&mut app, "Also");
+
+        app.handle_agent_event(AgentEvent::TurnFailed(ProviderError::Timeout));
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Also".to_owned()]));
+        app.handle_agent_event(AgentEvent::TextChunk("Sure".to_owned()));
+
+        let screen = render_to_text(&mut app, 60, 16);
+        assert!(
+            !screen.contains("Unfinished") && !screen.contains("queued ·"),
+            "{screen}"
+        );
+        let error = ProviderError::Timeout.to_string();
+        assert_in_order(&screen, &["› Hi", &error, "› Also", "Sure"]);
     }
 
     #[test]
@@ -442,9 +510,24 @@ mod tests {
         app.handle_terminal_event(event, SCREEN, Instant::now())
     }
 
+    /// Enter, and the agent loop starts a turn with the message.
     fn send(app: &mut App, message: &str) {
+        queue(app, message);
+        app.handle_agent_event(AgentEvent::MessagesSent(vec![message.to_owned()]));
+    }
+
+    /// Enter during a turn: the agent loop keeps the message for its next request.
+    fn queue(app: &mut App, message: &str) {
         type_text(|key| drop_effect(app, key), message);
         app.handle_key(key(KeyCode::Enter));
+    }
+
+    fn assert_in_order(screen: &str, texts: &[&str]) {
+        let positions: Vec<Option<usize>> = texts.iter().map(|text| screen.find(text)).collect();
+        assert!(
+            positions.iter().all(Option::is_some) && positions.is_sorted(),
+            "expected {texts:?} in this order:\n{screen}"
+        );
     }
 
     fn drop_effect(app: &mut App, key: KeyEvent) {
