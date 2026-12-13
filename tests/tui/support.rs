@@ -6,6 +6,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+use fake_azure::{API_KEY, FakeAzure, Scenario};
 use tui_test::{
     AutomaticRecording, AutomaticRecordingMode, Backend, KeyAction, OpenOptions, Operation,
     OperationResult, RunOptions, Session,
@@ -15,11 +16,15 @@ const TIMEOUT_MS: u64 = 5_000;
 
 pub(crate) struct Tui {
     session: Session,
+    // Dropped after the session closes, so homonto never sees the server go away first.
+    _server: FakeAzure,
 }
 
 impl Tui {
-    /// Starts homonto and waits until it has drawn the chat input.
+    /// Starts homonto against a fake-azure without replies, so every request gets an error,
+    /// and waits until it has drawn the chat input.
     pub(crate) fn start(cols: u16, rows: u16) -> Self {
+        let server = FakeAzure::start(Scenario::new([])).expect("the fake server did not start");
         let session = Session::new(unique_session_name());
         let defaults = OpenOptions::default();
         session
@@ -31,7 +36,10 @@ impl Tui {
                 cols,
                 rows,
                 cwd: None,
-                env: Vec::new(),
+                env: vec![
+                    ("AZURE_OPENAI_ENDPOINT".to_owned(), server.url().to_owned()),
+                    ("AZURE_OPENAI_KEY".to_owned(), API_KEY.to_owned()),
+                ],
                 wait_ready: Some(false),
                 restart: true,
                 timeouts: defaults.timeouts,
@@ -43,7 +51,10 @@ impl Tui {
             })
             .expect("homonto did not start");
 
-        let tui = Self { session };
+        let tui = Self {
+            session,
+            _server: server,
+        };
         tui.wait_for("Type a message");
         tui
     }

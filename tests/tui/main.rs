@@ -1,3 +1,4 @@
+mod start;
 mod support;
 
 use support::Tui;

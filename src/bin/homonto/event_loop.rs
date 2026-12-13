@@ -1,17 +1,22 @@
 use std::{
+    collections::VecDeque,
     future::ready,
-    io,
+    io::{self, Write},
     time::{Duration, Instant},
 };
 
 use crossterm::{
     clipboard::CopyToClipboard,
-    event::{Event, EventStream, KeyEventKind},
+    event::{Event, KeyEventKind},
     execute,
 };
-use futures_util::StreamExt;
-use ratatui::{DefaultTerminal, layout::Rect};
-use tokio::time::{self, Interval, MissedTickBehavior};
+use futures_util::{Stream, StreamExt};
+use homonto::agent::{AgentEvent, Command};
+use ratatui::{Terminal, backend::CrosstermBackend, layout::Rect};
+use tokio::{
+    sync::mpsc::{Permit, Sender, UnboundedReceiver},
+    time::{self, Interval, MissedTickBehavior},
+};
 
 use crate::{
     app::{App, Effect},
@@ -22,27 +27,53 @@ use crate::{
 /// events costs one draw instead of one per event.
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
+/// The front end's ends of the channels to the agent loop.
+pub(crate) struct Agent {
+    pub commands: Sender<Command>,
+    pub events: UnboundedReceiver<AgentEvent>,
+}
+
+/// The state the event loop keeps between events.
+struct EventLoop {
+    app: App,
+    /// Commands wait here until the command channel has room, so a full channel never holds
+    /// up key handling.
+    outbox: VecDeque<Command>,
+    dirty: bool,
+    /// The area the app was last drawn in.
+    screen: Rect,
+}
+
 /// Runs until the user quits. Draws at most once per frame, and only after something changed
 /// or while an animation plays.
-pub(crate) async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
-    let mut app = App::default();
-    let mut terminal_events = EventStream::new().filter(|event| ready(!is_mouse_noise(event)));
+pub(crate) async fn run<W: Write>(
+    terminal: &mut Terminal<CrosstermBackend<W>>,
+    terminal_events: impl Stream<Item = io::Result<Event>> + Unpin,
+    mut agent: Agent,
+) -> io::Result<()> {
+    let mut state = EventLoop {
+        app: App::default(),
+        outbox: VecDeque::new(),
+        dirty: true,
+        screen: Rect::default(),
+    };
+    let mut terminal_events = terminal_events.filter(|event| ready(!is_mouse_noise(event)));
     let mut frames = frame_interval();
-    let mut dirty = true;
-    let mut screen = Rect::default();
 
     loop {
         tokio::select! {
             Some(event) = terminal_events.next() => {
-                if on_terminal_event(terminal, &mut app, &event?, screen)? == Flow::Quit {
+                if state.on_terminal_event(terminal, &event?)? == Flow::Quit {
                     return Ok(());
                 }
-                dirty = true;
             }
-            now = frames.tick(), if dirty || app.is_animating() => {
-                app.advance_animations(now.into_std());
-                screen = terminal.draw(|frame| frame.render_widget(&app, frame.area()))?.area;
-                dirty = false;
+            // The history shows none of the agent loop's events yet.
+            Some(_event) = agent.events.recv() => {}
+            Ok(permit) = agent.commands.reserve(), if !state.outbox.is_empty() => {
+                state.send_next_command(permit);
+            }
+            now = frames.tick(), if state.dirty || state.app.is_animating() => {
+                state.draw(terminal, now.into_std())?;
             }
             // `EventStream` never ends, so this runs only if that changes in `crossterm`.
             else => return Ok(()),
@@ -73,14 +104,54 @@ enum Flow {
     Quit,
 }
 
-/// `screen` is the area the app was last drawn in.
-fn on_terminal_event(
-    terminal: &mut DefaultTerminal,
-    app: &mut App,
-    event: &Event,
-    screen: Rect,
-) -> io::Result<Flow> {
-    dispatch(app, event, screen).map_or(Ok(Flow::Continue), |effect| apply(terminal, effect))
+impl EventLoop {
+    fn on_terminal_event<W: Write>(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<W>>,
+        event: &Event,
+    ) -> io::Result<Flow> {
+        self.dirty = true;
+        dispatch(&mut self.app, event, self.screen)
+            .map_or(Ok(Flow::Continue), |effect| self.apply(terminal, effect))
+    }
+
+    fn send_next_command(&mut self, permit: Permit<'_, Command>) {
+        if let Some(command) = self.outbox.pop_front() {
+            permit.send(command);
+        }
+    }
+
+    fn draw<W: Write>(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<W>>,
+        now: Instant,
+    ) -> io::Result<()> {
+        self.app.advance_animations(now);
+        self.screen = terminal
+            .draw(|frame| frame.render_widget(&self.app, frame.area()))?
+            .area;
+        self.dirty = false;
+        Ok(())
+    }
+
+    fn apply<W: Write>(
+        &mut self,
+        terminal: &mut Terminal<CrosstermBackend<W>>,
+        effect: Effect,
+    ) -> io::Result<Flow> {
+        match effect {
+            Effect::Quit => return Ok(Flow::Quit),
+            Effect::CopyToClipboard(text) => {
+                // OSC 52: the terminal puts the text on the system clipboard, also over SSH.
+                execute!(
+                    terminal.backend_mut(),
+                    CopyToClipboard::to_clipboard_from(text)
+                )?;
+            }
+            Effect::Send(command) => self.outbox.push_back(command),
+        }
+        Ok(Flow::Continue)
+    }
 }
 
 /// Key presses, pastes and mouse events reach the app; a resize needs no more than the redraw that
@@ -105,26 +176,94 @@ fn dispatch(app: &mut App, event: &Event, screen: Rect) -> Option<Effect> {
     }
 }
 
-fn apply(terminal: &mut DefaultTerminal, effect: Effect) -> io::Result<Flow> {
-    match effect {
-        Effect::Quit => Ok(Flow::Quit),
-        Effect::CopyToClipboard(text) => {
-            // OSC 52: the terminal puts the text on the system clipboard, also over SSH.
-            execute!(
-                terminal.backend_mut(),
-                CopyToClipboard::to_clipboard_from(text)
-            )?;
-            Ok(Flow::Continue)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyEvent, KeyEventKind};
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+    use futures_util::stream;
+    use ratatui::{TerminalOptions, Viewport};
+    use tokio::{
+        sync::mpsc::{self, Receiver},
+        time::timeout,
+    };
 
     use super::*;
-    use crate::test_support::ctrl;
+    use crate::test_support::{ctrl, key};
+
+    /// Much longer than the loop needs, so only a stuck loop runs into it.
+    const TIMEOUT: Duration = Duration::from_secs(5);
+
+    #[tokio::test]
+    async fn keys_still_work_while_the_command_channel_is_full() {
+        let (agent, _unread_commands) = agent_with_room_for(1);
+        let mut events = typed_messages(&["first", "second"]);
+        events.push(Event::Key(ctrl('c')));
+
+        let quit = timeout(TIMEOUT, run_with(events, agent)).await;
+
+        assert!(matches!(quit, Ok(Ok(()))), "Ctrl+C did not quit: {quit:?}");
+    }
+
+    #[tokio::test]
+    async fn messages_wait_for_room_and_go_out_in_order() {
+        let (agent, mut commands) = agent_with_room_for(1);
+        let events = typed_messages(&["first", "second", "third"]);
+
+        let received = async {
+            let mut received = Vec::new();
+            while received.len() < 3 {
+                received.push(commands.recv().await);
+            }
+            received
+        };
+        let received = tokio::select! {
+            result = run_with(events, agent) => panic!("the event loop ended: {result:?}"),
+            received = timeout(TIMEOUT, received) => received,
+        };
+
+        assert_eq!(
+            received.expect("the messages never arrived"),
+            ["first", "second", "third"].map(|text| Some(Command::UserMessage(text.to_owned())))
+        );
+    }
+
+    /// The loop on a terminal that writes into memory. The terminal events end with `events`,
+    /// but the loop goes on until it quits.
+    async fn run_with(events: Vec<Event>, agent: Agent) -> io::Result<()> {
+        let backend = CrosstermBackend::new(Vec::new());
+        let viewport = Viewport::Fixed(Rect::new(0, 0, 40, 10));
+        let mut terminal = Terminal::with_options(backend, TerminalOptions { viewport })?;
+        let events = stream::iter(events.into_iter().map(Ok)).chain(stream::pending());
+        run(&mut terminal, events, agent).await
+    }
+
+    /// The receiver of the commands stands in for the agent loop; nothing sends events.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the channel of the real agent loop is unbounded too, and nothing sends on it"
+    )]
+    fn agent_with_room_for(commands: usize) -> (Agent, Receiver<Command>) {
+        let (command_sender, command_receiver) = mpsc::channel(commands);
+        let (_, events) = mpsc::unbounded_channel();
+        let agent = Agent {
+            commands: command_sender,
+            events,
+        };
+        (agent, command_receiver)
+    }
+
+    /// Each message typed into the chat input and sent with Enter.
+    fn typed_messages(messages: &[&str]) -> Vec<Event> {
+        messages
+            .iter()
+            .flat_map(|message| {
+                let typing = message
+                    .chars()
+                    .map(|character| key(KeyCode::Char(character)));
+                typing.chain([key(KeyCode::Enter)])
+            })
+            .map(Event::Key)
+            .collect()
+    }
 
     #[test]
     fn pressing_ctrl_c_quits() {
