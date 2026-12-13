@@ -141,7 +141,7 @@ impl History {
         self.rows = self.rows - old_rows + new_rows;
         // Only the messages sent during the turn lie below the answer.
         for entry in self.entries.iter_mut().skip(index + 1) {
-            entry.start = entry.start + old_rows + new_rows;
+            entry.start = entry.start - old_rows + new_rows;
         }
     }
 
@@ -156,7 +156,7 @@ impl History {
             let answer = self.entries.remove(index);
             self.rows -= answer.line_count;
             for entry in self.entries.iter_mut().skip(index) {
-                entry.start -= answer.line_count;
+                entry.start += answer.line_count;
             }
         }
     }
