@@ -132,8 +132,8 @@ impl History {
         self.rows.saturating_sub(usize::from(height))
     }
 
-    /// The lines of the entries from the one that holds row `top` on, and how many of that
-    /// entry's rows lie above `top`. The search walks back from the newest entry, so it
+    /// The lines of the entries from the one that holds row `top` on, and how many of the
+    /// rows they wrap to lie above `top`. The search walks back from the newest entry, so it
     /// passes only the entries below `top`.
     fn window(&self, top: usize) -> (Vec<Line<'_>>, usize) {
         let mut start = self.rows;
@@ -143,40 +143,74 @@ impl History {
         });
 
         let mut lines = Vec::new();
-        for entry in self
+        let mut in_view = self
             .entries
             .iter()
-            .skip(first.unwrap_or(self.entries.len()))
-        {
-            entry.content.push_lines(&self.banner, &mut lines);
+            .skip(first.unwrap_or(self.entries.len()));
+        let hidden_rows = in_view.next().map_or(0, |entry| {
+            self.push_last_rows(entry, start + entry.line_count - top, &mut lines)
+        });
+        for entry in in_view {
+            push_entry_lines(entry.content.lines(&self.banner), &mut lines);
         }
-        (lines, top - start)
+        (lines, hidden_rows)
+    }
+
+    /// Adds the lines of `entry` that hold its last `rows` rows, and returns how many of
+    /// their rows lie above those. It walks back from the entry's last line, so the lines
+    /// above are neither built nor wrapped.
+    fn push_last_rows<'a>(
+        &self,
+        entry: &'a Entry,
+        rows: usize,
+        lines: &mut Vec<Line<'a>>,
+    ) -> usize {
+        let mut covered = 0;
+        let last_lines: Vec<Line<'a>> = entry
+            .content
+            .lines(&self.banner)
+            .rev()
+            .take_while(|line| {
+                let needed = covered < rows;
+                if needed {
+                    covered += Paragraph::new(line.clone())
+                        .wrap(WRAP)
+                        .line_count(self.width);
+                }
+                needed
+            })
+            .collect();
+        push_entry_lines(last_lines.into_iter().rev(), lines);
+        covered - rows
     }
 }
 
 impl Content {
     fn line_count(&self, banner: &Banner, width: u16) -> usize {
         let mut lines = Vec::new();
-        self.push_lines(banner, &mut lines);
+        push_entry_lines(self.lines(banner), &mut lines);
         Paragraph::new(lines).wrap(WRAP).line_count(width)
     }
 
-    fn push_lines<'a>(&'a self, banner: &Banner, lines: &mut Vec<Line<'a>>) {
-        #[cfg(test)]
-        let first_line = lines.len();
-
+    /// The lines from either end, so a frame can take only the end of the first entry in view.
+    fn lines(&self, banner: &Banner) -> Box<dyn DoubleEndedIterator<Item = Line<'_>> + '_> {
         match self {
-            Self::Banner => {
-                lines.extend(banner.lines());
-                lines.push(Line::default());
-            }
-            Self::NoMessages => lines.push(Line::from("No messages yet".dark_gray())),
-            Self::UserMessage(text) => lines.extend(message_lines(text)),
+            Self::Banner => Box::new(banner.lines().into_iter().chain([Line::default()])),
+            Self::NoMessages => Box::new([Line::from("No messages yet".dark_gray())].into_iter()),
+            Self::UserMessage(text) => Box::new(message_lines(text)),
         }
-
-        #[cfg(test)]
-        tests::record_wrapped_entry(lines.get(first_line));
     }
+}
+
+/// Adds the lines of one entry.
+fn push_entry_lines<'a>(entry_lines: impl Iterator<Item = Line<'a>>, lines: &mut Vec<Line<'a>>) {
+    #[cfg(test)]
+    let first_line = lines.len();
+
+    lines.extend(entry_lines);
+
+    #[cfg(test)]
+    tests::record_wrapped_entry(lines.get(first_line));
 }
 
 impl Widget for &mut History {
@@ -194,12 +228,15 @@ impl Widget for &mut History {
 }
 
 /// The message with a `›` before its first line, then a blank line to set it apart.
-fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
-    let text = message.lines().enumerate().map(|(index, line)| {
-        let prefix = if index == 0 { "› " } else { "  " };
+fn message_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
+    fn prefixed<'a>(prefix: &'static str, line: &'a str) -> Line<'a> {
         Line::from(vec![prefix.dark_gray(), line.into()])
-    });
-    text.chain([Line::default()])
+    }
+
+    let mut text = message.lines();
+    let first = text.next().map(|line| prefixed("› ", line));
+    let rest = text.map(|line| prefixed("  ", line));
+    first.into_iter().chain(rest).chain([Line::default()])
 }
 
 #[cfg(test)]
@@ -292,6 +329,40 @@ mod tests {
         let screen = render_to_text(&mut history, 8, 3);
 
         assert_eq!(rows(&screen, 8), ["  three", "  four", ""]);
+    }
+
+    #[test]
+    fn shows_the_end_of_a_message_with_more_hidden_rows_than_fit_in_a_u16() {
+        let mut history = History::default();
+        let numbers: Vec<String> = (0..70_000).map(|number| number.to_string()).collect();
+        history.push_user_message(numbers.join("\n"));
+
+        let screen = render_to_text(&mut history, 10, 3);
+
+        assert_eq!(rows(&screen, 10), ["  69998", "  69999", ""]);
+    }
+
+    #[test]
+    fn shows_the_end_of_a_wrapped_line_split_by_the_top_of_the_screen() {
+        let mut history = History::default();
+        history.push_user_message("one two three four five six".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 3);
+
+        assert_eq!(rows(&screen, 10), ["three four", "five six", ""]);
+    }
+
+    #[test]
+    fn a_frame_wraps_no_line_above_the_screen() {
+        let mut history = History::default();
+        history.push_user_message("one\ntwo\nthree\nfour".to_owned());
+        render_to_text(&mut history, 8, 3);
+
+        let wrapped = wrapped_entries_during(|| {
+            render_to_text(&mut history, 8, 3);
+        });
+
+        assert_eq!(wrapped, BTreeSet::from(["  three".to_owned()]));
     }
 
     #[test]
