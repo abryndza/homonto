@@ -30,13 +30,17 @@ impl Content {
     }
 }
 
-/// The message with a `›` before its first line, then a blank line to set it apart.
-fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
-    let text = message.lines().enumerate().map(|(index, line)| {
+/// The message, then a blank line to set it apart.
+pub(super) fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
+    prefixed_lines(message).chain([Line::default()])
+}
+
+/// The message with a `›` before its first line.
+pub(super) fn prefixed_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
+    message.lines().enumerate().map(|(index, line)| {
         let prefix = if index == 0 { "› " } else { "  " };
         Line::from(vec![prefix.dark_gray(), line.into()])
-    });
-    text.chain([Line::default()])
+    })
 }
 
 /// Plain text, then a blank line to set it apart.

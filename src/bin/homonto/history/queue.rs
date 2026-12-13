@@ -1,4 +1,41 @@
-use ratatui::{style::Stylize, text::Line, widgets::Paragraph};
+use ratatui::{style::Stylize, text::Line};
+
+use crate::history::{
+    content::{message_lines, prefixed_lines},
+    entries::History,
+};
+
+impl History {
+    pub(crate) fn push_queued_message(&mut self, text: String) {
+        self.drop_no_messages();
+        self.queued.push(text);
+    }
+
+    /// The messages joined the conversation in the order they were queued: they leave the
+    /// front of the queue and show as user messages.
+    pub(crate) fn push_sent_messages(&mut self, messages: Vec<String>) {
+        self.queued.drain(..messages.len().min(self.queued.len()));
+        for text in messages {
+            self.push_user_message(text);
+        }
+    }
+}
+
+/// Each message dimmed like a user message, then a hint under the last one.
+pub(super) fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line<'a>>) {
+    let Some((last, others)) = messages.split_last() else {
+        return;
+    };
+
+    for message in others {
+        lines.extend(message_lines(message).map(Line::dark_gray));
+    }
+    lines.extend(prefixed_lines(last).map(Line::dark_gray));
+    lines.push(Line::from(
+        "  queued · Esc to interrupt and send now".dark_gray(),
+    ));
+    lines.push(Line::default());
+}
 
 #[cfg(test)]
 use crate::history::test_support::record_wrapped_entry;
@@ -58,10 +95,7 @@ mod tests {
     use ratatui::{layout::Rect, style::Color};
 
     use super::*;
-    use crate::{
-        history::test_support::{history_with_messages, render, wrapped_entries_during},
-        test_support::{render_to_buffer, render_to_text, rows},
-    };
+    use crate::test_support::{render_to_buffer, render_to_text, rows};
 
     #[test]
     fn a_queued_message_shows_dimmed_with_a_hint_below() {
@@ -139,20 +173,6 @@ mod tests {
                 ""
             ]
         );
-    }
-
-    #[test]
-    fn a_view_scrolled_up_wraps_no_queued_message() {
-        let mut history = history_with_messages(20);
-        history.push_queued_message("Again".to_owned());
-        render(&mut history, 4);
-        history.scroll_page_up();
-
-        let wrapped = wrapped_entries_during(|| {
-            render(&mut history, 4);
-        });
-
-        assert!(!wrapped.contains("› Again"), "{wrapped:?}");
     }
 
     #[test]

@@ -7,7 +7,10 @@ use ratatui::{
     widgets::{Paragraph, Widget, Wrap},
 };
 
-use crate::{banner::Banner, history::entries::History};
+use crate::{
+    banner::Banner,
+    history::{entries::History, queue::push_queued_lines},
+};
 
 impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
@@ -62,11 +65,12 @@ impl History {
     }
 
     fn paragraph(&self) -> Paragraph<'_> {
-        let lines: Vec<Line> = self
+        let mut lines: Vec<Line> = self
             .entries
             .iter()
             .flat_map(|entry| entry.lines(&self.banner))
             .collect();
+        push_queued_lines(&self.queued, &mut lines);
         Paragraph::new(lines).wrap(Wrap { trim: false })
     }
 }
