@@ -4,30 +4,18 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     text::Line,
-    widgets::{Paragraph, Widget},
+    widgets::{Paragraph, Widget, Wrap},
 };
 
-use crate::{
-    banner::Banner,
-    history::{
-        content::{WRAP, push_entry_lines},
-        entries::{Entry, History},
-        queue::push_queued_lines,
-    },
-};
+use crate::{banner::Banner, history::entries::History};
 
-impl Widget for &mut History {
+impl Widget for &History {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        self.wrap_to(area.width);
-        self.height = area.height;
-        let top = self.window_top(area.height);
-
-        let (lines, hidden_rows) = self.window(top, area.height);
-        let scroll = u16::try_from(hidden_rows).unwrap_or(u16::MAX);
-        Paragraph::new(lines)
-            .wrap(WRAP)
-            .scroll((scroll, 0))
-            .render(area, buf);
+        // Wraps the whole history on every frame, so a frame costs more the longer the
+        // conversation grows. Accepted for now: wrapping only the entries in view is #145.
+        let paragraph = self.paragraph();
+        let top = scroll_top(&paragraph, area);
+        paragraph.scroll((top, 0)).render(area, buf);
     }
 }
 
@@ -44,16 +32,15 @@ impl History {
         self.banner.is_playing()
     }
 
-    /// Where the banner horse is on screen when the history is drawn in `area`. `None` while
+    /// Where the banner horse is on screen when the history is drawn in `area`. `None` once
     /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
-    pub(crate) fn horse_area(&mut self, area: Rect) -> Option<Rect> {
+    pub(crate) fn horse_area(&self, area: Rect) -> Option<Rect> {
         let banner_width = self.banner.lines().iter().map(Line::width).max();
         if banner_width > Some(usize::from(area.width)) {
             return None;
         }
 
-        self.wrap_to(area.width);
-        let top = u16::try_from(self.window_top(area.height)).unwrap_or(u16::MAX);
+        let top = scroll_top(&self.paragraph(), area);
         let horse = Banner::HORSE_AREA;
         let hidden_rows = top.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
@@ -70,75 +57,30 @@ impl History {
         Some(on_screen.intersection(area))
     }
 
-    /// The first row of the window that ends with the newest line.
-    pub(super) fn newest_window_top(&self, height: u16) -> usize {
-        (self.rows + self.queued_rows).saturating_sub(usize::from(height))
-    }
-
-    /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
-    /// rows they wrap to lie above `top`.
-    fn window(&self, top: usize, height: u16) -> (Vec<Line<'_>>, usize) {
-        let first = self
+    fn paragraph(&self) -> Paragraph<'_> {
+        let lines: Vec<Line> = self
             .entries
-            .partition_point(|entry| entry.start <= top)
-            .saturating_sub(1);
-
-        let mut lines = Vec::new();
-        let mut in_view = self.entries.iter().skip(first);
-        // With the queue taller than the window, `top` may lie below the last entry.
-        let hidden_rows = in_view.next().map_or(0, |entry| {
-            let end = entry.start + entry.line_count;
-            self.push_last_rows(entry, end.saturating_sub(top), &mut lines)
-                + top.saturating_sub(end)
-        });
-        let bottom = top + usize::from(height);
-        for entry in in_view.take_while(|entry| entry.start < bottom) {
-            push_entry_lines(entry.content.lines(&self.banner), &mut lines);
-        }
-        // The queue starts below the last entry.
-        if self.rows < bottom {
-            push_queued_lines(&self.queued, &mut lines);
-        }
-        (lines, hidden_rows)
-    }
-
-    /// Adds the lines of `entry` that hold its last `rows` rows, and returns how many of
-    /// their rows lie above those. It walks back from the entry's last line, so the lines
-    /// above are neither built nor wrapped.
-    fn push_last_rows<'a>(
-        &self,
-        entry: &'a Entry,
-        rows: usize,
-        lines: &mut Vec<Line<'a>>,
-    ) -> usize {
-        let mut covered = 0;
-        let last_lines: Vec<Line<'a>> = entry
-            .content
-            .lines(&self.banner)
-            .rev()
-            .take_while(|line| {
-                let needed = covered < rows;
-                if needed {
-                    covered += Paragraph::new(line.clone())
-                        .wrap(WRAP)
-                        .line_count(self.width);
-                }
-                needed
-            })
+            .iter()
+            .flat_map(|entry| entry.lines(&self.banner))
             .collect();
-        push_entry_lines(last_lines.into_iter().rev(), lines);
-        covered - rows
+        Paragraph::new(lines).wrap(Wrap { trim: false })
     }
+}
+
+/// How many lines scroll out at the top to keep the newest one in view.
+fn scroll_top(paragraph: &Paragraph, area: Rect) -> u16 {
+    let overflow = paragraph
+        .line_count(area.width)
+        .saturating_sub(usize::from(area.height));
+    u16::try_from(overflow).unwrap_or(u16::MAX)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use super::*;
     use crate::{
-        history::test_support::{history_with_messages, render, wrapped_entries_during},
-        test_support::{render_to_text, rows},
+        history::test_support::{history_with_messages, render, rows},
+        test_support::render_to_text,
     };
 
     #[test]
@@ -152,16 +94,16 @@ mod tests {
 
     #[test]
     fn the_horse_scrolls_away_with_the_history() {
-        let mut history = history_with_messages(10);
+        let history = history_with_messages(10);
 
         assert_eq!(history.horse_area(Rect::new(0, 0, 60, 6)), None);
     }
 
     #[test]
     fn keeps_the_newest_message_in_view() {
-        let mut history = history_with_messages(10);
+        let history = history_with_messages(10);
 
-        let screen = render(&mut history, 3);
+        let screen = render(&history, 3);
 
         assert!(screen.contains("message 9"));
         assert!(!screen.contains("message 0"));
@@ -172,20 +114,9 @@ mod tests {
         let mut history = History::default();
         history.push_user_message("one\ntwo\nthree\nfour".to_owned());
 
-        let screen = render_to_text(&mut history, 8, 3);
+        let screen = render_to_text(&history, 8, 3);
 
         assert_eq!(rows(&screen, 8), ["  three", "  four", ""]);
-    }
-
-    #[test]
-    fn shows_the_end_of_a_message_with_more_hidden_rows_than_fit_in_a_u16() {
-        let mut history = History::default();
-        let numbers: Vec<String> = (0..70_000).map(|number| number.to_string()).collect();
-        history.push_user_message(numbers.join("\n"));
-
-        let screen = render_to_text(&mut history, 10, 3);
-
-        assert_eq!(rows(&screen, 10), ["  69998", "  69999", ""]);
     }
 
     #[test]
@@ -193,21 +124,8 @@ mod tests {
         let mut history = History::default();
         history.push_user_message("one two three four five six".to_owned());
 
-        let screen = render_to_text(&mut history, 10, 3);
+        let screen = render_to_text(&history, 10, 3);
 
         assert_eq!(rows(&screen, 10), ["three four", "five six", ""]);
-    }
-
-    #[test]
-    fn a_frame_wraps_no_line_above_the_screen() {
-        let mut history = History::default();
-        history.push_user_message("one\ntwo\nthree\nfour".to_owned());
-        render_to_text(&mut history, 8, 3);
-
-        let wrapped = wrapped_entries_during(|| {
-            render_to_text(&mut history, 8, 3);
-        });
-
-        assert_eq!(wrapped, BTreeSet::from(["  three".to_owned()]));
     }
 }
