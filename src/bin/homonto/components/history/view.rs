@@ -1,5 +1,3 @@
-use std::collections::VecDeque;
-
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -14,7 +12,7 @@ use crate::components::history::{banner::Banner, entry::Entry};
 pub(super) struct HistoryView<'a> {
     pub(super) banner: &'a Banner,
     pub(super) entries: &'a [Entry],
-    pub(super) queued_messages: &'a VecDeque<String>,
+    pub(super) queued_messages: &'a [String],
 }
 
 impl HistoryView<'_> {
@@ -156,7 +154,7 @@ mod tests {
         let view = HistoryView {
             banner: &Banner::default(),
             entries: &entries,
-            queued_messages: &VecDeque::new(),
+            queued_messages: &[],
         };
 
         // Three lines of the answer and the blank one after it, as wide as the screen.
@@ -181,7 +179,7 @@ mod tests {
         check(HistoryView {
             banner: &Banner::default(),
             entries: &entries,
-            queued_messages: &VecDeque::new(),
+            queued_messages: &[],
         })
     }
 }

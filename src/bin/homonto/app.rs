@@ -76,9 +76,7 @@ impl App {
     }
 
     fn submit(&mut self) -> Option<Effect> {
-        let text = self.chat_input.take_text()?;
-        self.history.push_user_message(text.clone());
-        Some(Effect::SendMessage(text))
+        self.chat_input.take_text().map(Effect::SendMessage)
     }
 }
 
@@ -121,15 +119,12 @@ mod tests {
     }
 
     #[test]
-    fn submit_moves_the_message_to_history() {
+    fn message_sent_by_the_agent_shows_in_history() {
         let mut app = App::default();
-        type_hello(&mut app);
 
-        handle(&mut app, Input::Submit);
+        app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
 
-        let screen = render(&app);
-        assert!(screen.contains("› Hello"));
-        assert!(screen.contains("Type a message"));
+        assert!(render(&app).contains("› Hello"));
     }
 
     #[test]
@@ -140,6 +135,16 @@ mod tests {
         let effect = handle(&mut app, Input::Submit);
 
         assert_eq!(effect, Some(Effect::SendMessage("Hello".to_owned())));
+    }
+
+    #[test]
+    fn submit_empties_the_chat_input() {
+        let mut app = App::default();
+        type_hello(&mut app);
+
+        handle(&mut app, Input::Submit);
+
+        assert!(render(&app).contains("Type a message"));
     }
 
     #[test]
@@ -201,6 +206,19 @@ mod tests {
 
         assert!(app.is_animating());
         assert_ne!(render_buffer(&app), still);
+    }
+
+    #[test]
+    fn clicking_where_the_horse_was_after_it_scrolled_away_does_nothing() {
+        let mut app = App::default();
+        for _ in 0..10 {
+            type_text(|key| drop_effect(&mut app, key), "Hello");
+            app.handle_key(key(KeyCode::Enter));
+        }
+
+        app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
+
+        assert!(!app.is_animating());
     }
 
     #[test]

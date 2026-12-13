@@ -1,8 +1,8 @@
 //! What the history holds and how it changes. How it looks is up to `HistoryView`.
 
-use std::{collections::VecDeque, time::Instant};
+use std::time::Instant;
 
-use homonto::{agent::AgentEvent, provider::ProviderError};
+use homonto::agent::AgentEvent;
 use ratatui::{
     buffer::Buffer,
     layout::{Position, Rect},
@@ -11,52 +11,29 @@ use ratatui::{
 
 use crate::components::history::{banner::Banner, entry::Entry, view::HistoryView};
 
-/// The banner, the conversation, then the messages that wait to join it.
+/// The banner, the conversation, then the messages that wait to join it. Built only from the
+/// agent loop's events, which say when a message waits and when it joins.
 #[derive(Default)]
 pub(crate) struct History {
     banner: Banner,
     entries: Vec<Entry>,
-    queued_messages: VecDeque<String>,
-    turn: Turn,
-}
-
-#[derive(Default, PartialEq, Eq)]
-enum Turn {
-    #[default]
-    Idle,
-    Running,
-    /// Failed while messages were queued. The agent loop doesn't say if the turn goes on:
-    /// it does when `QueuedMessagesSent` comes next.
-    Failed,
+    queued_messages: Vec<String>,
 }
 
 impl History {
-    /// The message starts a turn, or waits in the queue if one is running.
-    pub(crate) fn push_user_message(&mut self, text: String) {
-        if self.turn == Turn::Idle {
-            self.entries.push(Entry::UserMessage(text));
-            self.turn = Turn::Running;
-        } else {
-            self.queued_messages.push_back(text);
-        }
-    }
-
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
-        if self.turn == Turn::Failed && !matches!(event, AgentEvent::QueuedMessagesSent(_)) {
-            self.end_turn();
-        }
-
         match event {
-            AgentEvent::TextChunk(text) => self.push_text(text),
-            AgentEvent::QueuedMessagesSent(messages) => self.join_queued_messages(messages),
-            AgentEvent::TurnDone => self.end_turn(),
-            AgentEvent::TurnCancelled => {
-                self.entries.push(Entry::Cancelled);
-                self.end_turn();
+            AgentEvent::UserMessageSent(text) => self.entries.push(Entry::UserMessage(text)),
+            AgentEvent::UserMessageQueued(text) => self.queued_messages.push(text),
+            AgentEvent::QueuedMessagesSent => {
+                let messages = self.queued_messages.drain(..);
+                self.entries.extend(messages.map(Entry::UserMessage));
             }
-            AgentEvent::TurnFailed(error) => self.fail_turn(&error),
-            // Not shown yet.
-            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) => {}
+            AgentEvent::TextChunk(text) => self.push_text(text),
+            AgentEvent::TurnCancelled => self.entries.push(Entry::Cancelled),
+            AgentEvent::TurnFailed(error) => self.entries.push(Entry::Error(error.to_string())),
+            // Nothing to show for these yet.
+            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) | AgentEvent::TurnDone => {}
         }
     }
 
@@ -65,32 +42,6 @@ impl History {
             text.push_str(&chunk);
         } else {
             self.entries.push(Entry::AssistantMessage(chunk));
-        }
-    }
-
-    fn join_queued_messages(&mut self, messages: Vec<String>) {
-        for text in messages {
-            self.queued_messages.pop_front();
-            self.entries.push(Entry::UserMessage(text));
-        }
-        self.turn = Turn::Running;
-    }
-
-    fn fail_turn(&mut self, error: &ProviderError) {
-        self.entries.push(Entry::Error(error.to_string()));
-        self.turn = if self.queued_messages.is_empty() {
-            Turn::Idle
-        } else {
-            Turn::Failed
-        };
-    }
-
-    /// The agent loop ends a turn only when its queue is empty. A message that still waits
-    /// here was sent before the end of the turn reached us, so it starts the next one.
-    fn end_turn(&mut self) {
-        self.turn = Turn::Idle;
-        if let Some(text) = self.queued_messages.pop_front() {
-            self.push_user_message(text);
         }
     }
 
@@ -130,6 +81,8 @@ impl Widget for &History {
 mod tests {
     use std::time::Duration;
 
+    use homonto::provider::ProviderError;
+
     use super::*;
     use crate::test_support::render_to_text;
 
@@ -153,7 +106,7 @@ mod tests {
     fn clicking_where_the_horse_was_does_nothing_after_it_scrolled_away() {
         let mut history = History::default();
         for number in 0..10 {
-            push(&mut history, &format!("message {number}"));
+            history.handle_agent_event(sent(&format!("message {number}")));
         }
 
         history.click(HORSE, AREA, Instant::now());
@@ -163,24 +116,20 @@ mod tests {
 
     #[test]
     fn answer_grows_with_each_chunk() {
-        let mut history = History::default();
-        push(&mut history, "question");
-
-        history.handle_agent_event(chunk("The ans"));
-        history.handle_agent_event(chunk("wer."));
+        let history = history_after([sent("question"), chunk("The ans"), chunk("wer.")]);
 
         assert_in_order(&history, &["› question", "The answer."]);
     }
 
     #[test]
-    fn each_turn_has_its_own_answer() {
-        let mut history = History::default();
-        push(&mut history, "first question");
-        history.handle_agent_event(chunk("First answer."));
-        history.handle_agent_event(AgentEvent::TurnDone);
-
-        push(&mut history, "second question");
-        history.handle_agent_event(chunk("Second answer."));
+    fn each_message_has_its_own_answer() {
+        let history = history_after([
+            sent("first question"),
+            chunk("First answer."),
+            AgentEvent::TurnDone,
+            sent("second question"),
+            chunk("Second answer."),
+        ]);
 
         assert_in_order(
             &history,
@@ -191,17 +140,16 @@ mod tests {
                 "Second answer.",
             ],
         );
-        assert!(!render(&history).contains("Queued"));
     }
 
     #[test]
-    fn message_sent_during_a_turn_waits_below_the_answer() {
-        let mut history = History::default();
-        push(&mut history, "question");
-        history.handle_agent_event(chunk("The ans"));
-
-        push(&mut history, "one more thing");
-        history.handle_agent_event(chunk("wer."));
+    fn queued_message_waits_below_the_growing_answer() {
+        let history = history_after([
+            sent("question"),
+            chunk("The ans"),
+            queued("one more thing"),
+            chunk("wer."),
+        ]);
 
         assert_in_order(
             &history,
@@ -210,109 +158,70 @@ mod tests {
     }
 
     #[test]
-    fn queued_message_joins_the_conversation_when_it_is_sent() {
-        let mut history = History::default();
-        push(&mut history, "question");
-        history.handle_agent_event(chunk("The answer."));
-        push(&mut history, "one more thing");
+    fn queued_messages_join_the_conversation_in_order() {
+        let history = history_after([
+            sent("question"),
+            chunk("The answer."),
+            queued("and"),
+            queued("then"),
+            AgentEvent::QueuedMessagesSent,
+            chunk("Sure."),
+        ]);
 
-        history.handle_agent_event(sent("one more thing"));
-        history.handle_agent_event(chunk("Sure."));
-
-        assert_in_order(
-            &history,
-            &["› question", "The answer.", "› one more thing", "Sure."],
-        );
+        assert_in_order(&history, &["The answer.", "› and", "› then", "Sure."]);
         assert!(!render(&history).contains("Queued"));
     }
 
     #[test]
-    fn message_that_crossed_with_the_end_of_a_turn_starts_the_next_one() {
-        let mut history = History::default();
-        push(&mut history, "question");
-        history.handle_agent_event(chunk("The answer."));
-        push(&mut history, "next question");
+    fn messages_with_the_same_text_are_separate() {
+        let history = history_after([
+            sent("go on"),
+            queued("go on"),
+            AgentEvent::QueuedMessagesSent,
+            queued("go on"),
+        ]);
 
-        history.handle_agent_event(AgentEvent::TurnDone);
-        history.handle_agent_event(chunk("Next answer."));
-
-        assert_in_order(
-            &history,
-            &["The answer.", "› next question", "Next answer."],
-        );
-        assert!(!render(&history).contains("Queued"));
+        assert_in_order(&history, &["› go on", "› go on", "Queued", "› go on"]);
     }
 
     #[test]
     fn failed_turn_shows_the_error() {
-        let mut history = History::default();
-        push(&mut history, "question");
+        let failed = AgentEvent::TurnFailed(ProviderError::StreamClosed);
 
-        history.handle_agent_event(failed());
-        push(&mut history, "again");
+        let history = history_after([sent("question"), failed]);
 
-        assert_in_order(&history, &["› question", "stream ended", "› again"]);
-        assert!(!render(&history).contains("Queued"));
-    }
-
-    #[test]
-    fn failed_turn_goes_on_with_the_queued_message() {
-        let mut history = History::default();
-        push(&mut history, "question");
-        push(&mut history, "one more thing");
-
-        history.handle_agent_event(failed());
-        history.handle_agent_event(sent("one more thing"));
-        history.handle_agent_event(chunk("Sure."));
-
-        assert_in_order(&history, &["stream ended", "› one more thing", "Sure."]);
-        assert_eq!(render(&history).matches("one more thing").count(), 1);
-    }
-
-    #[test]
-    fn message_that_crossed_with_a_failure_starts_the_next_turn() {
-        let mut history = History::default();
-        push(&mut history, "question");
-        push(&mut history, "next question");
-
-        history.handle_agent_event(failed());
-        history.handle_agent_event(chunk("Next answer."));
-
-        assert_in_order(
-            &history,
-            &["stream ended", "› next question", "Next answer."],
-        );
-        assert!(!render(&history).contains("Queued"));
+        assert_in_order(&history, &["› question", "stream ended"]);
     }
 
     #[test]
     fn cancelled_turn_keeps_the_answer_so_far() {
-        let mut history = History::default();
-        push(&mut history, "question");
-        history.handle_agent_event(chunk("The ans"));
+        let history = history_after([
+            sent("question"),
+            chunk("The ans"),
+            AgentEvent::TurnCancelled,
+        ]);
 
-        history.handle_agent_event(AgentEvent::TurnCancelled);
-        push(&mut history, "again");
-
-        assert_in_order(&history, &["The ans", "Cancelled", "› again"]);
-        assert!(!render(&history).contains("Queued"));
+        assert_in_order(&history, &["The ans", "Cancelled"]);
     }
 
-    fn push(history: &mut History, text: &str) {
-        history.push_user_message(text.to_owned());
+    fn history_after(events: impl IntoIterator<Item = AgentEvent>) -> History {
+        let mut history = History::default();
+        for event in events {
+            history.handle_agent_event(event);
+        }
+        history
+    }
+
+    fn sent(message: &str) -> AgentEvent {
+        AgentEvent::UserMessageSent(message.to_owned())
+    }
+
+    fn queued(message: &str) -> AgentEvent {
+        AgentEvent::UserMessageQueued(message.to_owned())
     }
 
     fn chunk(text: &str) -> AgentEvent {
         AgentEvent::TextChunk(text.to_owned())
-    }
-
-    fn sent(message: &str) -> AgentEvent {
-        AgentEvent::QueuedMessagesSent(vec![message.to_owned()])
-    }
-
-    /// Its message starts with "stream ended".
-    fn failed() -> AgentEvent {
-        AgentEvent::TurnFailed(ProviderError::StreamClosed)
     }
 
     fn assert_in_order(history: &History, texts: &[&str]) {
