@@ -42,6 +42,8 @@ enum Content {
     NoMessages,
     UserMessage(String),
     Answer(String),
+    /// Where a cancelled turn stopped. It stands for the note the model gets.
+    Cancelled,
     Error(String),
 }
 
@@ -109,6 +111,10 @@ impl History {
             let answer = self.entries.remove(index);
             self.rows -= answer.line_count;
         }
+    }
+
+    pub(crate) fn push_cancelled(&mut self) {
+        self.push(Content::Cancelled);
     }
 
     pub(crate) fn push_error(&mut self, message: String) {
@@ -265,6 +271,7 @@ impl Content {
             Self::NoMessages => lines.push(Line::from("No messages yet".dark_gray())),
             Self::UserMessage(text) => lines.extend(message_lines(text)),
             Self::Answer(text) => lines.extend(answer_lines(text)),
+            Self::Cancelled => lines.extend(cancelled_lines()),
             Self::Error(message) => lines.extend(error_lines(message)),
         }
 
@@ -307,6 +314,11 @@ fn text_rows(text: &str, width: u16) -> usize {
 /// Plain text, then a blank line to set it apart.
 fn answer_lines(answer: &str) -> impl Iterator<Item = Line<'_>> {
     answer.lines().map(Line::from).chain([Line::default()])
+}
+
+/// Dimmed, then a blank line to set it apart.
+fn cancelled_lines() -> [Line<'static>; 2] {
+    [Line::from("⏹ Interrupted".dark_gray()), Line::default()]
 }
 
 /// In red, then a blank line to set it apart.
