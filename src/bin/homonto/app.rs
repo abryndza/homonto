@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyEvent, MouseEvent};
+use homonto::agent;
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
@@ -18,6 +19,7 @@ use crate::{
 pub(crate) enum Effect {
     Quit,
     CopyToClipboard(String),
+    Send(agent::Command),
 }
 
 #[derive(Default)]
@@ -30,10 +32,7 @@ impl App {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
         match keymap::command(key) {
             Some(Command::Interrupt) => Some(self.interrupt()),
-            Some(Command::Submit) => {
-                self.submit();
-                None
-            }
+            Some(Command::Submit) => self.submit(),
             Some(Command::InsertNewline) => {
                 self.chat_input.insert_newline();
                 None
@@ -88,10 +87,11 @@ impl App {
         }
     }
 
-    fn submit(&mut self) {
-        if let Some(text) = self.chat_input.take_text() {
-            self.history.push_user_message(text);
-        }
+    /// The message goes into the history at once, also during a turn.
+    fn submit(&mut self) -> Option<Effect> {
+        let text = self.chat_input.take_text()?;
+        self.history.push_user_message(text.clone());
+        Some(Effect::Send(agent::Command::UserMessage(text)))
     }
 }
 
@@ -145,6 +145,28 @@ mod tests {
         let screen = render(&app);
         assert!(screen.contains("› Hello"));
         assert!(screen.contains("Type a message"));
+    }
+
+    #[test]
+    fn enter_sends_the_message_to_the_agent_loop() {
+        let mut app = App::default();
+        type_text(|key| drop_effect(&mut app, key), "Hello");
+
+        let effect = app.handle_key(key(KeyCode::Enter));
+
+        assert_eq!(
+            effect,
+            Some(Effect::Send(agent::Command::UserMessage(
+                "Hello".to_owned()
+            )))
+        );
+    }
+
+    #[test]
+    fn enter_on_an_empty_chat_input_sends_nothing() {
+        let mut app = App::default();
+
+        assert_eq!(app.handle_key(key(KeyCode::Enter)), None);
     }
 
     #[test]
