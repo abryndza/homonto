@@ -1,25 +1,23 @@
-use ratatui::{style::Stylize, text::Line};
+use ratatui::{style::Stylize, text::Line, widgets::Paragraph};
 
+#[cfg(test)]
+use crate::history::test_support::record_wrapped_entry;
 use crate::history::{
-    content::{Content, message_lines, prefixed_lines},
+    content::{WRAP, message_lines, prefixed_lines},
     entries::History,
 };
 
 impl History {
     pub(crate) fn push_queued_message(&mut self, text: String) {
         self.drop_no_messages();
-        if let Content::QueuedMessages(queued) = &mut self.queued.content {
-            queued.push(text);
-        }
+        self.queued.push(text);
         self.count_queued_lines();
     }
 
     /// The messages joined the conversation in the order they were queued: they leave the
     /// front of the queue and show as user messages.
     pub(crate) fn push_sent_messages(&mut self, messages: Vec<String>) {
-        if let Content::QueuedMessages(queued) = &mut self.queued.content {
-            queued.drain(..messages.len().min(queued.len()));
-        }
+        self.queued.drain(..messages.len().min(self.queued.len()));
         self.count_queued_lines();
 
         for text in messages {
@@ -28,7 +26,9 @@ impl History {
     }
 
     pub(super) fn count_queued_lines(&mut self) {
-        self.queued.line_count = self.queued.content.line_count(&self.banner, self.width);
+        let mut lines = Vec::new();
+        push_queued_lines(&self.queued, &mut lines);
+        self.queued_rows = Paragraph::new(lines).wrap(WRAP).line_count(self.width);
     }
 }
 
@@ -37,6 +37,8 @@ pub(super) fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line
     let Some((last, others)) = messages.split_last() else {
         return;
     };
+    #[cfg(test)]
+    let first_line = lines.len();
 
     for message in others {
         lines.extend(message_lines(message).map(Line::dark_gray));
@@ -46,6 +48,9 @@ pub(super) fn push_queued_lines<'a>(messages: &'a [String], lines: &mut Vec<Line
         "  queued · Esc to interrupt and send now".dark_gray(),
     ));
     lines.push(Line::default());
+
+    #[cfg(test)]
+    record_wrapped_entry(lines.get(first_line));
 }
 
 #[cfg(test)]
@@ -53,7 +58,10 @@ mod tests {
     use ratatui::{layout::Rect, style::Color};
 
     use super::*;
-    use crate::test_support::{render_to_buffer, render_to_text, rows};
+    use crate::{
+        history::test_support::{history_with_messages, render, wrapped_entries_during},
+        test_support::{render_to_buffer, render_to_text, rows},
+    };
 
     #[test]
     fn a_queued_message_shows_dimmed_with_a_hint_below() {
@@ -131,6 +139,20 @@ mod tests {
                 ""
             ]
         );
+    }
+
+    #[test]
+    fn a_view_scrolled_up_wraps_no_queued_message() {
+        let mut history = history_with_messages(20);
+        history.push_queued_message("Again".to_owned());
+        render(&mut history, 4);
+        history.scroll_page_up();
+
+        let wrapped = wrapped_entries_during(|| {
+            render(&mut history, 4);
+        });
+
+        assert!(!wrapped.contains("› Again"), "{wrapped:?}");
     }
 
     #[test]

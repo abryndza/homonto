@@ -6,7 +6,7 @@ use ratatui::{
 
 #[cfg(test)]
 use crate::history::test_support::record_wrapped_entry;
-use crate::{banner::Banner, history::queue::push_queued_lines};
+use crate::banner::Banner;
 
 pub(super) const WRAP: Wrap = Wrap { trim: false };
 
@@ -15,8 +15,6 @@ pub(super) enum Content {
     /// Stands where the messages go until the first one arrives.
     NoMessages,
     UserMessage(String),
-    /// Sent during a turn, not in the conversation yet.
-    QueuedMessages(Vec<String>),
     Answer(String),
     /// Where a cancelled turn stopped. It stands for the note the model gets.
     Cancelled,
@@ -39,11 +37,6 @@ impl Content {
             Self::Banner => Box::new(banner.lines().into_iter().chain([Line::default()])),
             Self::NoMessages => Box::new([Line::from("No messages yet".dark_gray())].into_iter()),
             Self::UserMessage(text) => Box::new(message_lines(text)),
-            Self::QueuedMessages(messages) => {
-                let mut lines = Vec::new();
-                push_queued_lines(messages, &mut lines);
-                Box::new(lines.into_iter())
-            }
             Self::Answer(text) => Box::new(answer_lines(text)),
             Self::Cancelled => Box::new(cancelled_lines().into_iter()),
             Self::Error(message) => Box::new(error_lines(message)),

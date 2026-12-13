@@ -7,9 +7,11 @@ pub(crate) struct History {
     pub(super) entries: Vec<Entry>,
     /// The sum of every entry's `line_count`, so a frame need not add them up.
     pub(super) rows: usize,
-    /// Always `Content::QueuedMessages`. It stays below the entries, also below a streamed
-    /// answer that grows.
-    pub(super) queued: Entry,
+    /// Sent during a turn, not in the conversation yet. They stay below the entries, also
+    /// below a streamed answer that grows.
+    pub(super) queued: Vec<String>,
+    /// The rows `queued` wraps to at `width`.
+    pub(super) queued_rows: usize,
     /// The index of the answer that is still streaming. A message sent during the turn goes
     /// below it, so it need not be the last entry.
     pub(super) streamed_answer: Option<usize>,
@@ -36,11 +38,8 @@ impl Default for History {
             banner: Banner::default(),
             entries: Vec::new(),
             rows: 0,
-            queued: Entry {
-                content: Content::QueuedMessages(Vec::new()),
-                start: 0,
-                line_count: 0,
-            },
+            queued: Vec::new(),
+            queued_rows: 0,
             streamed_answer: None,
             width: 0,
             height: 0,

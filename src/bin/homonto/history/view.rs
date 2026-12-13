@@ -12,6 +12,7 @@ use crate::{
     history::{
         content::{WRAP, push_entry_lines},
         entries::{Entry, History},
+        queue::push_queued_lines,
     },
 };
 
@@ -71,7 +72,7 @@ impl History {
 
     /// The first row of the window that ends with the newest line.
     pub(super) fn newest_window_top(&self, height: u16) -> usize {
-        (self.rows + self.queued.line_count).saturating_sub(usize::from(height))
+        (self.rows + self.queued_rows).saturating_sub(usize::from(height))
     }
 
     /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
@@ -94,9 +95,9 @@ impl History {
         for entry in in_view.take_while(|entry| entry.start < bottom) {
             push_entry_lines(entry.content.lines(&self.banner), &mut lines);
         }
-        // The queue takes no rows while it is empty, so a frame need not wrap it.
-        if self.queued.line_count > 0 {
-            push_entry_lines(self.queued.content.lines(&self.banner), &mut lines);
+        // The queue starts below the last entry.
+        if self.rows < bottom {
+            push_queued_lines(&self.queued, &mut lines);
         }
         (lines, hidden_rows)
     }
