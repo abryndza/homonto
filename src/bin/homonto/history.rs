@@ -738,13 +738,14 @@ mod tests {
     fn a_message_sent_while_the_answer_streams_moves_up_when_it_is_dropped() {
         let mut history = History::default();
         render_to_text(&mut history, 10, 4);
+        history.push_user_message("Hi".to_owned());
         history.push_answer_chunk("one\ntwo\nthree".to_owned());
         history.push_user_message("Again".to_owned());
 
         history.drop_answer();
 
         let screen = render_to_text(&mut history, 10, 4);
-        assert_eq!(rows(&screen, 10), ["", "No messa", "› Again", ""]);
+        assert_eq!(rows(&screen, 10), ["› Hi", "", "› Again", ""]);
     }
 
     #[test]
