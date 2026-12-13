@@ -63,6 +63,7 @@ impl Default for History {
             rows: 0,
             queued: Entry {
                 content: Content::QueuedMessages(Vec::new()),
+                start: 0,
                 line_count: 0,
             },
             streamed_answer: None,
@@ -258,16 +259,13 @@ impl History {
         }
 
         self.width = width;
-<<<<<<< HEAD
         self.rows = 0;
         for entry in &mut self.entries {
             entry.start = self.rows;
-=======
-        for entry in self.entries.iter_mut().chain([&mut self.queued]) {
->>>>>>> dd563c3 (feat(tui): show queued messages and steer with Escape)
             entry.line_count = entry.content.line_count(&self.banner, width);
             self.rows += entry.line_count;
         }
+        self.count_queued_lines();
     }
 
     /// The first row of the window `height` rows high that is in view.
@@ -290,22 +288,12 @@ impl History {
             .saturating_sub(1);
 
         let mut lines = Vec::new();
-<<<<<<< HEAD
         let mut in_view = self.entries.iter().skip(first);
-        let hidden_rows = in_view.next().map_or(0, |entry| {
-            self.push_last_rows(entry, entry.start + entry.line_count - top, &mut lines)
-=======
-        let mut in_view = self
-            .entries
-            .iter()
-            .skip(first.unwrap_or(self.entries.len()));
-        let mut entry_start = start;
         // With the queue taller than the window, `top` may lie below the last entry.
         let hidden_rows = in_view.next().map_or(0, |entry| {
-            entry_start += entry.line_count;
-            self.push_last_rows(entry, entry_start.saturating_sub(top), &mut lines)
-                + top.saturating_sub(entry_start)
->>>>>>> dd563c3 (feat(tui): show queued messages and steer with Escape)
+            let end = entry.start + entry.line_count;
+            self.push_last_rows(entry, end.saturating_sub(top), &mut lines)
+                + top.saturating_sub(end)
         });
         let bottom = top + usize::from(height);
         for entry in in_view.take_while(|entry| entry.start < bottom) {
