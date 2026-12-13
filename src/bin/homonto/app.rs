@@ -67,7 +67,9 @@ impl App {
             AgentEvent::TurnDone => self.history.end_answer(),
             AgentEvent::TurnCancelled => self.cancel_turn(),
             AgentEvent::TurnFailed(error) => self.fail_turn(&error),
-            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) => {}
+            AgentEvent::ReasoningSummaryPartStarted
+            | AgentEvent::ReasoningSummaryChunk(_)
+            | AgentEvent::Usage(_) => {}
         }
     }
 

@@ -55,6 +55,31 @@ async fn the_message_that_starts_a_turn_is_confirmed_before_the_answer() {
 }
 
 #[tokio::test]
+async fn the_start_of_each_summary_part_reaches_the_front_end() {
+    let mut agent = start(vec![Response::Streams(vec![
+        event(ModelEvent::ReasoningSummaryPartStarted),
+        event(ModelEvent::ReasoningSummaryChunk("**Adding**".to_owned())),
+        event(ModelEvent::ReasoningSummaryPartStarted),
+        event(ModelEvent::ReasoningSummaryChunk("**Checking**".to_owned())),
+        completed(),
+    ])]);
+
+    agent.start_turn("Hi").await;
+
+    assert_eq!(
+        agent.events_until_turn_ends().await,
+        [
+            "reasoning part",
+            "reasoning **Adding**",
+            "reasoning part",
+            "reasoning **Checking**",
+            "usage 0",
+            "turn done"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_provider_failing_before_the_stream_fails_the_turn() {
     let mut agent = start(vec![Response::Fails(ProviderError::Auth {
         message: "bad key".to_owned(),
