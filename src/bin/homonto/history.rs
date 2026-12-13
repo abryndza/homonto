@@ -273,9 +273,11 @@ impl History {
             .iter()
             .skip(first.unwrap_or(self.entries.len()));
         let mut entry_start = start;
+        // With the queue taller than the window, `top` may lie below the last entry.
         let hidden_rows = in_view.next().map_or(0, |entry| {
             entry_start += entry.line_count;
-            self.push_last_rows(entry, entry_start - top, &mut lines)
+            self.push_last_rows(entry, entry_start.saturating_sub(top), &mut lines)
+                + top.saturating_sub(entry_start)
         });
         let bottom = top + usize::from(height);
         let in_view = in_view.take_while(|entry| {
