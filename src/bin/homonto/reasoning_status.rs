@@ -81,7 +81,7 @@ impl ReasoningStatus {
 fn heading(part_start: &str, searched: usize) -> Heading<'_> {
     match part_start.strip_prefix("**") {
         Some(rest) => {
-            let from = rest.floor_char_boundary(searched.saturating_sub("***".len()));
+            let from = rest.floor_char_boundary(searched.saturating_sub("**".len() + 1));
             let (_, unsearched) = rest.split_at(from);
             unsearched.find("**").map_or(Heading::Pending, |end| {
                 Heading::Title(rest.split_at(from + end).0)
