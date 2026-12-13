@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Read as _};
 use std::panic;
 use std::path::PathBuf;
 
@@ -165,7 +165,7 @@ fn is_at_end(file: &mut impl BufRead) -> io::Result<bool> {
 /// to see that, so a huge line never gets into memory.
 fn append_line(file: &mut impl BufRead, page: &mut Vec<u8>) -> io::Result<bool> {
     let room = MAX_BYTES - page.len() + 1; // the last `\n` doesn't count to the limit
-    file.take(room as u64).read_until(b'\n', page)?;
+    file.by_ref().take(room as u64).read_until(b'\n', page)?;
 
     Ok(page.len() <= MAX_BYTES || page.ends_with(b"\n"))
 }
