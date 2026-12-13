@@ -1,34 +1,26 @@
 mod app;
 mod components;
 mod event_loop;
-mod keymap;
 mod terminal;
 #[cfg(test)]
 mod test_support;
 
 use std::{io, process::ExitCode};
 
-use ratatui::DefaultTerminal;
-
-use crate::terminal::{BracketedPaste, KeyboardEnhancement, MouseCapture};
+use crate::terminal::Terminal;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let mut terminal = ratatui::init();
-    let result = run(&mut terminal).await;
-    ratatui::restore();
-
-    match result {
+    match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => report(&error),
     }
 }
 
-async fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
-    let _keyboard_enhancement = KeyboardEnhancement::enable()?;
-    let _bracketed_paste = BracketedPaste::enable()?;
-    let _mouse_capture = MouseCapture::enable()?;
-    event_loop::run(terminal).await
+/// The terminal is restored when this returns.
+async fn run() -> io::Result<()> {
+    let mut terminal = Terminal::open()?;
+    event_loop::run(&mut terminal).await
 }
 
 #[expect(
