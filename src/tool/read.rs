@@ -324,6 +324,19 @@ mod tests {
     }
 
     #[test]
+    fn a_long_line_is_cut_between_characters_also_after_a_wrong_byte() {
+        // `ą` takes two bytes, so after the wrong one the byte limit falls inside one.
+        let mut file = b"\xff".to_vec();
+        file.extend("ą".repeat(MAX_BYTES).bytes());
+
+        let output = read_lines(file.as_slice(), 1, MAX_LINES).unwrap();
+
+        let (line, _) = output.split_once('\n').unwrap();
+        assert!(line.ends_with('ą'));
+        assert_eq!(line.matches('\u{fffd}').count(), 1);
+    }
+
+    #[test]
     fn a_long_line_at_the_end_of_the_file_has_no_next_offset() {
         let file = "x".repeat(MAX_BYTES + 1);
 
