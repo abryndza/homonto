@@ -11,7 +11,7 @@ pub(super) const MODEL: &str = "gpt-5-mini";
 pub(super) const EFFORT: Effort = Effort::Medium;
 
 /// Tells the model that the cut-off response was the user's choice, not a failure.
-const CANCEL_NOTE: &str = "The user interrupted the previous turn on purpose.";
+pub(super) const CANCEL_NOTE: &str = "The user interrupted the previous turn on purpose.";
 
 /// How a request ended: a fact, not a decision.
 enum RequestEnd {

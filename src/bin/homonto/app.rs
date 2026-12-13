@@ -101,7 +101,7 @@ impl App {
 
     fn cancel_turn(&mut self) {
         self.history.drop_answer();
-        self.history.push_interrupted();
+        self.history.push_cancelled();
     }
 
     fn fail_turn(&mut self, error: &ProviderError) {

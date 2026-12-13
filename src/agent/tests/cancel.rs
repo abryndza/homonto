@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use tokio::sync::Notify;
 
-use super::support::{completed, describe, event, start, usage};
+use super::support::{completed, describe, event, start, usage, user};
 use crate::agent::Command;
+use crate::agent::agent_loop::CANCEL_NOTE;
 use crate::agent::mock_provider::{Response, Step};
 use crate::provider::{ConversationItem, ModelEvent};
 
@@ -125,11 +126,7 @@ async fn the_message_after_escape_reaches_the_model_after_a_note_about_the_cance
     let second_request = agent.requests().remove(1);
     assert_eq!(
         second_request.conversation,
-        [
-            user("Hi"),
-            user("The user interrupted the previous turn on purpose."),
-            user("Next"),
-        ]
+        [user("Hi"), user(CANCEL_NOTE), user("Next"),]
     );
 }
 
@@ -173,10 +170,4 @@ async fn dropping_the_command_sender_with_a_queue_cancels_the_turn_without_sendi
         Some("turn cancelled".to_owned())
     );
     assert!(events.recv().await.is_none());
-}
-
-fn user(text: &str) -> ConversationItem {
-    ConversationItem::User {
-        text: text.to_owned(),
-    }
 }
