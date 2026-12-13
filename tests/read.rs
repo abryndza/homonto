@@ -20,7 +20,7 @@ async fn a_missing_file_is_a_tool_error_that_names_the_file() {
 }
 
 #[tokio::test]
-async fn a_huge_file_gives_only_its_beginning() {
+async fn a_huge_file_gives_its_beginning_and_says_it_was_cut() {
     let text = format!("a{}", "ą".repeat(200_000));
     let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/huge.txt");
     tokio::fs::write(path, &text).await.unwrap();
@@ -29,6 +29,17 @@ async fn a_huge_file_gives_only_its_beginning() {
 
     assert!(output.starts_with("aąą"));
     assert!(output.len() < text.len(), "{} bytes", output.len());
+    assert!(output.contains("[cut"));
+}
+
+#[tokio::test]
+async fn the_rest_of_a_huge_file_is_not_read() {
+    let mut bytes = vec![b'a'; 300_000];
+    bytes.push(0xff); // not UTF-8, so reading it would be an error
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/huge_with_binary_end.txt");
+    tokio::fs::write(path, &bytes).await.unwrap();
+
+    assert!(read(path).await.is_ok());
 }
 
 async fn read(path: &str) -> ToolResult {
