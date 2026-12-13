@@ -35,7 +35,11 @@ impl History {
             AgentEvent::TurnCancelled => self.entries.push(Entry::Cancelled),
             AgentEvent::TurnFailed(error) => self.entries.push(Entry::Error(error.to_string())),
             // Nothing to show for these yet.
-            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) | AgentEvent::TurnDone => {}
+            AgentEvent::ReasoningSummaryChunk(_)
+            | AgentEvent::ToolCallStarted { .. }
+            | AgentEvent::ToolCallFinished { .. }
+            | AgentEvent::Usage(_)
+            | AgentEvent::TurnDone => {}
         }
     }
 

@@ -6,6 +6,11 @@ mod interface;
 mod mock_provider;
 #[cfg(test)]
 mod tests;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the agent loop doesn't run tools yet")
+)]
+mod tools_orchestrator;
 
 pub use agent_loop::AgentLoop;
 pub use interface::{AgentEvent, Command};

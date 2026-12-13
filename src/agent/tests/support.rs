@@ -93,13 +93,25 @@ impl Agent {
     }
 }
 
-pub(super) fn describe(event: &AgentEvent) -> String {
+pub(in crate::agent) fn describe(event: &AgentEvent) -> String {
     match event {
         AgentEvent::TextChunk(text) => format!("text {text}"),
         AgentEvent::ReasoningSummaryChunk(text) => format!("reasoning {text}"),
         AgentEvent::UserMessageSent(text) => format!("sent {text}"),
         AgentEvent::UserMessageQueued(text) => format!("queued {text}"),
         AgentEvent::QueuedMessagesSent => "queue sent".to_owned(),
+        AgentEvent::ToolCallStarted {
+            call_id,
+            description,
+        } => format!("{call_id} started: {description}"),
+        AgentEvent::ToolCallFinished {
+            call_id,
+            result: Ok(output),
+        } => format!("{call_id} finished: {}", output.0),
+        AgentEvent::ToolCallFinished {
+            call_id,
+            result: Err(error),
+        } => format!("{call_id} failed: {error}"),
         AgentEvent::Usage(usage) => format!("usage {}", usage.output_tokens),
         AgentEvent::TurnDone => "turn done".to_owned(),
         AgentEvent::TurnCancelled => "turn cancelled".to_owned(),
