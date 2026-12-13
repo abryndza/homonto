@@ -37,6 +37,7 @@ enum Content {
     NoMessages,
     UserMessage(String),
     Answer(String),
+    Error(String),
 }
 
 impl Default for History {
@@ -88,6 +89,17 @@ impl History {
     /// The streamed answer is complete; the next chunk starts a new one.
     pub(crate) fn end_answer(&mut self) {
         self.streamed_answer = None;
+    }
+
+    /// Removes the unfinished text of the streamed answer: it is not in the conversation.
+    pub(crate) fn drop_answer(&mut self) {
+        if let Some(index) = self.streamed_answer.take() {
+            self.entries.remove(index);
+        }
+    }
+
+    pub(crate) fn push_error(&mut self, message: String) {
+        self.push(Content::Error(message));
     }
 
     pub(crate) fn play_banner(&mut self, now: Instant) {
@@ -228,6 +240,7 @@ impl Content {
             Self::NoMessages => Box::new([Line::from("No messages yet".dark_gray())].into_iter()),
             Self::UserMessage(text) => Box::new(message_lines(text)),
             Self::Answer(text) => Box::new(answer_lines(text)),
+            Self::Error(message) => Box::new(error_lines(message)),
         }
     }
 }
@@ -274,12 +287,22 @@ fn answer_lines(answer: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     answer.lines().map(Line::from).chain([Line::default()])
 }
 
+/// In red, then a blank line to set it apart.
+fn error_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
+    message
+        .lines()
+        .map(|line| Line::from(line.red()))
+        .chain([Line::default()])
+}
+
 #[cfg(test)]
 mod tests {
     use std::{cell::RefCell, collections::BTreeSet};
 
+    use ratatui::style::Color;
+
     use super::*;
-    use crate::test_support::render_to_text;
+    use crate::test_support::{render_to_buffer, render_to_text};
 
     thread_local! {
         /// The first line of each entry wrapped so far.
@@ -425,6 +448,19 @@ mod tests {
         let screen = render_to_text(&mut history, 10, 4);
 
         assert_eq!(rows(&screen, 10), ["", "› one two", "three four", ""]);
+    }
+
+    #[test]
+    fn an_error_shows_in_red() {
+        let mut history = History::default();
+        history.push_user_message("Hello".to_owned());
+
+        history.push_error("network error".to_owned());
+
+        let screen = render_to_text(&mut history, 30, 3);
+        assert_eq!(rows(&screen, 30), ["", "network error", ""]);
+        let buffer = render_to_buffer(&mut history, Rect::new(0, 0, 30, 3));
+        assert_eq!(buffer[(0, 1)].fg, Color::Red);
     }
 
     fn history_with_messages(count: usize) -> History {

@@ -1,7 +1,10 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyEvent, MouseEvent};
-use homonto::agent::{self, AgentEvent};
+use homonto::{
+    agent::{self, AgentEvent},
+    provider::ProviderError,
+};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
@@ -48,12 +51,17 @@ impl App {
         match event {
             AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
             AgentEvent::TurnDone => self.history.end_answer(),
+            AgentEvent::TurnFailed(error) => self.fail_turn(&error),
             AgentEvent::ReasoningSummaryChunk(_)
             | AgentEvent::QueuedMessagesSent(_)
             | AgentEvent::Usage(_)
-            | AgentEvent::TurnCancelled
-            | AgentEvent::TurnFailed(_) => {}
+            | AgentEvent::TurnCancelled => {}
         }
+    }
+
+    fn fail_turn(&mut self, error: &ProviderError) {
+        self.history.drop_answer();
+        self.history.push_error(error.to_string());
     }
 
     pub(crate) fn handle_paste(&mut self, text: &str) {
