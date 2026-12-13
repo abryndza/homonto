@@ -64,7 +64,7 @@ impl App {
         match event {
             AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
             // Queued messages go out with the next request, so its answer is a new one.
-            AgentEvent::TurnDone | AgentEvent::QueuedMessagesSent(_) => self.history.end_answer(),
+            AgentEvent::TurnDone | AgentEvent::MessagesSent(_) => self.history.end_answer(),
             AgentEvent::TurnCancelled => self.cancel_turn(),
             AgentEvent::TurnFailed(error) => self.fail_turn(&error),
             AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) => {}
@@ -230,7 +230,7 @@ mod tests {
         app.handle_agent_event(AgentEvent::TextChunk("First".to_owned()));
         send(&mut app, "Again");
 
-        app.handle_agent_event(AgentEvent::QueuedMessagesSent(vec!["Again".to_owned()]));
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Again".to_owned()]));
         app.handle_agent_event(AgentEvent::TextChunk("Second".to_owned()));
 
         let screen = render(&mut app);

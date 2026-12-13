@@ -13,11 +13,14 @@ pub enum Command {
 pub enum AgentEvent {
     TextChunk(String),
     ReasoningSummaryChunk(String),
-    /// Queued messages joined the conversation.
-    QueuedMessagesSent(Vec<String>),
+    /// User messages joined the conversation, at the start of each request: the message that
+    /// starts a turn, or the queued messages.
+    MessagesSent(Vec<String>),
     /// After each completed request.
     Usage(Usage),
     TurnDone,
+    /// With queued messages the turn goes on: `MessagesSent` follows.
     TurnCancelled,
+    /// With queued messages the turn goes on: `MessagesSent` follows.
     TurnFailed(ProviderError),
 }
