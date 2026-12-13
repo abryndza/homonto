@@ -19,6 +19,12 @@ pub struct ToolOutput(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ToolError {
+    #[error("unknown tool: {0}")]
+    UnknownTool(String),
+
+    #[error("invalid arguments: {0}")]
+    InvalidArguments(String),
+
     /// The message goes to the model, so it says what the model can fix.
     #[error("{0}")]
     Failed(String),

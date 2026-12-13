@@ -2,6 +2,6 @@
 
 mod interface;
 mod read;
+pub mod tools_factory;
 
 pub use interface::{ToolError, ToolExecution, ToolOutput, ToolResult};
-pub use read::Read;

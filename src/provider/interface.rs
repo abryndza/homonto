@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
+use serde_json::Value;
 
 /// Keeps the conversation in the form its model service needs, so each request adds only
 /// what is new since the last one. The conversation is append-only.
@@ -21,6 +22,16 @@ pub trait Provider: Send {
         model: &str,
         effort: Effort,
     ) -> Result<ModelEvents<'a>, ProviderError>;
+}
+
+/// What the model is told about a tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// The JSON schema of the arguments. The API checks it in strict mode: `required` lists every
+    /// property and `additionalProperties` is `false`.
+    pub parameters: Value,
 }
 
 /// What the caller adds to the conversation. The model's own items come from `stream`.

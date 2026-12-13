@@ -1,6 +1,7 @@
 //! The `read` tool on real files.
 
-use homonto::tool::{Read, ToolError, ToolExecution, ToolOutput, ToolResult};
+use homonto::tool::{ToolError, ToolOutput, ToolResult, tools_factory};
+use serde_json::json;
 
 #[tokio::test]
 async fn an_existing_file_gives_its_text() {
@@ -31,6 +32,6 @@ async fn a_huge_file_gives_only_its_beginning() {
 }
 
 async fn read(path: &str) -> ToolResult {
-    let read = Box::new(Read { path: path.into() });
-    read.execute().await
+    let arguments = json!({ "path": path }).to_string();
+    tools_factory::create("read", &arguments)?.execute().await
 }
