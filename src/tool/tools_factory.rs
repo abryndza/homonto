@@ -24,6 +24,8 @@ pub fn create(name: &str, arguments: &str) -> Result<Box<dyn ToolExecution>, Too
 /// The schema comes from the same struct that `parse` reads the arguments into, so the two can't
 /// drift apart.
 fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpec {
+    // 2020-12 is a released version of JSON Schema, all of them are called drafts. It is named here
+    // because `default()` may move to another version when schemars is updated.
     let mut settings = SchemaSettings::draft2020_12();
     settings.meta_schema = None;
     let mut schema = settings.into_generator().into_root_schema_for::<T>();
