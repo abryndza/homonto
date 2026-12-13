@@ -4,9 +4,6 @@ use crate::{banner::Banner, history::content::Content};
 pub(crate) struct History {
     pub(super) banner: Banner,
     pub(super) entries: Vec<Content>,
-    /// The index of the answer that is still streaming. A message sent during the turn goes
-    /// below it, so it need not be the last entry.
-    pub(super) streamed_answer: Option<usize>,
 }
 
 impl Default for History {
@@ -14,7 +11,6 @@ impl Default for History {
         Self {
             banner: Banner::default(),
             entries: vec![Content::Banner, Content::NoMessages],
-            streamed_answer: None,
         }
     }
 }

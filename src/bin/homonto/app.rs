@@ -191,6 +191,19 @@ mod tests {
     }
 
     #[test]
+    fn clicking_where_the_horse_was_after_it_scrolled_away_does_nothing() {
+        let mut app = App::default();
+        for _ in 0..10 {
+            type_text(|key| drop_effect(&mut app, key), "Hello");
+            app.handle_key(key(KeyCode::Enter));
+        }
+
+        app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
+
+        assert!(!app.is_animating());
+    }
+
+    #[test]
     fn clicking_beside_the_horse_does_nothing() {
         let mut app = App::default();
 
