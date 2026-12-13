@@ -14,7 +14,7 @@ use ratatui::{
 use crate::{
     chat_input::ChatInput,
     history::History,
-    keymap::{self, Command, Wheel},
+    keymap::{self, Shortcut, Wheel},
     reasoning_status::ReasoningStatus,
 };
 
@@ -38,20 +38,20 @@ pub(crate) struct App {
 
 impl App {
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
-        match keymap::command(key) {
-            Some(Command::Interrupt) => Some(self.interrupt()),
+        match keymap::shortcut(key) {
+            Some(Shortcut::Interrupt) => Some(self.interrupt()),
             // Only the agent loop knows whether a turn runs; between turns it ignores this.
-            Some(Command::Cancel) => Some(Effect::Send(agent::Command::Cancel)),
-            Some(Command::Submit) => self.submit(),
-            Some(Command::InsertNewline) => {
+            Some(Shortcut::Cancel) => Some(Effect::Send(agent::Command::Cancel)),
+            Some(Shortcut::Submit) => self.submit(),
+            Some(Shortcut::InsertNewline) => {
                 self.chat_input.insert_newline();
                 None
             }
-            Some(Command::ScrollPageUp) => {
+            Some(Shortcut::ScrollPageUp) => {
                 self.history.scroll_page_up();
                 None
             }
-            Some(Command::ScrollPageDown) => {
+            Some(Shortcut::ScrollPageDown) => {
                 self.history.scroll_page_down();
                 None
             }
