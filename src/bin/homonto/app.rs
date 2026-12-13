@@ -15,6 +15,7 @@ use crate::{
     chat_input::ChatInput,
     history::History,
     keymap::{self, Shortcut, Wheel},
+    reasoning_status::ReasoningStatus,
 };
 
 /// How far one turn of the mouse wheel scrolls the history.
@@ -31,6 +32,7 @@ pub(crate) enum Effect {
 #[derive(Default)]
 pub(crate) struct App {
     history: History,
+    reasoning_status: ReasoningStatus,
     chat_input: ChatInput,
 }
 
@@ -89,20 +91,28 @@ impl App {
     }
 
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+        if ends_reasoning(&event) {
+            self.reasoning_status.hide();
+        }
+
         match event {
             AgentEvent::TextChunk(text) => self.history.push_answer_chunk(text),
             AgentEvent::MessagesSent(messages) => self.send_messages(messages),
             AgentEvent::TurnDone => self.history.end_answer(),
             AgentEvent::TurnCancelled => self.cancel_turn(),
             AgentEvent::TurnFailed(error) => self.fail_turn(&error),
-            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) => {}
+            AgentEvent::ReasoningSummaryPartStarted => self.reasoning_status.start_part(),
+            AgentEvent::ReasoningSummaryChunk(text) => self.reasoning_status.push_chunk(&text),
+            AgentEvent::Usage(_) => {}
         }
     }
 
-    /// The messages go out with a new request, so its answer is a new one.
+    /// The messages go out with a new request, so its answer is a new one, and the model
+    /// thinks again.
     fn send_messages(&mut self, messages: Vec<String>) {
         self.history.end_answer();
         self.history.push_sent_messages(messages);
+        self.reasoning_status.start();
     }
 
     fn cancel_turn(&mut self) {
@@ -134,7 +144,7 @@ impl App {
             return;
         };
 
-        let [history, _] = self.layout(area);
+        let [history, _, _] = self.layout(area);
         let on_horse = self
             .history
             .horse_area(history)
@@ -153,9 +163,14 @@ impl App {
         self.history.is_banner_playing()
     }
 
-    fn layout(&self, area: Rect) -> [Rect; 2] {
+    fn layout(&self, area: Rect) -> [Rect; 3] {
         let chat_input_height = self.chat_input.height(area.width);
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(chat_input_height)]).areas(area)
+        Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(self.reasoning_status.height()),
+            Constraint::Length(chat_input_height),
+        ])
+        .areas(area)
     }
 
     fn interrupt(&mut self) -> Effect {
@@ -175,11 +190,24 @@ impl App {
     }
 }
 
+/// The model has stopped reasoning once it answers or the request is over. A steer or a
+/// failure with a queue ends the request, not the turn: the next request thinks again.
+fn ends_reasoning(event: &AgentEvent) -> bool {
+    matches!(
+        event,
+        AgentEvent::TextChunk(_)
+            | AgentEvent::TurnDone
+            | AgentEvent::TurnCancelled
+            | AgentEvent::TurnFailed(_)
+    )
+}
+
 impl Widget for &mut App {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let [history, chat_input] = self.layout(area);
+        let [history, reasoning_status, chat_input] = self.layout(area);
 
         self.history.render(history, buf);
+        self.reasoning_status.render(reasoning_status, buf);
         self.chat_input.render(chat_input, buf);
     }
 }
@@ -361,6 +389,141 @@ mod tests {
     }
 
     #[test]
+    fn a_sent_message_shows_thinking_above_the_chat_input() {
+        let mut app = App::default();
+
+        send(&mut app, "Hi");
+
+        let screen = render(&mut app);
+        assert_in_order(&screen, &["› Hi", "• Thinking…", "Type a message"]);
+    }
+
+    #[test]
+    fn the_status_line_shows_the_title_of_a_summary_part() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+
+        reason(
+            &mut app,
+            &["**Calculating multiplication in Polish**\n\nThe user"],
+        );
+
+        let screen = render_wide(&mut app);
+        assert!(
+            screen.contains("• Calculating multiplication in Polish "),
+            "{screen}"
+        );
+        assert!(!screen.contains("Thinking"), "{screen}");
+    }
+
+    #[test]
+    fn the_next_summary_part_shows_its_title_instead() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        reason(&mut app, &["**Calculating** the product."]);
+
+        reason(&mut app, &["**Checking the result**\n\nIt is 391."]);
+
+        let screen = render_wide(&mut app);
+        assert!(screen.contains("• Checking the result "), "{screen}");
+        assert!(!screen.contains("Calculating"), "{screen}");
+    }
+
+    #[test]
+    fn a_title_split_across_chunks_shows_once_it_is_closed() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+
+        reason(&mut app, &["*", "*Calculating multi", "plication*"]);
+        let before = render_wide(&mut app);
+        app.handle_agent_event(AgentEvent::ReasoningSummaryChunk("*\n\nThe".to_owned()));
+
+        assert!(before.contains("• Thinking…"), "{before}");
+        let screen = render_wide(&mut app);
+        assert!(screen.contains("• Calculating multiplication "), "{screen}");
+    }
+
+    #[test]
+    fn answer_text_hides_the_status_line() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        reason(&mut app, &["**Calculating**"]);
+
+        app.handle_agent_event(AgentEvent::TextChunk("391".to_owned()));
+
+        let screen = render_wide(&mut app);
+        assert!(!screen.contains('•'), "{screen}");
+    }
+
+    #[test]
+    fn the_end_of_a_turn_hides_the_status_line() {
+        let ends = [
+            AgentEvent::TurnDone,
+            AgentEvent::TurnCancelled,
+            AgentEvent::TurnFailed(ProviderError::Timeout),
+        ];
+        for end in ends {
+            let mut app = App::default();
+            send(&mut app, "Hi");
+            reason(&mut app, &["**Calculating**"]);
+
+            app.handle_agent_event(end);
+
+            let screen = render_wide(&mut app);
+            assert!(!screen.contains('•'), "{screen}");
+        }
+    }
+
+    #[test]
+    fn a_message_queued_while_the_model_reasons_keeps_the_title() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        reason(&mut app, &["**Calculating**"]);
+
+        queue(&mut app, "Also in English");
+
+        let screen = render_wide(&mut app);
+        assert!(screen.contains("• Calculating"), "{screen}");
+    }
+
+    #[test]
+    fn the_request_for_queued_messages_shows_its_reasoning_again() {
+        let mut app = App::default();
+        send(&mut app, "Hi");
+        queue(&mut app, "Why?");
+        app.handle_agent_event(AgentEvent::TextChunk("391".to_owned()));
+        app.handle_agent_event(AgentEvent::MessagesSent(vec!["Why?".to_owned()]));
+
+        reason(&mut app, &["**Explaining**"]);
+
+        let screen = render_wide(&mut app);
+        assert!(screen.contains("• Explaining"), "{screen}");
+    }
+
+    #[test]
+    fn a_steer_or_failure_with_a_queue_thinks_again_in_the_next_request() {
+        let ends = [
+            AgentEvent::TurnCancelled,
+            AgentEvent::TurnFailed(ProviderError::Timeout),
+        ];
+        for end in ends {
+            let mut app = App::default();
+            send(&mut app, "Hi");
+            reason(&mut app, &["**Calculating**"]);
+            queue(&mut app, "Instead");
+
+            app.handle_agent_event(end);
+            let between = render_wide(&mut app);
+            app.handle_agent_event(AgentEvent::MessagesSent(vec!["Instead".to_owned()]));
+
+            assert!(!between.contains('•'), "{between}");
+            let screen = render_wide(&mut app);
+            assert!(screen.contains("• Thinking…"), "{screen}");
+            assert!(!screen.contains("Calculating"), "{screen}");
+        }
+    }
+
+    #[test]
     fn ctrl_c_quits_when_nothing_is_selected() {
         let mut app = App::default();
         type_text(|key| drop_effect(&mut app, key), "Hello");
@@ -520,6 +683,19 @@ mod tests {
     fn queue(app: &mut App, message: &str) {
         type_text(|key| drop_effect(app, key), message);
         app.handle_key(key(KeyCode::Enter));
+    }
+
+    /// One summary part that streams in as `chunks`.
+    fn reason(app: &mut App, chunks: &[&str]) {
+        app.handle_agent_event(AgentEvent::ReasoningSummaryPartStarted);
+        for chunk in chunks {
+            app.handle_agent_event(AgentEvent::ReasoningSummaryChunk((*chunk).to_owned()));
+        }
+    }
+
+    /// Wide enough for a whole title on one row.
+    fn render_wide(app: &mut App) -> String {
+        render_to_text(app, 60, 10)
     }
 
     fn assert_in_order(screen: &str, texts: &[&str]) {
