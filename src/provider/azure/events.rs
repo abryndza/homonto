@@ -16,7 +16,6 @@ pub(super) fn map_event(
 
     Ok(match event {
         StreamEvent::TextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
-        StreamEvent::ReasoningSummaryPartAdded => Some(ModelEvent::ReasoningSummaryPartStarted),
         StreamEvent::ReasoningSummaryDelta { delta } => {
             Some(ModelEvent::ReasoningSummaryChunk(delta))
         }
@@ -99,7 +98,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reasoning_summary_part_starts_then_streams_in_chunks() {
+    fn reasoning_summary_streams_in_chunks() {
         let mut conversation = AzureConversation::from_history(&[]);
 
         let events = map_steps(
@@ -108,10 +107,9 @@ mod tests {
         );
 
         assert_eq!(
-            events.get(..3),
+            events.get(..2),
             Some(
                 [
-                    ModelEvent::ReasoningSummaryPartStarted,
                     ModelEvent::ReasoningSummaryChunk("Liczę ".to_owned()),
                     ModelEvent::ReasoningSummaryChunk("17×23.".to_owned()),
                 ]
