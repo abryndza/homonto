@@ -77,8 +77,6 @@ pub(crate) async fn run<W: Write>(
             now = frames.tick(), if state.dirty || state.app.is_animating() => {
                 state.draw(terminal, now.into_std())?;
             }
-            // `EventStream` never ends, so this runs only if that changes in `crossterm`.
-            else => return Ok(()),
         }
     }
 }
