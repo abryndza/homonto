@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use tokio::sync::Notify;
 
-use super::support::{completed, event, start, usage};
+use super::support::{completed, event, start, usage, user};
 use crate::agent::Command;
+use crate::agent::agent_loop::CANCEL_NOTE;
 use crate::agent::mock_provider::{Response, Step};
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
@@ -20,7 +21,7 @@ async fn a_message_sent_during_a_response_sends_no_event_and_the_response_goes_o
         Response::Streams(vec![completed()]),
     ]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::UserMessage("Also".to_owned())).await;
     agent.assert_no_event().await;
@@ -44,7 +45,7 @@ async fn a_completed_response_with_a_queue_goes_on_with_the_queue_in_one_turn() 
         ]),
     ]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::UserMessage("Also".to_owned())).await;
     agent.assert_no_event().await;
@@ -52,7 +53,7 @@ async fn a_completed_response_with_a_queue_goes_on_with_the_queue_in_one_turn() 
 
     assert_eq!(
         agent.next_lines(4).await,
-        ["usage 7", r#"queued sent ["Also"]"#, "text Sure", "usage 3"]
+        ["usage 7", r#"sent ["Also"]"#, "text Sure", "usage 3"]
     );
     assert_eq!(agent.next_line().await, "turn done");
     let mut events = agent.stop().await;
@@ -71,7 +72,7 @@ async fn two_queued_messages_reach_the_provider_as_separate_messages_in_one_requ
         Response::Streams(vec![completed()]),
     ]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::UserMessage("First".to_owned())).await;
     agent.send(Command::UserMessage("Second".to_owned())).await;
@@ -98,7 +99,7 @@ async fn two_queued_messages_reach_the_provider_as_separate_messages_in_one_requ
 }
 
 #[tokio::test]
-async fn escape_with_a_queue_steers_without_cancelling_the_turn() {
+async fn escape_with_a_queue_reports_the_cancel_and_goes_on_with_the_queue() {
     let mut agent = start(vec![
         Response::Streams(vec![
             event(ModelEvent::TextChunk("Hel".to_owned())),
@@ -110,16 +111,17 @@ async fn escape_with_a_queue_steers_without_cancelling_the_turn() {
         ]),
     ]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::UserMessage("Instead".to_owned())).await;
     agent.assert_no_event().await;
     agent.send(Command::Cancel).await;
 
     assert_eq!(
-        agent.next_lines(4).await,
+        agent.next_lines(5).await,
         [
-            r#"queued sent ["Instead"]"#,
+            "turn cancelled",
+            r#"sent ["Instead"]"#,
             "text Sure",
             "usage 3",
             "turn done"
@@ -127,6 +129,33 @@ async fn escape_with_a_queue_steers_without_cancelling_the_turn() {
     );
     let mut events = agent.stop().await;
     assert!(events.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn a_steer_sends_the_note_about_the_cancel_before_the_queued_messages() {
+    let mut agent = start(vec![
+        Response::Streams(vec![
+            event(ModelEvent::TextChunk("Hel".to_owned())),
+            Step::Hold(Arc::new(Notify::new())),
+        ]),
+        Response::Streams(vec![completed()]),
+    ]);
+    agent.start_turn("Hi").await;
+    assert_eq!(agent.next_line().await, "text Hel");
+    agent.send(Command::UserMessage("First".to_owned())).await;
+    agent.send(Command::UserMessage("Second".to_owned())).await;
+    agent.assert_no_event().await;
+
+    agent.send(Command::Cancel).await;
+    agent.events_until_turn_ends().await;
+    agent.events_until_turn_ends().await;
+
+    let mut requests = agent.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests.remove(1).conversation,
+        [user("Hi"), user(CANCEL_NOTE), user("First"), user("Second"),]
+    );
 }
 
 #[tokio::test]
@@ -144,7 +173,7 @@ async fn a_provider_error_with_a_queue_reports_it_and_starts_a_new_turn_at_once(
         ]),
     ]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::UserMessage("Also".to_owned())).await;
     agent.assert_no_event().await;
@@ -154,7 +183,7 @@ async fn a_provider_error_with_a_queue_reports_it_and_starts_a_new_turn_at_once(
         agent.next_lines(5).await,
         [
             "turn failed Timeout",
-            r#"queued sent ["Also"]"#,
+            r#"sent ["Also"]"#,
             "text Sure",
             "usage 3",
             "turn done"
