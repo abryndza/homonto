@@ -67,8 +67,20 @@ mod tests {
                         "type": "string",
                         "description": "Absolute, or relative to the working directory.",
                     },
+                    "offset": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "The number of the first line to read, counted from 1. \
+                            Null reads from the start.",
+                    },
+                    "limit": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "How many lines to read, at most 2000. Null reads as many \
+                            as fit.",
+                    },
                 },
-                "required": ["path"],
+                "required": ["path", "offset", "limit"],
                 "additionalProperties": false,
             }))
         );
@@ -108,7 +120,7 @@ mod tests {
 
     #[test]
     fn an_unexpected_argument_is_an_error() {
-        assert_invalid_arguments(json!({"path": "src/main.rs", "limit": 10}));
+        assert_invalid_arguments(json!({"path": "src/main.rs", "depth": 10}));
     }
 
     #[test]
