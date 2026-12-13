@@ -35,7 +35,7 @@ async fn escape_during_a_response_with_an_empty_queue_cancels_the_turn() {
         event(ModelEvent::Completed { usage: usage(7) }),
     ])]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::Cancel).await;
     assert_eq!(agent.events_until_turn_ends().await, ["turn cancelled"]);
@@ -55,7 +55,7 @@ async fn escape_before_the_first_event_cancels_the_turn() {
         event(ModelEvent::Completed { usage: usage(7) }),
     ])]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     agent.send(Command::Cancel).await;
 
     assert_eq!(agent.events_until_turn_ends().await, ["turn cancelled"]);
@@ -65,7 +65,7 @@ async fn escape_before_the_first_event_cancels_the_turn() {
 async fn escape_while_the_provider_is_still_connecting_cancels_the_turn() {
     let mut agent = start(vec![Response::Connecting]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     agent.send(Command::Cancel).await;
 
     assert_eq!(agent.events_until_turn_ends().await, ["turn cancelled"]);
@@ -85,7 +85,7 @@ async fn items_completed_before_escape_stay_in_the_conversation() {
         Response::Streams(vec![completed()]),
     ]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::Cancel).await;
     agent.events_until_turn_ends().await;
@@ -115,7 +115,7 @@ async fn the_message_after_escape_reaches_the_model_after_a_note_about_the_cance
         ]),
         Response::Streams(vec![completed()]),
     ]);
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::Cancel).await;
     agent.events_until_turn_ends().await;
@@ -138,7 +138,7 @@ async fn dropping_the_command_sender_during_a_turn_cancels_it_and_ends_run() {
         Step::Hold(release),
     ])]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     let mut events = agent.stop().await;
 
@@ -160,7 +160,7 @@ async fn dropping_the_command_sender_with_a_queue_cancels_the_turn_without_sendi
         Response::Streams(vec![completed()]),
     ]);
 
-    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.start_turn("Hi").await;
     assert_eq!(agent.next_line().await, "text Hel");
     agent.send(Command::UserMessage("Also".to_owned())).await;
     let mut events = agent.stop().await;

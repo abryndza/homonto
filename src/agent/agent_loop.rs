@@ -61,6 +61,7 @@ impl AgentLoop {
         let mut queue = Vec::new();
         let mut messages = vec![first];
         loop {
+            send(events, AgentEvent::MessagesSent(messages.clone()));
             push_messages(&mut **provider, messages);
             // once + try_flatten: Escape also works while connecting
             let mut stream = stream::once(provider.stream(MODEL, EFFORT)).try_flatten();
@@ -101,11 +102,10 @@ impl AgentLoop {
             if queue.is_empty() {
                 return send(events, last);
             }
-            if matches!(last, AgentEvent::TurnFailed(_)) {
-                send(events, last); // the error shows even when the turn goes on
+            if !matches!(last, AgentEvent::TurnDone) {
+                send(events, last); // the cancel or the error shows even when the turn goes on
             }
             messages = take(&mut queue);
-            send(events, AgentEvent::QueuedMessagesSent(messages.clone()));
         }
     }
 }
