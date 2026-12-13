@@ -67,9 +67,8 @@ pub(crate) async fn run<W: Write>(
                     return Ok(());
                 }
             }
-            // The history shows none of the agent loop's events yet.
             event = agent_loop.events.recv() => {
-                event.ok_or_else(agent_loop_stopped)?;
+                state.on_agent_event(event.ok_or_else(agent_loop_stopped)?);
             }
             permit = agent_loop.commands.reserve(), if !state.outbox.is_empty() => {
                 state.send_next_command(permit.map_err(|_closed| agent_loop_stopped())?);
@@ -119,6 +118,11 @@ impl EventLoop {
         self.dirty = true;
         dispatch(&mut self.app, event, self.screen)
             .map_or(Ok(Flow::Continue), |effect| self.apply(terminal, effect))
+    }
+
+    fn on_agent_event(&mut self, event: AgentEvent) {
+        self.app.handle_agent_event(event);
+        self.dirty = true;
     }
 
     fn send_next_command(&mut self, permit: Permit<'_, Command>) {
