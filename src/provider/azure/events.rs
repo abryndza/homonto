@@ -1,3 +1,5 @@
+use serde_json::Value;
+
 use crate::provider::azure::api::{ContentPart, OutputItem, StreamEvent};
 use crate::provider::azure::conversation::AzureConversation;
 use crate::provider::azure::error::api_error;
@@ -16,7 +18,6 @@ pub(super) fn map_event(
 
     Ok(match event {
         StreamEvent::TextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
-        StreamEvent::ReasoningSummaryPartAdded => Some(ModelEvent::ReasoningSummaryPartStarted),
         StreamEvent::ReasoningSummaryDelta { delta } => {
             Some(ModelEvent::ReasoningSummaryChunk(delta))
         }
@@ -47,7 +48,8 @@ fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option
         } => ConversationItem::ToolCall {
             call_id,
             name,
-            arguments,
+            // Broken JSON is the model's mistake, so it goes on as text and ends as a tool error.
+            arguments: serde_json::from_str(&arguments).unwrap_or(Value::String(arguments)),
         },
         OutputItem::Reasoning { encrypted_content } => {
             conversation.push_reasoning(encrypted_content);
@@ -99,7 +101,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reasoning_summary_part_starts_then_streams_in_chunks() {
+    fn reasoning_summary_streams_in_chunks() {
         let mut conversation = AzureConversation::from_history(&[]);
 
         let events = map_steps(
@@ -108,10 +110,9 @@ mod tests {
         );
 
         assert_eq!(
-            events.get(..3),
+            events.get(..2),
             Some(
                 [
-                    ModelEvent::ReasoningSummaryPartStarted,
                     ModelEvent::ReasoningSummaryChunk("Liczę ".to_owned()),
                     ModelEvent::ReasoningSummaryChunk("17×23.".to_owned()),
                 ]
@@ -153,7 +154,7 @@ mod tests {
             Some(&ModelEvent::ItemCompleted(ConversationItem::ToolCall {
                 call_id: "call_1".to_owned(),
                 name: "read".to_owned(),
-                arguments: r#"{"path":"src/main.rs"}"#.to_owned(),
+                arguments: json!({"path": "src/main.rs"}),
             }))
         );
     }
