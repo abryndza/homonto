@@ -4,9 +4,9 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
+use crate::banner::Banner;
 #[cfg(test)]
 use crate::history::test_support::record_wrapped_entry;
-use crate::banner::Banner;
 
 pub(super) const WRAP: Wrap = Wrap { trim: false };
 
