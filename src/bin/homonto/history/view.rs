@@ -75,32 +75,20 @@ impl History {
     }
 
     /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
-    /// rows they wrap to lie above `top`. The search walks back from the newest entry, so it
-    /// passes only the entries below `top`.
+    /// rows they wrap to lie above `top`.
     fn window(&self, top: usize, height: u16) -> (Vec<Line<'_>>, usize) {
-        let mut start = self.rows;
-        let first = self.entries.iter().rposition(|entry| {
-            start -= entry.line_count;
-            start <= top
-        });
+        let first = self
+            .entries
+            .partition_point(|entry| entry.start <= top)
+            .saturating_sub(1);
 
         let mut lines = Vec::new();
-        let mut in_view = self
-            .entries
-            .iter()
-            .skip(first.unwrap_or(self.entries.len()));
-        let mut entry_start = start;
+        let mut in_view = self.entries.iter().skip(first);
         let hidden_rows = in_view.next().map_or(0, |entry| {
-            entry_start += entry.line_count;
-            self.push_last_rows(entry, entry_start - top, &mut lines)
+            self.push_last_rows(entry, entry.start + entry.line_count - top, &mut lines)
         });
         let bottom = top + usize::from(height);
-        let in_view = in_view.take_while(|entry| {
-            let starts_in_view = entry_start < bottom;
-            entry_start += entry.line_count;
-            starts_in_view
-        });
-        for entry in in_view {
+        for entry in in_view.take_while(|entry| entry.start < bottom) {
             push_entry_lines(entry.content.lines(&self.banner), &mut lines);
         }
         (lines, hidden_rows)

@@ -21,6 +21,9 @@ pub(crate) struct History {
 
 pub(super) struct Entry {
     pub(super) content: Content,
+    /// The row the entry starts at: the sum of the `line_count`s above it, so a frame can
+    /// find the entry in view by binary search.
+    pub(super) start: usize,
     pub(super) line_count: usize,
 }
 
@@ -55,11 +58,12 @@ impl History {
 
     pub(super) fn push(&mut self, content: Content) {
         let line_count = content.line_count(&self.banner, self.width);
-        self.rows += line_count;
         self.entries.push(Entry {
             content,
+            start: self.rows,
             line_count,
         });
+        self.rows += line_count;
     }
 
     fn pop(&mut self) {
@@ -75,10 +79,12 @@ impl History {
         }
 
         self.width = width;
+        self.rows = 0;
         for entry in &mut self.entries {
+            entry.start = self.rows;
             entry.line_count = entry.content.line_count(&self.banner, width);
+            self.rows += entry.line_count;
         }
-        self.rows = self.entries.iter().map(|entry| entry.line_count).sum();
     }
 }
 

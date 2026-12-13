@@ -11,11 +11,15 @@ impl History {
     pub(crate) fn push_answer_chunk(&mut self, text: String) {
         let streamed = self
             .streamed_answer
-            .and_then(|index| self.entries.get_mut(index));
-        let Some(Entry {
-            content: Content::Answer(answer),
-            line_count,
-        }) = streamed
+            .and_then(|index| Some((index, self.entries.get_mut(index)?)));
+        let Some((
+            index,
+            Entry {
+                content: Content::Answer(answer),
+                line_count,
+                ..
+            },
+        )) = streamed
         else {
             self.streamed_answer = Some(self.entries.len());
             self.push(Content::Answer(text));
@@ -28,6 +32,10 @@ impl History {
         let new_rows = text_rows(answer.split_at(last_break).1, self.width);
         *line_count = *line_count - old_rows + new_rows;
         self.rows = self.rows - old_rows + new_rows;
+        // Only the messages sent during the turn lie below the answer.
+        for entry in self.entries.iter_mut().skip(index + 1) {
+            entry.start = entry.start - old_rows + new_rows;
+        }
     }
 
     /// The streamed answer is complete; the next chunk starts a new one.
@@ -40,6 +48,9 @@ impl History {
         if let Some(index) = self.streamed_answer.take() {
             let answer = self.entries.remove(index);
             self.rows -= answer.line_count;
+            for entry in self.entries.iter_mut().skip(index) {
+                entry.start -= answer.line_count;
+            }
         }
     }
 
@@ -166,6 +177,33 @@ mod tests {
 
         let screen = render_to_text(&mut history, 10, 4);
         assert_eq!(rows(&screen, 10), ["Hello", "", "› Again", ""]);
+    }
+
+    #[test]
+    fn a_message_sent_while_the_answer_streams_moves_down_as_it_grows() {
+        let mut history = History::default();
+        render_to_text(&mut history, 10, 2);
+        history.push_answer_chunk("one".to_owned());
+        history.push_user_message("Again".to_owned());
+
+        history.push_answer_chunk("\ntwo\nthree".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 2);
+        assert_eq!(rows(&screen, 10), ["› Again", ""]);
+    }
+
+    #[test]
+    fn a_message_sent_while_the_answer_streams_moves_up_when_it_is_dropped() {
+        let mut history = History::default();
+        render_to_text(&mut history, 10, 4);
+        history.push_user_message("Hi".to_owned());
+        history.push_answer_chunk("one\ntwo\nthree".to_owned());
+        history.push_user_message("Again".to_owned());
+
+        history.drop_answer();
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["› Hi", "", "› Again", ""]);
     }
 
     #[test]
