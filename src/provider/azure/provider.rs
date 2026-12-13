@@ -22,7 +22,7 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 pub struct AzureProvider {
     client: reqwest::Client,
     config: AzureConfig,
-    system_prompt: &'static str,
+    system_prompt: String,
     conversation: AzureConversation,
 }
 
@@ -31,7 +31,7 @@ impl AzureProvider {
     pub fn new(
         client: reqwest::Client,
         config: AzureConfig,
-        system_prompt: &'static str,
+        system_prompt: String,
         history: &[ConversationItem],
     ) -> Self {
         Self {
@@ -60,7 +60,7 @@ impl Provider for AzureProvider {
             .header("api-key", self.config.api_key())
             .json(&request_body(
                 &self.conversation,
-                self.system_prompt,
+                &self.system_prompt,
                 model,
                 effort,
             ))

@@ -13,7 +13,7 @@ pub enum ProviderKind {
 pub fn create_provider(
     kind: ProviderKind,
     client: &reqwest::Client,
-    system_prompt: &'static str,
+    system_prompt: String,
     history: &[ConversationItem],
 ) -> Result<Box<dyn Provider>, ConfigError> {
     match kind {
