@@ -113,12 +113,34 @@ mod tests {
     }
 
     #[test]
+    fn the_hint_goes_away_with_the_first_message() {
+        let mut history = History::default();
+
+        history.push_user_message("Hello".to_owned());
+
+        assert!(!render(&history, 12).contains("No messages yet"));
+    }
+
+    #[test]
     fn starts_with_the_banner() {
         let mut history = History::default();
         history.push_user_message("Hello".to_owned());
 
         let screen = render_to_text(&history, 60, 12);
 
+        let banner = screen.find("homonto v").expect("no banner");
+        let message = screen.find("› Hello").expect("no message");
+        assert!(banner < message);
+    }
+
+    #[test]
+    fn a_message_after_the_first_frame_shows_below_the_banner() {
+        let mut history = History::default();
+        render_to_text(&history, 60, 12);
+
+        history.push_user_message("Hello".to_owned());
+
+        let screen = render_to_text(&history, 60, 12);
         let banner = screen.find("homonto v").expect("no banner");
         let message = screen.find("› Hello").expect("no message");
         assert!(banner < message);
@@ -135,10 +157,7 @@ mod tests {
 
     #[test]
     fn the_horse_scrolls_away_with_the_history() {
-        let mut history = History::default();
-        for number in 0..10 {
-            history.push_user_message(format!("message {number}"));
-        }
+        let history = history_with_messages(10);
 
         assert_eq!(history.horse_area(Rect::new(0, 0, 60, 6)), None);
     }
@@ -158,15 +177,60 @@ mod tests {
 
     #[test]
     fn keeps_the_newest_message_in_view() {
-        let mut history = History::default();
-        for number in 0..10 {
-            history.push_user_message(format!("message {number}"));
-        }
+        let history = history_with_messages(10);
 
         let screen = render(&history, 3);
 
         assert!(screen.contains("message 9"));
         assert!(!screen.contains("message 0"));
+    }
+
+    #[test]
+    fn shows_the_end_of_a_message_taller_than_the_screen() {
+        let mut history = History::default();
+        history.push_user_message("one\ntwo\nthree\nfour".to_owned());
+
+        let screen = render_to_text(&history, 8, 3);
+
+        assert_eq!(rows(&screen, 8), ["  three", "  four", ""]);
+    }
+
+    #[test]
+    fn shows_the_end_of_a_wrapped_line_split_by_the_top_of_the_screen() {
+        let mut history = History::default();
+        history.push_user_message("one two three four five six".to_owned());
+
+        let screen = render_to_text(&history, 10, 3);
+
+        assert_eq!(rows(&screen, 10), ["three four", "five six", ""]);
+    }
+
+    #[test]
+    fn a_new_width_lays_the_history_out_again() {
+        let mut history = History::default();
+        history.push_user_message("one two three four".to_owned());
+        render_to_text(&history, 30, 4);
+
+        let screen = render_to_text(&history, 10, 4);
+
+        assert_eq!(rows(&screen, 10), ["", "› one two", "three four", ""]);
+    }
+
+    fn history_with_messages(count: usize) -> History {
+        let mut history = History::default();
+        for number in 0..count {
+            history.push_user_message(format!("message {number}"));
+        }
+        history
+    }
+
+    /// The screen's rows without the spaces that pad them to `width`.
+    fn rows(screen: &str, width: usize) -> Vec<String> {
+        let characters: Vec<char> = screen.chars().collect();
+        characters
+            .chunks(width)
+            .map(|row| row.iter().collect::<String>().trim_end().to_owned())
+            .collect()
     }
 
     fn render(history: &History, height: u16) -> String {
