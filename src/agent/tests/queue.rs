@@ -8,7 +8,7 @@ use crate::agent::mock_provider::{Response, Step};
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
 #[tokio::test]
-async fn a_message_sent_during_a_response_sends_no_event_and_the_response_goes_on() {
+async fn a_message_sent_during_a_response_is_queued_and_the_response_goes_on() {
     let release = Arc::new(Notify::new());
     let mut agent = start(vec![
         Response::Streams(vec![
@@ -21,9 +21,9 @@ async fn a_message_sent_during_a_response_sends_no_event_and_the_response_goes_o
     ]);
 
     agent.send(Command::UserMessage("Hi".to_owned())).await;
-    assert_eq!(agent.next_line().await, "text Hel");
+    assert_eq!(agent.next_lines(2).await, ["sent Hi", "text Hel"]);
     agent.send(Command::UserMessage("Also".to_owned())).await;
-    agent.assert_no_event().await;
+    assert_eq!(agent.next_line().await, "queued Also");
     release.notify_one();
 
     assert_eq!(agent.next_line().await, "text lo");
@@ -45,14 +45,14 @@ async fn a_completed_response_with_a_queue_goes_on_with_the_queue_in_one_turn() 
     ]);
 
     agent.send(Command::UserMessage("Hi".to_owned())).await;
-    assert_eq!(agent.next_line().await, "text Hel");
+    assert_eq!(agent.next_lines(2).await, ["sent Hi", "text Hel"]);
     agent.send(Command::UserMessage("Also".to_owned())).await;
-    agent.assert_no_event().await;
+    assert_eq!(agent.next_line().await, "queued Also");
     release.notify_one();
 
     assert_eq!(
         agent.next_lines(4).await,
-        ["usage 7", r#"queued sent ["Also"]"#, "text Sure", "usage 3"]
+        ["usage 7", "queue sent", "text Sure", "usage 3"]
     );
     assert_eq!(agent.next_line().await, "turn done");
     let mut events = agent.stop().await;
@@ -72,10 +72,10 @@ async fn two_queued_messages_reach_the_provider_as_separate_messages_in_one_requ
     ]);
 
     agent.send(Command::UserMessage("Hi".to_owned())).await;
-    assert_eq!(agent.next_line().await, "text Hel");
+    assert_eq!(agent.next_lines(2).await, ["sent Hi", "text Hel"]);
     agent.send(Command::UserMessage("First".to_owned())).await;
     agent.send(Command::UserMessage("Second".to_owned())).await;
-    agent.assert_no_event().await;
+    assert_eq!(agent.next_lines(2).await, ["queued First", "queued Second"]);
     release.notify_one();
     agent.events_until_turn_ends().await;
 
@@ -111,19 +111,14 @@ async fn escape_with_a_queue_steers_without_cancelling_the_turn() {
     ]);
 
     agent.send(Command::UserMessage("Hi".to_owned())).await;
-    assert_eq!(agent.next_line().await, "text Hel");
+    assert_eq!(agent.next_lines(2).await, ["sent Hi", "text Hel"]);
     agent.send(Command::UserMessage("Instead".to_owned())).await;
-    agent.assert_no_event().await;
+    assert_eq!(agent.next_line().await, "queued Instead");
     agent.send(Command::Cancel).await;
 
     assert_eq!(
         agent.next_lines(4).await,
-        [
-            r#"queued sent ["Instead"]"#,
-            "text Sure",
-            "usage 3",
-            "turn done"
-        ]
+        ["queue sent", "text Sure", "usage 3", "turn done"]
     );
     let mut events = agent.stop().await;
     assert!(events.recv().await.is_none());
@@ -145,16 +140,16 @@ async fn a_provider_error_with_a_queue_reports_it_and_starts_a_new_turn_at_once(
     ]);
 
     agent.send(Command::UserMessage("Hi".to_owned())).await;
-    assert_eq!(agent.next_line().await, "text Hel");
+    assert_eq!(agent.next_lines(2).await, ["sent Hi", "text Hel"]);
     agent.send(Command::UserMessage("Also".to_owned())).await;
-    agent.assert_no_event().await;
+    assert_eq!(agent.next_line().await, "queued Also");
     release.notify_one();
 
     assert_eq!(
         agent.next_lines(5).await,
         [
             "turn failed Timeout",
-            r#"queued sent ["Also"]"#,
+            "queue sent",
             "text Sure",
             "usage 3",
             "turn done"

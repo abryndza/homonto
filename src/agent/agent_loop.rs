@@ -55,6 +55,7 @@ impl AgentLoop {
             commands,
             events,
         } = self; // separate field borrows
+        send(events, AgentEvent::UserMessageSent(first.clone()));
         let mut queue = Vec::new();
         let mut messages = vec![first];
         loop {
@@ -74,7 +75,7 @@ impl AgentLoop {
                         None => break RequestEnd::Failed(ProviderError::StreamClosed),
                     },
                     command = commands.recv() => match command {
-                        Some(Command::UserMessage(text)) => queue.push(text),
+                        Some(Command::UserMessage(text)) => enqueue(&mut queue, events, text),
                         Some(Command::Cancel) => break RequestEnd::Cancelled,
                         // The front end is gone: the queue has nobody to go to.
                         None => return send(events, AgentEvent::TurnCancelled),
@@ -99,7 +100,7 @@ impl AgentLoop {
                 send(events, last); // the error shows even when the turn goes on
             }
             messages = take(&mut queue);
-            send(events, AgentEvent::QueuedMessagesSent(messages.clone()));
+            send(events, AgentEvent::QueuedMessagesSent);
         }
     }
 }
@@ -108,6 +109,11 @@ fn push_messages(provider: &mut dyn Provider, messages: Vec<String>) {
     for text in messages {
         provider.push(Input::UserMessage(text));
     }
+}
+
+fn enqueue(queue: &mut Vec<String>, events: &UnboundedSender<AgentEvent>, text: String) {
+    send(events, AgentEvent::UserMessageQueued(text.clone()));
+    queue.push(text);
 }
 
 /// `ItemCompleted` stays inside the agent loop: the provider already keeps the item.

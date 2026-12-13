@@ -22,6 +22,7 @@ async fn a_user_message_gets_the_answer_as_events() {
     assert_eq!(
         events,
         [
+            "sent Hi",
             "reasoning Thinking",
             "text Hel",
             "text lo",
@@ -52,7 +53,7 @@ async fn a_provider_failing_before_the_stream_fails_the_turn() {
 
     assert_eq!(
         agent.events_until_turn_ends().await,
-        [r#"turn failed Auth { message: "bad key" }"#]
+        ["sent Hi", r#"turn failed Auth { message: "bad key" }"#]
     );
 }
 
@@ -67,7 +68,7 @@ async fn a_provider_failing_mid_stream_fails_the_turn_after_the_chunks() {
 
     assert_eq!(
         agent.events_until_turn_ends().await,
-        ["text Hel", "turn failed Timeout"]
+        ["sent Hi", "text Hel", "turn failed Timeout"]
     );
 }
 
@@ -81,7 +82,7 @@ async fn a_stream_ending_without_completed_fails_the_turn() {
 
     assert_eq!(
         agent.events_until_turn_ends().await,
-        ["text Hel", "turn failed StreamClosed"]
+        ["sent Hi", "text Hel", "turn failed StreamClosed"]
     );
 }
 
