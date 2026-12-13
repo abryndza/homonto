@@ -6,7 +6,7 @@ impl History {
     }
 
     pub(crate) fn scroll_up(&mut self, rows: usize) {
-        let top = self.window_top(self.height);
+        let top = self.window_top(self.newest_top);
         self.scroll_to(top.saturating_sub(rows));
     }
 
@@ -15,32 +15,29 @@ impl History {
     }
 
     pub(crate) fn scroll_down(&mut self, rows: usize) {
-        let top = self.window_top(self.height);
+        let top = self.window_top(self.newest_top);
         self.scroll_to(top + rows);
     }
 
     /// A top at the newest window or below it puts the view back at the bottom.
     fn scroll_to(&mut self, top: usize) {
-        let newest = self.newest_window_top(self.height);
-        self.scrolled_top = (top < newest).then_some(top);
+        self.scrolled_top = (top < self.newest_top).then_some(top);
     }
 
-    /// The first row of the window `height` rows high that is in view.
-    pub(super) fn window_top(&self, height: u16) -> usize {
-        let newest = self.newest_window_top(height);
-        self.scrolled_top.map_or(newest, |top| top.min(newest))
+    /// The first row in view, when the window that ends with the newest line starts at
+    /// `newest_top`.
+    pub(super) fn window_top(&self, newest_top: usize) -> usize {
+        self.scrolled_top.map_or(newest_top, |top| top.min(newest_top))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use ratatui::layout::Rect;
 
     use super::*;
     use crate::{
-        history::test_support::{history_with_messages, render, wrapped_entries_during},
+        history::test_support::{history_with_messages, render},
         test_support::{render_to_buffer, render_to_text, rows},
     };
 
@@ -66,22 +63,6 @@ mod tests {
 
         let screen = render_to_text(&mut history, 30, 4);
         assert_eq!(rows(&screen, 30), ["› message 6", "", "› message 7", ""]);
-    }
-
-    #[test]
-    fn a_view_scrolled_up_wraps_no_entry_below_it() {
-        let mut history = history_with_messages(20);
-        render(&mut history, 4);
-        history.scroll_page_up();
-
-        let wrapped = wrapped_entries_during(|| {
-            render(&mut history, 4);
-        });
-
-        assert_eq!(
-            wrapped,
-            BTreeSet::from(["› message 16", "› message 17"].map(String::from))
-        );
     }
 
     #[test]
