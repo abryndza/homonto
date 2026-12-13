@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use homonto::agent::AgentEvent;
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Position, Rect},
@@ -43,6 +44,10 @@ impl App {
         None
     }
 
+    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+        self.history.handle_agent_event(event);
+    }
+
     pub(crate) fn advance_animations(&mut self, now: Instant) {
         self.history.advance_animations(now);
     }
@@ -71,9 +76,7 @@ impl App {
     }
 
     fn submit(&mut self) -> Option<Effect> {
-        let text = self.chat_input.take_text()?;
-        self.history.push_user_message(text.clone());
-        Some(Effect::SendMessage(text))
+        self.chat_input.take_text().map(Effect::SendMessage)
     }
 }
 
@@ -116,15 +119,12 @@ mod tests {
     }
 
     #[test]
-    fn submit_moves_the_message_to_history() {
+    fn message_sent_by_the_agent_shows_in_history() {
         let mut app = App::default();
-        type_hello(&mut app);
 
-        handle(&mut app, Input::Submit);
+        app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
 
-        let screen = render(&app);
-        assert!(screen.contains("› Hello"));
-        assert!(screen.contains("Type a message"));
+        assert!(render(&app).contains("› Hello"));
     }
 
     #[test]
@@ -135,6 +135,16 @@ mod tests {
         let effect = handle(&mut app, Input::Submit);
 
         assert_eq!(effect, Some(Effect::SendMessage("Hello".to_owned())));
+    }
+
+    #[test]
+    fn submit_empties_the_chat_input() {
+        let mut app = App::default();
+        type_hello(&mut app);
+
+        handle(&mut app, Input::Submit);
+
+        assert!(render(&app).contains("Type a message"));
     }
 
     #[test]

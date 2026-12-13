@@ -21,6 +21,26 @@ fn sent_message_reaches_the_model() {
 }
 
 #[test]
+fn answer_shows_below_the_message() {
+    let tui = Tui::start(40, 12);
+
+    send(&tui, "Hello");
+
+    tui.wait_for("› Hello");
+    tui.wait_for("Hi.");
+}
+
+#[test]
+fn error_from_the_model_service_shows_in_the_history() {
+    let no_replies = Scenario::new([]);
+    let tui = Tui::start_with(40, 12, no_replies);
+
+    send(&tui, "Hello");
+
+    tui.wait_for("model service unavailable");
+}
+
+#[test]
 fn escape_cancels_the_response() {
     let never_ends = Reply::stream(vec![
         Step::response_created("resp_1"),
