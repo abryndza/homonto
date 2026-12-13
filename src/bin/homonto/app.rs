@@ -209,6 +209,18 @@ mod tests {
     }
 
     #[test]
+    fn clicking_where_the_horse_was_after_it_scrolled_away_does_nothing() {
+        let mut app = App::default();
+        for _ in 0..10 {
+            app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
+        }
+
+        handle(&mut app, Input::Click(Position::new(6, 3)));
+
+        assert!(!app.is_animating());
+    }
+
+    #[test]
     fn clicking_beside_the_horse_does_nothing() {
         let mut app = App::default();
 

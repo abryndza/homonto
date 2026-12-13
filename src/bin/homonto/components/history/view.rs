@@ -101,11 +101,16 @@ fn push_user_message<'a>(lines: &mut Vec<Line<'a>>, text: &'a str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::render_to_text;
+    use crate::test_support::{render_to_text, rows};
 
     #[test]
     fn shows_a_hint_when_empty() {
         assert!(render(&[], 30, 3).contains("No messages yet"));
+    }
+
+    #[test]
+    fn the_hint_goes_away_with_the_first_message() {
+        assert!(!render(&["Hello"], 30, 12).contains("No messages yet"));
     }
 
     #[test]
@@ -146,6 +151,20 @@ mod tests {
 
         assert!(screen.contains("third"));
         assert!(!screen.contains("first"));
+    }
+
+    #[test]
+    fn shows_the_end_of_a_message_taller_than_the_screen() {
+        let screen = render(&["one\ntwo\nthree\nfour"], 8, 3);
+
+        assert_eq!(rows(&screen, 8), ["  three", "  four", ""]);
+    }
+
+    #[test]
+    fn shows_the_end_of_a_wrapped_line_split_by_the_top_of_the_screen() {
+        let screen = render(&["one two three four five six"], 10, 3);
+
+        assert_eq!(rows(&screen, 10), ["three four", "five six", ""]);
     }
 
     #[test]

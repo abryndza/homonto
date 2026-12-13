@@ -84,7 +84,7 @@ mod tests {
     use homonto::provider::ProviderError;
 
     use super::*;
-    use crate::test_support::render_to_text;
+    use crate::test_support::{render_to_text, rows};
 
     /// Not at the top left corner, so a click has to count from where the history is.
     const AREA: Rect = Rect::new(5, 2, 60, 12);
@@ -119,6 +119,26 @@ mod tests {
         let history = history_after([sent("question"), chunk("The ans"), chunk("wer.")]);
 
         assert_in_order(&history, &["› question", "The answer."]);
+    }
+
+    #[test]
+    fn a_message_after_the_first_frame_shows_below_the_banner() {
+        let mut history = History::default();
+        render(&history);
+
+        history.handle_agent_event(sent("Hello"));
+
+        assert_in_order(&history, &["homonto v", "› Hello"]);
+    }
+
+    #[test]
+    fn a_new_width_lays_the_history_out_again() {
+        let history = history_after([sent("one two three four")]);
+        render_to_text(&history, 30, 4);
+
+        let screen = render_to_text(&history, 10, 4);
+
+        assert_eq!(rows(&screen, 10), ["", "› one two", "three four", ""]);
     }
 
     #[test]
