@@ -316,7 +316,7 @@ impl History {
             .lines(&self.banner)
             .rev()
             .take_while(|line| {
-                let needed = covered <= rows;
+                let needed = covered < rows;
                 if needed {
                     covered += Paragraph::new(line.clone())
                         .wrap(WRAP)
