@@ -8,8 +8,7 @@ use ratatui::{
 };
 
 use crate::{
-    chat_input::ChatInput,
-    history::History,
+    components::{ChatInput, History},
     keymap::{self, Command},
 };
 

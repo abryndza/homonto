@@ -1,8 +1,6 @@
 mod app;
-mod banner;
-mod chat_input;
+mod components;
 mod event_loop;
-mod history;
 mod keymap;
 mod terminal;
 #[cfg(test)]
