@@ -104,7 +104,7 @@ impl History {
         *line_count = *line_count - old_rows + new_rows;
         self.rows = self.rows - old_rows + new_rows;
         // Only the messages sent during the turn lie below the answer.
-        for entry in &mut self.entries[index + 1..] {
+        for entry in self.entries.iter_mut().skip(index + 1) {
             entry.start = entry.start - old_rows + new_rows;
         }
     }
@@ -119,7 +119,7 @@ impl History {
         if let Some(index) = self.streamed_answer.take() {
             let answer = self.entries.remove(index);
             self.rows -= answer.line_count;
-            for entry in &mut self.entries[index..] {
+            for entry in self.entries.iter_mut().skip(index) {
                 entry.start -= answer.line_count;
             }
         }
@@ -242,7 +242,7 @@ impl History {
             .saturating_sub(1);
 
         let mut lines = Vec::new();
-        let mut in_view = self.entries[first..].iter();
+        let mut in_view = self.entries.iter().skip(first);
         let hidden_rows = in_view.next().map_or(0, |entry| {
             self.push_last_rows(entry, entry.start + entry.line_count - top, &mut lines)
         });
