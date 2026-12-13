@@ -35,7 +35,7 @@ A response the model service keeps on its side together with the conversation th
 _Avoid_: Cached response, saved response
 
 **Cancel**:
-The user stops the current response before it ends. Items the model completed stay in the conversation, the unfinished text is dropped, and every tool call without an answer gets an aborted answer.
+The user stops the current response before it ends. Items the model completed stay in the conversation, the unfinished text is dropped, and every tool call without an answer gets an aborted answer. Then a user message with a note goes into the conversation, so the model knows the user stopped it on purpose; the front end does not show the note.
 _Avoid_: Interrupt, abort
 
 **Queued message**:
