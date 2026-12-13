@@ -16,7 +16,7 @@ pub fn specs() -> Vec<ToolSpec> {
 
 pub fn create(name: &str, arguments: Value) -> Result<Box<dyn ToolExecution>, ToolError> {
     match name {
-        Read::NAME => parse::<Read>(arguments),
+        Read::NAME => Ok(Box::new(parse::<Read>(arguments)?)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
     }
 }
@@ -40,14 +40,9 @@ fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpe
     }
 }
 
-fn parse<T>(arguments: Value) -> Result<Box<dyn ToolExecution>, ToolError>
-where
-    T: ToolExecution + DeserializeOwned + 'static,
-{
-    match serde_json::from_value::<T>(arguments) {
-        Ok(execution) => Ok(Box::new(execution)),
-        Err(error) => Err(ToolError::InvalidArguments(error.to_string())),
-    }
+fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T, ToolError> {
+    serde_json::from_value(arguments)
+        .map_err(|error| ToolError::InvalidArguments(error.to_string()))
 }
 
 #[cfg(test)]
