@@ -1,9 +1,13 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use homonto::agent::{AgentEvent, Command};
 use ratatui::{
     buffer::{Buffer, Cell},
     layout::Rect,
     widgets::Widget,
 };
+use tokio::sync::mpsc::{self, Receiver, UnboundedSender};
+
+use crate::agent_loop_channels::AgentLoopChannels;
 
 pub(crate) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
@@ -34,6 +38,24 @@ pub(crate) fn type_text(mut handle_key: impl FnMut(KeyEvent), text: &str) {
     for character in text.chars() {
         handle_key(key(KeyCode::Char(character)));
     }
+}
+
+/// The receiver of the commands and the sender of the events stand in for the agent loop.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the channel of the real agent loop is unbounded too, and a test sends few events"
+)]
+pub(crate) fn agent_loop_with_room_for(
+    commands: usize,
+) -> (
+    AgentLoopChannels,
+    Receiver<Command>,
+    UnboundedSender<AgentEvent>,
+) {
+    let (command_sender, command_receiver) = mpsc::channel(commands);
+    let (event_sender, events) = mpsc::unbounded_channel();
+    let agent_loop = AgentLoopChannels::new(command_sender, events);
+    (agent_loop, command_receiver, event_sender)
 }
 
 /// The screen as text, row after row, with no line breaks.

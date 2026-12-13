@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use crossterm::event::{KeyEvent, MouseEvent};
+use crossterm::event::{Event, KeyEvent, KeyEventKind, MouseEvent};
 use homonto::agent;
 use ratatui::{
     buffer::Buffer,
@@ -29,7 +29,35 @@ pub(crate) struct App {
 }
 
 impl App {
-    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
+    /// `area` is the whole screen, as the app was last drawn in it.
+    ///
+    /// A resize needs no more than the redraw that follows every event. A key release is
+    /// ignored, so a key does not act twice on terminals that report releases.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the other terminal events need nothing from the app"
+    )]
+    pub(crate) fn handle_terminal_event(
+        &mut self,
+        event: &Event,
+        area: Rect,
+        now: Instant,
+    ) -> Option<Effect> {
+        match event {
+            Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(*key),
+            Event::Paste(text) => {
+                self.handle_paste(text);
+                None
+            }
+            Event::Mouse(mouse) => {
+                self.handle_mouse(*mouse, area, now);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) -> Option<Effect> {
         match keymap::shortcut(key) {
             Some(Shortcut::Interrupt) => Some(self.interrupt()),
             Some(Shortcut::Submit) => self.submit(),
@@ -44,13 +72,12 @@ impl App {
         }
     }
 
-    pub(crate) fn handle_paste(&mut self, text: &str) {
+    fn handle_paste(&mut self, text: &str) {
         self.chat_input.insert_text(text);
     }
 
-    /// `area` is the whole screen, as the app was last drawn in it. A click on the banner
-    /// horse plays one of its animations.
-    pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
+    /// A click on the banner horse plays one of its animations.
+    fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect, now: Instant) {
         let Some(position) = keymap::click(mouse) else {
             return;
         };
@@ -178,6 +205,22 @@ mod tests {
     }
 
     #[test]
+    fn pressing_a_key_acts_and_releasing_it_does_nothing() {
+        let mut app = App::default();
+        let press = ctrl('c');
+        let release = KeyEvent {
+            kind: KeyEventKind::Release,
+            ..press
+        };
+
+        assert_eq!(
+            handle_terminal_event(&mut app, &Event::Key(press)),
+            Some(Effect::Quit)
+        );
+        assert_eq!(handle_terminal_event(&mut app, &Event::Key(release)), None);
+    }
+
+    #[test]
     fn ctrl_c_copies_the_selection() {
         let mut app = App::default();
         type_text(|key| drop_effect(&mut app, key), "Hello");
@@ -193,7 +236,8 @@ mod tests {
     fn pasted_newlines_stay_in_the_chat_input() {
         let mut app = App::default();
 
-        app.handle_paste("first\rsecond");
+        let effect = handle_terminal_event(&mut app, &Event::Paste("first\rsecond".to_owned()));
+        assert_eq!(effect, None);
 
         let screen = render(&app);
         assert!(screen.contains("first"));
@@ -206,7 +250,9 @@ mod tests {
         let mut app = App::default();
         let still = render_buffer(&app);
 
-        app.handle_mouse(left_click(6, 3), SCREEN, Instant::now());
+        let effect = handle_terminal_event(&mut app, &Event::Mouse(left_click(6, 3)));
+
+        assert_eq!(effect, None);
 
         assert!(app.is_animating());
         assert_ne!(render_buffer(&app), still);
@@ -238,6 +284,10 @@ mod tests {
 
     fn render_buffer(app: &App) -> Buffer {
         render_to_buffer(app, SCREEN)
+    }
+
+    fn handle_terminal_event(app: &mut App, event: &Event) -> Option<Effect> {
+        app.handle_terminal_event(event, SCREEN, Instant::now())
     }
 
     fn drop_effect(app: &mut App, key: KeyEvent) {

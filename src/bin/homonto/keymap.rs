@@ -38,6 +38,12 @@ pub(crate) fn click(mouse: MouseEvent) -> Option<Position> {
     is_left_click.then(|| Position::new(mouse.column, mouse.row))
 }
 
+/// Mouse capture reports every move, scroll and release too, but only a left click does
+/// anything.
+pub(crate) fn is_mouse_noise(mouse: MouseEvent) -> bool {
+    click(mouse).is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +98,19 @@ mod tests {
 
         for kind in events {
             assert_eq!(click(mouse(kind, 6, 3)), None, "{kind:?} is a click");
+        }
+    }
+    #[test]
+    fn clicks_are_no_mouse_noise() {
+        assert!(!is_mouse_noise(left_click(6, 3)));
+    }
+
+    #[test]
+    fn moves_and_releases_are_mouse_noise() {
+        let events = [MouseEventKind::Moved, MouseEventKind::Up(MouseButton::Left)];
+
+        for kind in events {
+            assert!(is_mouse_noise(mouse(kind, 6, 3)), "{kind:?} is no noise");
         }
     }
 }
