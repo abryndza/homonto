@@ -141,7 +141,7 @@ impl History {
         self.rows = self.rows - old_rows + new_rows;
         // Only the messages sent during the turn lie below the answer.
         for entry in self.entries.iter_mut().skip(index + 1) {
-            entry.start = entry.start - old_rows - new_rows;
+            entry.start = entry.start - old_rows + new_rows;
         }
     }
 
@@ -568,6 +568,19 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_wraps_no_line_above_the_screen() {
+        let mut history = History::default();
+        history.push_user_message("one\ntwo\nthree\nfour".to_owned());
+        render_to_text(&mut history, 8, 3);
+
+        let wrapped = wrapped_entries_during(|| {
+            render_to_text(&mut history, 8, 3);
+        });
+
+        assert_eq!(wrapped, BTreeSet::from(["  three".to_owned()]));
+    }
+
+    #[test]
     fn a_new_message_wraps_no_entry_out_of_view() {
         let mut history = history_with_messages(20);
         render(&mut history, 4);
@@ -711,6 +724,7 @@ mod tests {
     #[test]
     fn a_message_sent_while_the_answer_streams_moves_down_as_it_grows() {
         let mut history = History::default();
+        render_to_text(&mut history, 10, 2);
         history.push_answer_chunk("one".to_owned());
         history.push_user_message("Again".to_owned());
 
@@ -718,6 +732,19 @@ mod tests {
 
         let screen = render_to_text(&mut history, 10, 2);
         assert_eq!(rows(&screen, 10), ["› Again", ""]);
+    }
+
+    #[test]
+    fn a_message_sent_while_the_answer_streams_moves_up_when_it_is_dropped() {
+        let mut history = History::default();
+        render_to_text(&mut history, 10, 4);
+        history.push_answer_chunk("one\ntwo\nthree".to_owned());
+        history.push_user_message("Again".to_owned());
+
+        history.drop_answer();
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["", "No messa", "› Again", ""]);
     }
 
     #[test]
