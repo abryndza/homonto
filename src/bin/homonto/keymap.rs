@@ -7,6 +7,8 @@ use ratatui::layout::Position;
 pub(crate) enum Command {
     /// Ctrl+C: copies the selection if there is one, otherwise quits.
     Interrupt,
+    /// Escape: stops the current response.
+    Cancel,
     /// Enter.
     Submit,
     /// Shift+Enter, or Ctrl+J in terminals that send Shift+Enter as Enter.
@@ -35,6 +37,7 @@ pub(crate) fn command(key: KeyEvent) -> Option<Command> {
     match key.code {
         KeyCode::Char('c') if ctrl => Some(Command::Interrupt),
         KeyCode::Char('j') if ctrl => Some(Command::InsertNewline),
+        KeyCode::Esc => Some(Command::Cancel),
         KeyCode::Enter if shift => Some(Command::InsertNewline),
         KeyCode::Enter => Some(Command::Submit),
         KeyCode::PageUp => Some(Command::ScrollPageUp),
@@ -71,6 +74,11 @@ mod tests {
     #[test]
     fn ctrl_c_is_interrupt() {
         assert_eq!(command(ctrl('c')), Some(Command::Interrupt));
+    }
+
+    #[test]
+    fn escape_is_cancel() {
+        assert_eq!(command(key(KeyCode::Esc)), Some(Command::Cancel));
     }
 
     #[test]

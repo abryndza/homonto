@@ -4,7 +4,7 @@ use tokio::time::{Duration, timeout};
 
 use crate::agent::mock_provider::{MockProvider, Request, Requests, Response, Step};
 use crate::agent::{AgentEvent, AgentLoop, Command};
-use crate::provider::{ModelEvent, Usage};
+use crate::provider::{ConversationItem, ModelEvent, Usage};
 
 /// An agent loop running in a task, with the mock provider behind it.
 pub(super) struct Agent {
@@ -38,6 +38,12 @@ pub(super) fn start(responses: Vec<Response>) -> Agent {
 impl Agent {
     pub(super) async fn send(&self, command: Command) {
         self.commands.send(command).await.expect("run has ended");
+    }
+
+    /// Sends the message that starts a turn and checks that the agent loop confirms it.
+    pub(super) async fn start_turn(&mut self, message: &str) {
+        self.send(Command::UserMessage(message.to_owned())).await;
+        assert_eq!(self.next_line().await, format!("sent {:?}", [message]));
     }
 
     /// Drops the command sender, waits for `run` to end and returns what is left of the events.
@@ -105,7 +111,7 @@ pub(super) fn describe(event: &AgentEvent) -> String {
     match event {
         AgentEvent::TextChunk(text) => format!("text {text}"),
         AgentEvent::ReasoningSummaryChunk(text) => format!("reasoning {text}"),
-        AgentEvent::QueuedMessagesSent(messages) => format!("queued sent {messages:?}"),
+        AgentEvent::MessagesSent(messages) => format!("sent {messages:?}"),
         AgentEvent::Usage(usage) => format!("usage {}", usage.output_tokens),
         AgentEvent::TurnDone => "turn done".to_owned(),
         AgentEvent::TurnCancelled => "turn cancelled".to_owned(),
@@ -129,4 +135,10 @@ pub(super) fn completed() -> Step {
     event(ModelEvent::Completed {
         usage: Usage::default(),
     })
+}
+
+pub(super) fn user(text: &str) -> ConversationItem {
+    ConversationItem::User {
+        text: text.to_owned(),
+    }
 }
