@@ -1,9 +1,12 @@
 use crate::{banner::Banner, history::content::Content};
 
-/// The banner, then the messages.
+/// The banner, then the messages, then the queued messages.
 pub(crate) struct History {
     pub(super) banner: Banner,
     pub(super) entries: Vec<Content>,
+    /// Sent during a turn, not in the conversation yet. They stay below the entries, also
+    /// below a streamed answer that grows.
+    pub(super) queued: Vec<String>,
     /// The index of the answer that is still streaming. A message sent during the turn goes
     /// below it, so it need not be the last entry.
     pub(super) streamed_answer: Option<usize>,
@@ -22,6 +25,7 @@ impl Default for History {
         Self {
             banner: Banner::default(),
             entries: vec![Content::Banner, Content::NoMessages],
+            queued: Vec::new(),
             streamed_answer: None,
             height: 0,
             newest_top: 0,
@@ -31,11 +35,15 @@ impl Default for History {
 }
 
 impl History {
-    pub(crate) fn push_user_message(&mut self, text: String) {
+    pub(super) fn push_user_message(&mut self, text: String) {
+        self.drop_no_messages();
+        self.entries.push(Content::UserMessage(text));
+    }
+
+    pub(super) fn drop_no_messages(&mut self) {
         if matches!(self.entries.last(), Some(Content::NoMessages)) {
             self.entries.pop();
         }
-        self.entries.push(Content::UserMessage(text));
     }
 }
 

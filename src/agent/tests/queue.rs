@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use tokio::sync::Notify;
 
-use super::support::{completed, event, start, usage};
+use super::support::{completed, event, start, usage, user};
 use crate::agent::Command;
+use crate::agent::agent_loop::CANCEL_NOTE;
 use crate::agent::mock_provider::{Response, Step};
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
@@ -153,12 +154,7 @@ async fn a_steer_sends_the_note_about_the_cancel_before_the_queued_messages() {
     assert_eq!(requests.len(), 2);
     assert_eq!(
         requests.remove(1).conversation,
-        [
-            user("Hi"),
-            user("The user interrupted the previous turn on purpose."),
-            user("First"),
-            user("Second"),
-        ]
+        [user("Hi"), user(CANCEL_NOTE), user("First"), user("Second"),]
     );
 }
 
@@ -193,10 +189,4 @@ async fn a_provider_error_with_a_queue_reports_it_and_starts_a_new_turn_at_once(
             "turn done"
         ]
     );
-}
-
-fn user(text: &str) -> ConversationItem {
-    ConversationItem::User {
-        text: text.to_owned(),
-    }
 }
