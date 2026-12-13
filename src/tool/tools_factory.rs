@@ -3,6 +3,7 @@
 
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
+use schemars::transform::RestrictFormats;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -26,9 +27,15 @@ pub fn create(name: &str, arguments: Value) -> Result<Box<dyn ToolExecution>, To
 fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpec {
     // 2020-12 is a released version of JSON Schema, all of them are called drafts. It is named here
     // because `default()` may move to another version when schemars is updated.
-    let mut settings = SchemaSettings::draft2020_12();
-    settings.meta_schema = None;
-    let mut schema = settings.into_generator().into_root_schema_for::<T>();
+    let mut schema = SchemaSettings::draft2020_12()
+        // Strict mode of the API wants every argument in `required`, and null for one that is not
+        // set. schemars lists an `Option` there only for a type that is serialized.
+        .for_serialize()
+        // Drops the names of Rust types, e.g. `uint`, which JSON Schema doesn't have.
+        .with_transform(RestrictFormats::default())
+        .into_generator()
+        .into_root_schema_for::<T>();
+    schema.remove("$schema");
     // The name and the doc comment of the Rust type are for us. The model gets `description`.
     schema.remove("title");
     schema.remove("description");
@@ -67,8 +74,20 @@ mod tests {
                         "type": "string",
                         "description": "Absolute, or relative to the working directory.",
                     },
+                    "offset": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "The number of the first line to read, counted from 1. \
+                            Null reads from the start.",
+                    },
+                    "limit": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "description": "How many lines to read, at most 2000. Null reads as many \
+                            as fit.",
+                    },
                 },
-                "required": ["path"],
+                "required": ["path", "offset", "limit"],
                 "additionalProperties": false,
             }))
         );
@@ -94,6 +113,13 @@ mod tests {
     }
 
     #[test]
+    fn null_arguments_are_like_missing_ones() {
+        let arguments = json!({"path": "src/main.rs", "offset": null, "limit": null});
+
+        assert!(create("read", arguments).is_ok());
+    }
+
+    #[test]
     fn an_unknown_tool_is_an_error_that_names_it() {
         assert_eq!(
             create("fly", json!({})).err(),
@@ -108,7 +134,7 @@ mod tests {
 
     #[test]
     fn an_unexpected_argument_is_an_error() {
-        assert_invalid_arguments(json!({"path": "src/main.rs", "limit": 10}));
+        assert_invalid_arguments(json!({"path": "src/main.rs", "depth": 10}));
     }
 
     #[test]
