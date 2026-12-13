@@ -15,6 +15,7 @@ pub(super) enum Content {
     /// Stands where the messages go until the first one arrives.
     NoMessages,
     UserMessage(String),
+    Answer(String),
 }
 
 impl Content {
@@ -33,6 +34,7 @@ impl Content {
             Self::Banner => Box::new(banner.lines().into_iter().chain([Line::default()])),
             Self::NoMessages => Box::new([Line::from("No messages yet".dark_gray())].into_iter()),
             Self::UserMessage(text) => Box::new(message_lines(text)),
+            Self::Answer(text) => Box::new(answer_lines(text)),
         }
     }
 }
@@ -61,6 +63,11 @@ fn message_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     let first = text.next().map(|line| prefixed("› ", line));
     let rest = text.map(|line| prefixed("  ", line));
     first.into_iter().chain(rest).chain([Line::default()])
+}
+
+/// Plain text, then a blank line to set it apart.
+fn answer_lines(answer: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
+    answer.lines().map(Line::from).chain([Line::default()])
 }
 
 #[cfg(test)]

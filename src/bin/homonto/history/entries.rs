@@ -7,6 +7,9 @@ pub(crate) struct History {
     pub(super) entries: Vec<Entry>,
     /// The sum of every entry's `line_count`, so a frame need not add them up.
     pub(super) rows: usize,
+    /// The index of the answer that is still streaming. A message sent during the turn goes
+    /// below it, so it need not be the last entry.
+    pub(super) streamed_answer: Option<usize>,
     /// The width every entry's `line_count` is for.
     pub(super) width: u16,
 }
@@ -22,6 +25,7 @@ impl Default for History {
             banner: Banner::default(),
             entries: Vec::new(),
             rows: 0,
+            streamed_answer: None,
             width: 0,
         };
         history.push(Content::Banner);
@@ -42,7 +46,7 @@ impl History {
         self.push(Content::UserMessage(text));
     }
 
-    fn push(&mut self, content: Content) {
+    pub(super) fn push(&mut self, content: Content) {
         let line_count = content.line_count(&self.banner, self.width);
         self.rows += line_count;
         self.entries.push(Entry {
