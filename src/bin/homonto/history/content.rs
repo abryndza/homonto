@@ -8,6 +8,7 @@ pub(super) enum Content {
     NoMessages,
     UserMessage(String),
     Answer(String),
+    Error(String),
 }
 
 impl Content {
@@ -21,6 +22,7 @@ impl Content {
             Self::NoMessages => vec![Line::from("No messages yet".dark_gray())],
             Self::UserMessage(text) => message_lines(text).collect(),
             Self::Answer(text) => answer_lines(text).collect(),
+            Self::Error(message) => error_lines(message).collect(),
         }
     }
 }
@@ -37,6 +39,14 @@ fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
 /// Plain text, then a blank line to set it apart.
 fn answer_lines(answer: &str) -> impl Iterator<Item = Line<'_>> {
     answer.lines().map(Line::from).chain([Line::default()])
+}
+
+/// In red, then a blank line to set it apart.
+fn error_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
+    message
+        .lines()
+        .map(|line| Line::from(line.red()))
+        .chain([Line::default()])
 }
 
 #[cfg(test)]
