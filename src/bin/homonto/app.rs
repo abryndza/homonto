@@ -44,11 +44,11 @@ impl App {
     }
 
     pub(crate) fn advance_animations(&mut self, now: Instant) {
-        self.history.advance_banner(now);
+        self.history.advance_animations(now);
     }
 
     pub(crate) fn is_animating(&self) -> bool {
-        self.history.is_banner_playing()
+        self.history.is_animating()
     }
 
     fn layout(&self, area: Rect) -> [Rect; 2] {
@@ -64,17 +64,10 @@ impl App {
         }
     }
 
-    /// A click on the banner horse plays one of its animations.
+    /// Only the history reacts to clicks.
     fn click(&mut self, position: Position, screen: Rect, now: Instant) {
         let [history, _] = self.layout(screen);
-        let on_horse = self
-            .history
-            .horse_area(history)
-            .is_some_and(|horse| horse.contains(position));
-
-        if on_horse {
-            self.history.play_banner(now);
-        }
+        self.history.click(position, history, now);
     }
 
     fn submit(&mut self) -> Option<Effect> {

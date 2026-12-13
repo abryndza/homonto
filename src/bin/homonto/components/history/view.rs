@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -10,33 +8,16 @@ use ratatui::{
 
 use crate::components::history::banner::Banner;
 
-/// The banner, then the messages.
-#[derive(Default)]
-pub(crate) struct History {
-    banner: Banner,
-    user_messages: Vec<String>,
+/// Draws the history in an area and tells where its parts are there.
+pub(super) struct HistoryView<'a> {
+    pub(super) banner: &'a Banner,
+    pub(super) user_messages: &'a [String],
 }
 
-impl History {
-    pub(crate) fn push_user_message(&mut self, text: String) {
-        self.user_messages.push(text);
-    }
-
-    pub(crate) fn play_banner(&mut self, now: Instant) {
-        self.banner.play_random(now);
-    }
-
-    pub(crate) fn advance_banner(&mut self, now: Instant) {
-        self.banner.advance(now);
-    }
-
-    pub(crate) fn is_banner_playing(&self) -> bool {
-        self.banner.is_playing()
-    }
-
+impl HistoryView<'_> {
     /// Where the banner horse is on screen when the history is drawn in `area`. `None` once
     /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
-    pub(crate) fn horse_area(&self, area: Rect) -> Option<Rect> {
+    pub(super) fn horse_area(&self, area: Rect) -> Option<Rect> {
         let banner_width = self.banner.lines().iter().map(Line::width).max();
         if banner_width > Some(usize::from(area.width)) {
             return None;
@@ -75,7 +56,7 @@ impl History {
     }
 }
 
-impl Widget for &History {
+impl Widget for HistoryView<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         // Lays out the whole history on every draw. Fine while it holds only user messages;
         // streamed answers will need the cache from the history design.
@@ -109,15 +90,12 @@ mod tests {
 
     #[test]
     fn shows_a_hint_when_empty() {
-        assert!(render(&History::default(), 3).contains("No messages yet"));
+        assert!(render(&[], 30, 3).contains("No messages yet"));
     }
 
     #[test]
     fn starts_with_the_banner() {
-        let mut history = History::default();
-        history.push_user_message("Hello".to_owned());
-
-        let screen = render_to_text(&history, 60, 12);
+        let screen = render(&["Hello"], 60, 12);
 
         let banner = screen.find("homonto v").expect("no banner");
         let message = screen.find("› Hello").expect("no message");
@@ -126,30 +104,21 @@ mod tests {
 
     #[test]
     fn finds_the_horse_while_the_banner_is_in_view() {
-        let area = Rect::new(0, 2, 60, 12);
-
-        let horse = History::default().horse_area(area);
+        let horse = horse_area(&[], Rect::new(0, 2, 60, 12));
 
         assert_eq!(horse, Some(Rect::new(3, 3, 10, 4)));
     }
 
     #[test]
     fn the_horse_scrolls_away_with_the_history() {
-        let mut history = History::default();
-        for number in 0..10 {
-            history.push_user_message(format!("message {number}"));
-        }
+        let horse = horse_area(&["first", "second", "third"], Rect::new(0, 0, 60, 6));
 
-        assert_eq!(history.horse_area(Rect::new(0, 0, 60, 6)), None);
+        assert_eq!(horse, None);
     }
 
     #[test]
     fn shows_user_messages_in_order() {
-        let mut history = History::default();
-        history.push_user_message("first".to_owned());
-        history.push_user_message("second".to_owned());
-
-        let screen = render(&history, 10);
+        let screen = render(&["first", "second"], 30, 10);
 
         let first = screen.find("› first").expect("no first message");
         let second = screen.find("› second").expect("no second message");
@@ -158,18 +127,25 @@ mod tests {
 
     #[test]
     fn keeps_the_newest_message_in_view() {
-        let mut history = History::default();
-        for number in 0..10 {
-            history.push_user_message(format!("message {number}"));
-        }
+        let screen = render(&["first", "second", "third"], 30, 3);
 
-        let screen = render(&history, 3);
-
-        assert!(screen.contains("message 9"));
-        assert!(!screen.contains("message 0"));
+        assert!(screen.contains("third"));
+        assert!(!screen.contains("first"));
     }
 
-    fn render(history: &History, height: u16) -> String {
-        render_to_text(history, 30, height)
+    fn render(messages: &[&str], width: u16, height: u16) -> String {
+        with_view(messages, |view| render_to_text(view, width, height))
+    }
+
+    fn horse_area(messages: &[&str], area: Rect) -> Option<Rect> {
+        with_view(messages, |view| view.horse_area(area))
+    }
+
+    fn with_view<T>(messages: &[&str], check: impl FnOnce(HistoryView) -> T) -> T {
+        let user_messages: Vec<String> = messages.iter().map(ToString::to_string).collect();
+        check(HistoryView {
+            banner: &Banner::default(),
+            user_messages: &user_messages,
+        })
     }
 }
