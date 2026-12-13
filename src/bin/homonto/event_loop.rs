@@ -67,18 +67,12 @@ pub(crate) async fn run<W: Write>(
                     return Ok(());
                 }
             }
-<<<<<<< HEAD
             // The history shows none of the agent loop's events yet.
-            Some(_event) = agent.events.recv() => {}
-            Ok(permit) = agent.commands.reserve(), if !state.outbox.is_empty() => {
-                state.send_next_command(permit);
-=======
             event = agent_loop.events.recv() => {
-                state.on_agent_event(event.ok_or_else(agent_loop_stopped)?);
+                event.ok_or_else(agent_loop_stopped)?;
             }
             permit = agent_loop.commands.reserve(), if !state.outbox.is_empty() => {
                 state.send_next_command(permit.map_err(|_closed| agent_loop_stopped())?);
->>>>>>> 952c74d (fix(tui): quit when the agent loop stops)
             }
             now = frames.tick(), if state.dirty || state.app.is_animating() => {
                 state.draw(terminal, now.into_std())?;
