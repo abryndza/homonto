@@ -4,7 +4,7 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::Stylize,
-    text::Line,
+    text::{Line, Text},
     widgets::{Paragraph, Widget, Wrap},
 };
 
@@ -24,6 +24,11 @@ pub(crate) struct History {
     streamed_answer: Option<usize>,
     /// The width every entry's `line_count` is for.
     width: u16,
+    /// The height of the last frame: one page of scrolling.
+    height: u16,
+    /// The first row of the window. `None` while the view is at the bottom: it then follows
+    /// the newest line.
+    scrolled_top: Option<usize>,
 }
 
 struct Entry {
@@ -48,6 +53,8 @@ impl Default for History {
             rows: 0,
             streamed_answer: None,
             width: 0,
+            height: 0,
+            scrolled_top: None,
         };
         history.push(Content::Banner);
         history.push(Content::NoMessages);
@@ -67,23 +74,28 @@ impl History {
         self.push(Content::UserMessage(text));
     }
 
-    /// Starts an answer, or adds `text` to the one that is streaming.
+    /// Starts an answer, or adds `text` to the one that is streaming. Only the text from the
+    /// answer's last line break on is wrapped again: the lines above it keep their rows.
     pub(crate) fn push_answer_chunk(&mut self, text: String) {
         let streamed = self
             .streamed_answer
             .and_then(|index| self.entries.get_mut(index));
-        let Some(entry) = streamed else {
+        let Some(Entry {
+            content: Content::Answer(answer),
+            line_count,
+        }) = streamed
+        else {
             self.streamed_answer = Some(self.entries.len());
             self.push(Content::Answer(text));
             return;
         };
 
-        if let Content::Answer(answer) = &mut entry.content {
-            answer.push_str(&text);
-        }
-        let line_count = entry.content.line_count(&self.banner, self.width);
-        self.rows = self.rows - entry.line_count + line_count;
-        entry.line_count = line_count;
+        let last_break = answer.rfind('\n').unwrap_or(0);
+        let old_rows = text_rows(answer.split_at(last_break).1, self.width);
+        answer.push_str(&text);
+        let new_rows = text_rows(answer.split_at(last_break).1, self.width);
+        *line_count = *line_count - old_rows + new_rows;
+        self.rows = self.rows - old_rows + new_rows;
     }
 
     /// The streamed answer is complete; the next chunk starts a new one.
@@ -94,12 +106,37 @@ impl History {
     /// Removes the unfinished text of the streamed answer: it is not in the conversation.
     pub(crate) fn drop_answer(&mut self) {
         if let Some(index) = self.streamed_answer.take() {
-            self.entries.remove(index);
+            let answer = self.entries.remove(index);
+            self.rows -= answer.line_count;
         }
     }
 
     pub(crate) fn push_error(&mut self, message: String) {
         self.push(Content::Error(message));
+    }
+
+    pub(crate) fn scroll_page_up(&mut self) {
+        self.scroll_up(usize::from(self.height));
+    }
+
+    pub(crate) fn scroll_up(&mut self, rows: usize) {
+        let top = self.window_top(self.height);
+        self.scroll_to(top.saturating_sub(rows));
+    }
+
+    pub(crate) fn scroll_page_down(&mut self) {
+        self.scroll_down(usize::from(self.height));
+    }
+
+    pub(crate) fn scroll_down(&mut self, rows: usize) {
+        let top = self.window_top(self.height);
+        self.scroll_to(top + rows);
+    }
+
+    /// A top at the newest window or below it puts the view back at the bottom.
+    fn scroll_to(&mut self, top: usize) {
+        let newest = self.newest_window_top(self.height);
+        self.scrolled_top = (top < newest).then_some(top);
     }
 
     pub(crate) fn play_banner(&mut self, now: Instant) {
@@ -114,7 +151,7 @@ impl History {
         self.banner.is_playing()
     }
 
-    /// Where the banner horse is on screen when the history is drawn in `area`. `None` once
+    /// Where the banner horse is on screen when the history is drawn in `area`. `None` while
     /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
     pub(crate) fn horse_area(&mut self, area: Rect) -> Option<Rect> {
         let banner_width = self.banner.lines().iter().map(Line::width).max();
@@ -123,7 +160,7 @@ impl History {
         }
 
         self.wrap_to(area.width);
-        let top = u16::try_from(self.newest_window_top(area.height)).unwrap_or(u16::MAX);
+        let top = u16::try_from(self.window_top(area.height)).unwrap_or(u16::MAX);
         let horse = Banner::HORSE_AREA;
         let hidden_rows = top.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
@@ -168,15 +205,21 @@ impl History {
         self.rows = self.entries.iter().map(|entry| entry.line_count).sum();
     }
 
+    /// The first row of the window `height` rows high that is in view.
+    fn window_top(&self, height: u16) -> usize {
+        let newest = self.newest_window_top(height);
+        self.scrolled_top.map_or(newest, |top| top.min(newest))
+    }
+
     /// The first row of the window that ends with the newest line.
     fn newest_window_top(&self, height: u16) -> usize {
         self.rows.saturating_sub(usize::from(height))
     }
 
-    /// The lines of the entries from the one that holds row `top` on, and how many of the
+    /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
     /// rows they wrap to lie above `top`. The search walks back from the newest entry, so it
     /// passes only the entries below `top`.
-    fn window(&self, top: usize) -> (Vec<Line<'_>>, usize) {
+    fn window(&self, top: usize, height: u16) -> (Vec<Line<'_>>, usize) {
         let mut start = self.rows;
         let first = self.entries.iter().rposition(|entry| {
             start -= entry.line_count;
@@ -188,8 +231,16 @@ impl History {
             .entries
             .iter()
             .skip(first.unwrap_or(self.entries.len()));
+        let mut entry_start = start;
         let hidden_rows = in_view.next().map_or(0, |entry| {
-            self.push_last_rows(entry, start + entry.line_count - top, &mut lines)
+            entry_start += entry.line_count;
+            self.push_last_rows(entry, entry_start - top, &mut lines)
+        });
+        let bottom = top + usize::from(height);
+        let in_view = in_view.take_while(|entry| {
+            let starts_in_view = entry_start < bottom;
+            entry_start += entry.line_count;
+            starts_in_view
         });
         for entry in in_view {
             push_entry_lines(entry.content.lines(&self.banner), &mut lines);
@@ -259,9 +310,10 @@ fn push_entry_lines<'a>(entry_lines: impl Iterator<Item = Line<'a>>, lines: &mut
 impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
         self.wrap_to(area.width);
-        let top = self.newest_window_top(area.height);
+        self.height = area.height;
+        let top = self.window_top(area.height);
 
-        let (lines, hidden_rows) = self.window(top);
+        let (lines, hidden_rows) = self.window(top, area.height);
         let scroll = u16::try_from(hidden_rows).unwrap_or(u16::MAX);
         Paragraph::new(lines)
             .wrap(WRAP)
@@ -280,6 +332,13 @@ fn message_lines(message: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     let first = text.next().map(|line| prefixed("› ", line));
     let rest = text.map(|line| prefixed("  ", line));
     first.into_iter().chain(rest).chain([Line::default()])
+}
+
+/// The rows the lines of `text` wrap to, as part of an answer.
+fn text_rows(text: &str, width: u16) -> usize {
+    Paragraph::new(text.lines().collect::<Text>())
+        .wrap(WRAP)
+        .line_count(width)
 }
 
 /// Plain text, then a blank line to set it apart.
@@ -302,7 +361,7 @@ mod tests {
     use ratatui::style::Color;
 
     use super::*;
-    use crate::test_support::{render_to_buffer, render_to_text};
+    use crate::test_support::{render_to_buffer, render_to_text, rows};
 
     thread_local! {
         /// The first line of each entry wrapped so far.
@@ -354,6 +413,19 @@ mod tests {
         let mut history = history_with_messages(10);
 
         assert_eq!(history.horse_area(Rect::new(0, 0, 60, 6)), None);
+    }
+
+    #[test]
+    fn the_horse_comes_back_when_the_history_scrolls_to_the_top() {
+        let mut history = history_with_messages(10);
+        let area = Rect::new(0, 0, 60, 6);
+        render_to_buffer(&mut history, area);
+
+        for _ in 0..10 {
+            history.scroll_page_up();
+        }
+
+        assert_eq!(history.horse_area(area), Some(Rect::new(3, 1, 10, 4)));
     }
 
     #[test]
@@ -451,6 +523,132 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_grows_below_its_message_without_a_prefix() {
+        let mut history = History::default();
+        history.push_user_message("Hi".to_owned());
+
+        history.push_answer_chunk("Hel".to_owned());
+        history.push_answer_chunk("lo".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["› Hi", "", "Hello", ""]);
+    }
+
+    #[test]
+    fn the_newest_line_of_a_growing_answer_stays_in_view() {
+        let mut history = History::default();
+        history.push_answer_chunk("one\ntwo".to_owned());
+        render_to_text(&mut history, 10, 3);
+
+        history.push_answer_chunk("\nthree\nfour".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 3);
+        assert_eq!(rows(&screen, 10), ["three", "four", ""]);
+    }
+
+    #[test]
+    fn a_growing_answer_wraps_no_entry_out_of_view() {
+        let mut history = history_with_messages(20);
+        history.push_answer_chunk("Hel".to_owned());
+        render(&mut history, 4);
+
+        let wrapped = wrapped_entries_during(|| {
+            history.push_answer_chunk("lo".to_owned());
+            render(&mut history, 4);
+        });
+
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 19", "Hello"].map(String::from))
+        );
+    }
+
+    #[test]
+    fn an_answer_streamed_in_pieces_wraps_like_the_whole_answer() {
+        let mut history = History::default();
+        render_to_text(&mut history, 10, 6);
+
+        for piece in [
+            "one two",
+            " three four\nfi",
+            "ve\n",
+            "\nsix seven",
+            " eight\n",
+            "nine",
+        ] {
+            history.push_answer_chunk(piece.to_owned());
+        }
+
+        let screen = render_to_text(&mut history, 10, 6);
+        assert_eq!(
+            rows(&screen, 10),
+            ["five", "", "six seven", "eight", "nine", ""]
+        );
+    }
+
+    #[test]
+    fn a_short_answer_streamed_in_pieces_leaves_the_horse_in_place() {
+        let mut history = History::default();
+        let area = Rect::new(0, 2, 60, 12);
+        render_to_buffer(&mut history, area);
+
+        for piece in ["Hel", "lo", " there"] {
+            history.push_answer_chunk(piece.to_owned());
+        }
+
+        assert_eq!(history.horse_area(area), Some(Rect::new(3, 3, 10, 4)));
+    }
+
+    #[test]
+    fn dropping_a_long_answer_brings_the_horse_back_into_view() {
+        let mut history = History::default();
+        let area = Rect::new(0, 2, 60, 12);
+        render_to_buffer(&mut history, area);
+        history.push_answer_chunk("1\n2\n3\n4\n5\n6".to_owned());
+
+        history.drop_answer();
+
+        assert_eq!(history.horse_area(area), Some(Rect::new(3, 3, 10, 4)));
+    }
+
+    #[test]
+    fn a_message_sent_while_the_answer_streams_goes_below_it() {
+        let mut history = History::default();
+        history.push_answer_chunk("Hel".to_owned());
+
+        history.push_user_message("Again".to_owned());
+        history.push_answer_chunk("lo".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["Hello", "", "› Again", ""]);
+    }
+
+    #[test]
+    fn a_chunk_after_the_end_of_an_answer_starts_a_new_one() {
+        let mut history = History::default();
+        history.push_answer_chunk("First".to_owned());
+
+        history.end_answer();
+        history.push_answer_chunk("Second".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["First", "", "Second", ""]);
+    }
+
+    #[test]
+    fn dropping_the_answer_keeps_the_message_sent_below_it() {
+        let mut history = History::default();
+        history.push_user_message("Hi".to_owned());
+        history.push_answer_chunk("Unfinished".to_owned());
+        history.push_user_message("Again".to_owned());
+
+        history.drop_answer();
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["› Hi", "", "› Again", ""]);
+    }
+
+    #[test]
     fn an_error_shows_in_red() {
         let mut history = History::default();
         history.push_user_message("Hello".to_owned());
@@ -461,6 +659,127 @@ mod tests {
         assert_eq!(rows(&screen, 30), ["", "network error", ""]);
         let buffer = render_to_buffer(&mut history, Rect::new(0, 0, 30, 3));
         assert_eq!(buffer[(0, 1)].fg, Color::Red);
+    }
+
+    #[test]
+    fn page_up_shows_the_lines_a_screen_above() {
+        let mut history = history_with_messages(10);
+        render(&mut history, 4);
+
+        history.scroll_page_up();
+
+        let screen = render_to_text(&mut history, 30, 4);
+        assert_eq!(rows(&screen, 30), ["› message 6", "", "› message 7", ""]);
+    }
+
+    #[test]
+    fn a_view_scrolled_up_wraps_no_entry_below_it() {
+        let mut history = history_with_messages(20);
+        render(&mut history, 4);
+        history.scroll_page_up();
+
+        let wrapped = wrapped_entries_during(|| {
+            render(&mut history, 4);
+        });
+
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 16", "› message 17"].map(String::from))
+        );
+    }
+
+    #[test]
+    fn page_down_shows_the_lines_a_screen_below() {
+        let mut history = history_with_messages(10);
+        render(&mut history, 4);
+        history.scroll_page_up();
+        history.scroll_page_up();
+
+        history.scroll_page_down();
+
+        let screen = render_to_text(&mut history, 30, 4);
+        assert_eq!(rows(&screen, 30), ["› message 6", "", "› message 7", ""]);
+    }
+
+    #[test]
+    fn page_up_moves_no_further_than_the_top_of_the_history() {
+        let mut history = history_with_messages(5);
+        render(&mut history, 7);
+        for _ in 0..10 {
+            history.scroll_page_up();
+        }
+
+        history.scroll_page_down();
+
+        // The banner and the blank line below it fill the first seven rows.
+        let screen = render_to_text(&mut history, 30, 7);
+        assert_eq!(
+            rows(&screen, 30),
+            [
+                "› message 0",
+                "",
+                "› message 1",
+                "",
+                "› message 2",
+                "",
+                "› message 3"
+            ]
+        );
+    }
+
+    #[test]
+    fn page_down_does_not_scroll_past_the_newest_line() {
+        let mut history = history_with_messages(10);
+        render(&mut history, 4);
+        history.scroll_page_up();
+
+        history.scroll_page_down();
+        history.scroll_page_down();
+
+        let screen = render_to_text(&mut history, 30, 4);
+        assert_eq!(rows(&screen, 30), ["› message 8", "", "› message 9", ""]);
+    }
+
+    #[test]
+    fn a_growing_answer_does_not_move_a_view_scrolled_up() {
+        let mut history = history_with_messages(10);
+        history.push_answer_chunk("one".to_owned());
+        render(&mut history, 4);
+        history.scroll_page_up();
+        let before = render(&mut history, 4);
+
+        history.push_answer_chunk("\ntwo\nthree".to_owned());
+
+        assert_eq!(render(&mut history, 4), before);
+    }
+
+    #[test]
+    fn paging_down_to_the_end_follows_the_growing_answer_again() {
+        let mut history = history_with_messages(10);
+        history.push_answer_chunk("one".to_owned());
+        render(&mut history, 4);
+        history.scroll_page_up();
+        history.push_answer_chunk("\ntwo".to_owned());
+
+        history.scroll_page_down();
+        history.scroll_page_down();
+        history.push_answer_chunk("\nthree\nfour".to_owned());
+
+        let screen = render_to_text(&mut history, 30, 4);
+        assert_eq!(rows(&screen, 30), ["two", "three", "four", ""]);
+    }
+
+    #[test]
+    fn a_history_shorter_than_the_screen_follows_the_answer_after_page_up() {
+        let mut history = History::default();
+        history.push_answer_chunk("one".to_owned());
+        render(&mut history, 20);
+        history.scroll_page_up();
+
+        history.push_answer_chunk("\nmore".repeat(20));
+        history.push_answer_chunk("\nlast".to_owned());
+
+        assert!(render(&mut history, 20).contains("last"));
     }
 
     fn history_with_messages(count: usize) -> History {
@@ -476,15 +795,6 @@ mod tests {
         WRAPPED_ENTRIES.with_borrow_mut(Vec::clear);
         work();
         WRAPPED_ENTRIES.take().into_iter().collect()
-    }
-
-    /// The screen's rows without the spaces that pad them to `width`.
-    fn rows(screen: &str, width: usize) -> Vec<String> {
-        let characters: Vec<char> = screen.chars().collect();
-        characters
-            .chunks(width)
-            .map(|row| row.iter().collect::<String>().trim_end().to_owned())
-            .collect()
     }
 
     fn render(history: &mut History, height: u16) -> String {
