@@ -7,6 +7,7 @@ pub(super) enum Content {
     /// Stands where the messages go until the first one arrives.
     NoMessages,
     UserMessage(String),
+    Answer(String),
 }
 
 impl Content {
@@ -19,6 +20,7 @@ impl Content {
             }
             Self::NoMessages => vec![Line::from("No messages yet".dark_gray())],
             Self::UserMessage(text) => message_lines(text).collect(),
+            Self::Answer(text) => answer_lines(text).collect(),
         }
     }
 }
@@ -30,6 +32,11 @@ fn message_lines(message: &str) -> impl Iterator<Item = Line<'_>> {
         Line::from(vec![prefix.dark_gray(), line.into()])
     });
     text.chain([Line::default()])
+}
+
+/// Plain text, then a blank line to set it apart.
+fn answer_lines(answer: &str) -> impl Iterator<Item = Line<'_>> {
+    answer.lines().map(Line::from).chain([Line::default()])
 }
 
 #[cfg(test)]
