@@ -41,7 +41,10 @@ pub(crate) async fn run<W: Write>(
         dirty: true,
         screen: Rect::default(),
     };
-    let mut terminal_events = terminal_events.filter(|event| ready(!is_noise(event)));
+    // Mouse noise changes nothing on the screen but would still cost a redraw.
+    let mut terminal_events = terminal_events.filter(|event| {
+        ready(!matches!(event, Ok(Event::Mouse(mouse)) if keymap::is_mouse_noise(*mouse)))
+    });
     let mut frames = frame_interval();
 
     loop {
@@ -60,11 +63,6 @@ pub(crate) async fn run<W: Write>(
             }
         }
     }
-}
-
-/// An event that changes nothing on the screen would still cost a redraw.
-fn is_noise(event: &io::Result<Event>) -> bool {
-    matches!(event, Ok(Event::Mouse(mouse)) if keymap::is_mouse_noise(*mouse))
 }
 
 /// After a pause the first tick fires at once, then `Delay` keeps the next ones a frame
