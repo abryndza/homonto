@@ -33,6 +33,9 @@ pub(crate) struct History {
 
 struct Entry {
     content: Content,
+    /// The row the entry starts at: the sum of the `line_count`s above it, so a frame can
+    /// find the entry in view by binary search.
+    start: usize,
     line_count: usize,
 }
 
@@ -42,6 +45,8 @@ enum Content {
     NoMessages,
     UserMessage(String),
     Answer(String),
+    /// Where a cancelled turn stopped. It stands for the note the model gets.
+    Interrupted,
     Error(String),
 }
 
@@ -79,11 +84,15 @@ impl History {
     pub(crate) fn push_answer_chunk(&mut self, text: String) {
         let streamed = self
             .streamed_answer
-            .and_then(|index| self.entries.get_mut(index));
-        let Some(Entry {
-            content: Content::Answer(answer),
-            line_count,
-        }) = streamed
+            .and_then(|index| Some((index, self.entries.get_mut(index)?)));
+        let Some((
+            index,
+            Entry {
+                content: Content::Answer(answer),
+                line_count,
+                ..
+            },
+        )) = streamed
         else {
             self.streamed_answer = Some(self.entries.len());
             self.push(Content::Answer(text));
@@ -96,6 +105,10 @@ impl History {
         let new_rows = text_rows(answer.split_at(last_break).1, self.width);
         *line_count = *line_count - old_rows + new_rows;
         self.rows = self.rows - old_rows + new_rows;
+        // Only the messages sent during the turn lie below the answer.
+        for entry in self.entries.iter_mut().skip(index + 1) {
+            entry.start = entry.start - old_rows + new_rows;
+        }
     }
 
     /// The streamed answer is complete; the next chunk starts a new one.
@@ -108,7 +121,14 @@ impl History {
         if let Some(index) = self.streamed_answer.take() {
             let answer = self.entries.remove(index);
             self.rows -= answer.line_count;
+            for entry in self.entries.iter_mut().skip(index) {
+                entry.start -= answer.line_count;
+            }
         }
+    }
+
+    pub(crate) fn push_interrupted(&mut self) {
+        self.push(Content::Interrupted);
     }
 
     pub(crate) fn push_error(&mut self, message: String) {
@@ -179,11 +199,12 @@ impl History {
 
     fn push(&mut self, content: Content) {
         let line_count = content.line_count(&self.banner, self.width);
-        self.rows += line_count;
         self.entries.push(Entry {
             content,
+            start: self.rows,
             line_count,
         });
+        self.rows += line_count;
     }
 
     fn pop(&mut self) {
@@ -199,10 +220,12 @@ impl History {
         }
 
         self.width = width;
+        self.rows = 0;
         for entry in &mut self.entries {
+            entry.start = self.rows;
             entry.line_count = entry.content.line_count(&self.banner, width);
+            self.rows += entry.line_count;
         }
-        self.rows = self.entries.iter().map(|entry| entry.line_count).sum();
     }
 
     /// The first row of the window `height` rows high that is in view.
@@ -216,25 +239,21 @@ impl History {
         self.rows.saturating_sub(usize::from(height))
     }
 
-    /// The lines of the entries from the one that holds row `top` on, and how many of the
-    /// rows they wrap to lie above `top`. The search walks back from the newest entry, so it
-    /// passes only the entries below `top`.
-    fn window(&self, top: usize) -> (Vec<Line<'_>>, usize) {
-        let mut start = self.rows;
-        let first = self.entries.iter().rposition(|entry| {
-            start -= entry.line_count;
-            start <= top
-        });
+    /// The lines of the entries that hold rows `top` to `top + height`, and how many of the
+    /// rows they wrap to lie above `top`.
+    fn window(&self, top: usize, height: u16) -> (Vec<Line<'_>>, usize) {
+        let first = self
+            .entries
+            .partition_point(|entry| entry.start <= top)
+            .saturating_sub(1);
 
         let mut lines = Vec::new();
-        let mut in_view = self
-            .entries
-            .iter()
-            .skip(first.unwrap_or(self.entries.len()));
+        let mut in_view = self.entries.iter().skip(first);
         let hidden_rows = in_view.next().map_or(0, |entry| {
-            self.push_last_rows(entry, start + entry.line_count - top, &mut lines)
+            self.push_last_rows(entry, entry.start + entry.line_count - top, &mut lines)
         });
-        for entry in in_view {
+        let bottom = top + usize::from(height);
+        for entry in in_view.take_while(|entry| entry.start < bottom) {
             push_entry_lines(entry.content.lines(&self.banner), &mut lines);
         }
         (lines, hidden_rows)
@@ -283,6 +302,7 @@ impl Content {
             Self::NoMessages => Box::new([Line::from("No messages yet".dark_gray())].into_iter()),
             Self::UserMessage(text) => Box::new(message_lines(text)),
             Self::Answer(text) => Box::new(answer_lines(text)),
+            Self::Interrupted => Box::new(interrupted_lines().into_iter()),
             Self::Error(message) => Box::new(error_lines(message)),
         }
     }
@@ -305,7 +325,7 @@ impl Widget for &mut History {
         self.height = area.height;
         let top = self.window_top(area.height);
 
-        let (lines, hidden_rows) = self.window(top);
+        let (lines, hidden_rows) = self.window(top, area.height);
         let scroll = u16::try_from(hidden_rows).unwrap_or(u16::MAX);
         Paragraph::new(lines)
             .wrap(WRAP)
@@ -336,6 +356,11 @@ fn text_rows(text: &str, width: u16) -> usize {
 /// Plain text, then a blank line to set it apart.
 fn answer_lines(answer: &str) -> impl DoubleEndedIterator<Item = Line<'_>> {
     answer.lines().map(Line::from).chain([Line::default()])
+}
+
+/// Dimmed, then a blank line to set it apart.
+fn interrupted_lines() -> [Line<'static>; 2] {
+    [Line::from("⏹ Interrupted".dark_gray()), Line::default()]
 }
 
 /// In red, then a blank line to set it apart.
@@ -629,6 +654,33 @@ mod tests {
     }
 
     #[test]
+    fn a_message_sent_while_the_answer_streams_moves_down_as_it_grows() {
+        let mut history = History::default();
+        render_to_text(&mut history, 10, 2);
+        history.push_answer_chunk("one".to_owned());
+        history.push_user_message("Again".to_owned());
+
+        history.push_answer_chunk("\ntwo\nthree".to_owned());
+
+        let screen = render_to_text(&mut history, 10, 2);
+        assert_eq!(rows(&screen, 10), ["› Again", ""]);
+    }
+
+    #[test]
+    fn a_message_sent_while_the_answer_streams_moves_up_when_it_is_dropped() {
+        let mut history = History::default();
+        render_to_text(&mut history, 10, 4);
+        history.push_user_message("Hi".to_owned());
+        history.push_answer_chunk("one\ntwo\nthree".to_owned());
+        history.push_user_message("Again".to_owned());
+
+        history.drop_answer();
+
+        let screen = render_to_text(&mut history, 10, 4);
+        assert_eq!(rows(&screen, 10), ["› Hi", "", "› Again", ""]);
+    }
+
+    #[test]
     fn a_chunk_after_the_end_of_an_answer_starts_a_new_one() {
         let mut history = History::default();
         history.push_answer_chunk("First".to_owned());
@@ -675,6 +727,22 @@ mod tests {
 
         let screen = render_to_text(&mut history, 30, 4);
         assert_eq!(rows(&screen, 30), ["› message 6", "", "› message 7", ""]);
+    }
+
+    #[test]
+    fn a_view_scrolled_up_wraps_no_entry_below_it() {
+        let mut history = history_with_messages(20);
+        render(&mut history, 4);
+        history.scroll_page_up();
+
+        let wrapped = wrapped_entries_during(|| {
+            render(&mut history, 4);
+        });
+
+        assert_eq!(
+            wrapped,
+            BTreeSet::from(["› message 16", "› message 17"].map(String::from))
+        );
     }
 
     #[test]
