@@ -17,21 +17,20 @@ pub(super) struct Request<'a> {
     pub(super) reasoning: Reasoning,
 }
 
+/// Serializes with `"type": "function"`, the only kind of tool we send.
 #[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub(super) enum Tool {
-    Function {
-        name: &'static str,
-        description: &'static str,
-        parameters: Value,
-        /// The API then makes the model's arguments follow the schema.
-        strict: bool,
-    },
+#[serde(tag = "type", rename = "function")]
+pub(super) struct Tool {
+    name: &'static str,
+    description: &'static str,
+    parameters: Value,
+    /// The API then makes the model's arguments follow the schema.
+    strict: bool,
 }
 
 impl From<ToolSpec> for Tool {
     fn from(spec: ToolSpec) -> Self {
-        Self::Function {
+        Self {
             name: spec.name,
             description: spec.description,
             parameters: spec.parameters,
