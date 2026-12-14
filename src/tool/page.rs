@@ -116,14 +116,11 @@ fn read_line(file: &mut impl BufRead, max_bytes: usize) -> io::Result<Option<Lin
 fn cut_to_limit(line: &mut Vec<u8>, max_bytes: usize) {
     line.truncate(max_bytes);
     // The limit can fall inside a character: `error_len` is `None` only for such an end.
-    let end = line
-        .utf8_chunks()
-        .last()
-        .map_or(&[][..], |chunk| chunk.invalid());
-    if let Err(error) = str::from_utf8(end)
+    if let Some(last) = line.utf8_chunks().last()
+        && let Err(error) = str::from_utf8(last.invalid())
         && error.error_len().is_none()
     {
-        line.truncate(line.len() - end.len());
+        line.truncate(line.len() - last.invalid().len());
     }
 }
 
