@@ -9,8 +9,11 @@ use ratatui::{
 
 use crate::{
     components::{ChatInput, History},
-    terminal::Input,
+    terminal::{Input, Scroll},
 };
+
+/// How far one turn of the mouse wheel scrolls the history.
+const WHEEL_ROWS: usize = 1;
 
 /// What the event loop has to do after the app handled an input.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,6 +41,7 @@ impl App {
             Input::Key(key) => self.chat_input.handle_key(key),
             Input::Paste(text) => self.chat_input.insert_text(&text),
             Input::Click(position) => self.click(position, screen, now),
+            Input::Scroll(scroll) => self.scroll(scroll, screen),
             // The redraw that follows every input is enough.
             Input::Resize => {}
         }
@@ -75,6 +79,19 @@ impl App {
         self.history.click(position, history, now);
     }
 
+    /// Only the history scrolls.
+    fn scroll(&mut self, scroll: Scroll, screen: Rect) {
+        let [history, _] = self.layout(screen);
+        let page = usize::from(history.height);
+
+        match scroll {
+            Scroll::PageUp => self.history.scroll_up(page, history),
+            Scroll::PageDown => self.history.scroll_down(page, history),
+            Scroll::WheelUp => self.history.scroll_up(WHEEL_ROWS, history),
+            Scroll::WheelDown => self.history.scroll_down(WHEEL_ROWS, history),
+        }
+    }
+
     fn submit(&mut self) -> Option<Effect> {
         self.chat_input.take_text().map(Effect::SendMessage)
     }
@@ -94,7 +111,7 @@ mod tests {
     use crossterm::event::KeyCode;
 
     use super::*;
-    use crate::test_support::{render_to_buffer, render_to_text, shift, type_text};
+    use crate::test_support::{render_to_buffer, render_to_text, rows, shift, type_text};
 
     #[test]
     fn chat_input_sits_below_history() {
@@ -229,7 +246,55 @@ mod tests {
         assert!(!app.is_animating());
     }
 
+    #[test]
+    fn a_page_is_as_high_as_the_history() {
+        let mut app = app_with_messages(10);
+        let newest = history_rows(&mut app);
+
+        handle(&mut app, Input::Scroll(Scroll::PageUp));
+        let older = history_rows(&mut app);
+        handle(&mut app, Input::Scroll(Scroll::PageDown));
+
+        // The blank line between the two messages is the first row of the newest page.
+        assert_eq!(older.last().map(String::as_str), Some("› message 5"));
+        assert_eq!(newest.get(1).map(String::as_str), Some("› message 6"));
+        assert_eq!(history_rows(&mut app), newest);
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_history_by_one_row() {
+        let mut app = app_with_messages(10);
+        let newest = history_rows(&mut app);
+
+        handle(&mut app, Input::Scroll(Scroll::WheelUp));
+        let older = history_rows(&mut app);
+        handle(&mut app, Input::Scroll(Scroll::WheelDown));
+
+        assert_eq!(older.get(1), newest.first());
+        assert_eq!(older.get(2), newest.get(1));
+        assert_eq!(history_rows(&mut app), newest);
+    }
+
     const SCREEN: Rect = Rect::new(0, 0, 60, 12);
+
+    fn app_with_messages(count: usize) -> App {
+        let mut app = App::default();
+        for number in 0..count {
+            app.handle_agent_event(AgentEvent::UserMessageSent(format!("message {number}")));
+        }
+        app
+    }
+
+    /// The rows of the screen above the chat input.
+    fn history_rows(app: &mut App) -> Vec<String> {
+        let [history, _] = app.layout(SCREEN);
+        let mut screen = rows(
+            &render_to_text(app, SCREEN.width, SCREEN.height),
+            usize::from(SCREEN.width),
+        );
+        screen.truncate(usize::from(history.height));
+        screen
+    }
 
     fn render_buffer(app: &mut App) -> Buffer {
         render_to_buffer(app, SCREEN)

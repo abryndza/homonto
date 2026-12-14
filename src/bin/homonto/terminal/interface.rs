@@ -30,7 +30,16 @@ pub(crate) enum Input {
     Paste(String),
     /// The cell a left click landed on.
     Click(Position),
+    Scroll(Scroll),
     Resize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scroll {
+    PageUp,
+    PageDown,
+    WheelUp,
+    WheelDown,
 }
 
 /// The terminal in full-screen mode. Dropping it brings back the user's shell screen.

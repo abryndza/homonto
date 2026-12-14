@@ -9,7 +9,9 @@ use ratatui::{
     widgets::Widget,
 };
 
-use crate::components::history::{banner::Banner, entry::Entry, layout::Layout, view::HistoryView};
+use crate::components::history::{
+    anchor::Anchor, banner::Banner, entry::Entry, layout::Layout, view::HistoryView,
+};
 
 /// The banner, the conversation, then the messages that wait to join it. Built only from the
 /// agent loop's events, which say when a message waits and when it joins.
@@ -20,13 +22,21 @@ pub(crate) struct History {
     queued_messages: Vec<String>,
     /// After changing an entry in place, call `layout.forget_from` for it.
     layout: Layout,
+    /// `None` keeps the newest row in view.
+    anchor: Option<Anchor>,
 }
 
 impl History {
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
         match event {
-            AgentEvent::UserMessageSent(text) => self.entries.push(Entry::UserMessage(text)),
-            AgentEvent::UserMessageQueued(text) => self.queued_messages.push(text),
+            AgentEvent::UserMessageSent(text) => {
+                self.entries.push(Entry::UserMessage(text));
+                self.anchor = None;
+            }
+            AgentEvent::UserMessageQueued(text) => {
+                self.queued_messages.push(text);
+                self.anchor = None;
+            }
             AgentEvent::QueuedMessagesSent => {
                 let messages = self.queued_messages.drain(..);
                 self.entries.extend(messages.map(Entry::UserMessage));
@@ -58,6 +68,23 @@ impl History {
         }
     }
 
+    /// `area` is where the history was last drawn.
+    pub(crate) fn scroll_up(&mut self, rows: usize, area: Rect) {
+        self.scroll_to(area, |top| top.saturating_sub(rows));
+    }
+
+    /// `area` is where the history was last drawn. Back at the newest row, the view follows
+    /// it again.
+    pub(crate) fn scroll_down(&mut self, rows: usize, area: Rect) {
+        self.scroll_to(area, |top| top + rows);
+    }
+
+    fn scroll_to(&mut self, area: Rect, new_top: impl FnOnce(usize) -> usize) {
+        self.layout.measure(&self.entries, area.width);
+        let view = self.view();
+        self.anchor = view.anchor_at(new_top(view.top(area)), area);
+    }
+
     pub(crate) fn advance_animations(&mut self, now: Instant) {
         self.banner.advance(now);
     }
@@ -72,6 +99,7 @@ impl History {
             entries: &self.entries,
             layout: &self.layout,
             queued_messages: &self.queued_messages,
+            anchor: self.anchor,
         }
     }
 }
@@ -80,7 +108,10 @@ impl History {
 impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
         self.layout.measure(&self.entries, area.width);
-        self.view().render(area, buf);
+        // A taller screen can reach the newest row without any scrolling.
+        if self.view().draw(area, buf) {
+            self.anchor = None;
+        }
     }
 }
 
@@ -250,6 +281,211 @@ mod tests {
         ]);
 
         assert_in_order(&mut history, &["The ans", "Cancelled"]);
+    }
+
+    #[test]
+    fn scrolling_up_shows_the_rows_above() {
+        let mut history = history_after(messages(10));
+
+        history.scroll_up(3, SMALL);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["", "› message 7", "", "› message 8"]
+        );
+    }
+
+    #[test]
+    fn scrolling_up_stops_at_the_top_of_the_history() {
+        let mut history = history_after(messages(10));
+
+        history.scroll_up(1000, AREA);
+
+        history.click(HORSE, AREA, Instant::now());
+        assert!(history.is_animating());
+    }
+
+    #[test]
+    fn the_first_message_can_be_right_at_the_top_of_the_screen() {
+        let mut history = history_after(messages(10));
+
+        // Ten messages take 20 rows, and the last 4 of them are on screen.
+        history.scroll_up(16, SMALL);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["› message 0", "", "› message 1", ""]
+        );
+    }
+
+    #[test]
+    fn scrolling_down_shows_the_rows_below() {
+        let mut history = history_after(messages(10));
+        history.scroll_up(6, SMALL);
+
+        history.scroll_down(2, SMALL);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["› message 6", "", "› message 7", ""]
+        );
+    }
+
+    #[test]
+    fn scrolling_down_stops_at_the_newest_row() {
+        let mut history = history_after(messages(10));
+        history.scroll_up(3, SMALL);
+
+        history.scroll_down(1000, SMALL);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["› message 8", "", "› message 9", ""]
+        );
+    }
+
+    #[test]
+    fn a_growing_answer_does_not_move_a_view_scrolled_up() {
+        let mut history = history_after(messages(10));
+        history.handle_agent_event(chunk("one"));
+        history.scroll_up(3, SMALL);
+        let before = small_screen(&mut history);
+
+        history.handle_agent_event(chunk("\ntwo\nthree"));
+
+        assert_eq!(small_screen(&mut history), before);
+    }
+
+    #[test]
+    fn a_view_scrolled_back_down_follows_the_growing_answer() {
+        let mut history = history_after(messages(10));
+        history.handle_agent_event(chunk("one"));
+        history.scroll_up(3, SMALL);
+
+        history.scroll_down(3, SMALL);
+        history.handle_agent_event(chunk("\ntwo\nthree\nfour"));
+
+        assert_eq!(small_screen(&mut history), ["two", "three", "four", ""]);
+    }
+
+    #[test]
+    fn a_history_shorter_than_the_screen_follows_the_answer_after_scrolling_up() {
+        let mut history = history_after([chunk("one")]);
+        history.scroll_up(3, AREA);
+
+        history.handle_agent_event(chunk(&"\nmore".repeat(20)));
+        history.handle_agent_event(chunk("\nlast"));
+
+        let screen = render_to_text(&mut history, AREA.width, AREA.height);
+        assert!(screen.contains("last"));
+    }
+
+    #[test]
+    fn a_message_the_user_sends_brings_the_newest_row_back() {
+        let mut history = history_after(messages(10));
+        history.scroll_up(6, SMALL);
+
+        history.handle_agent_event(sent("new"));
+
+        assert_eq!(small_screen(&mut history), ["› message 9", "", "› new", ""]);
+    }
+
+    #[test]
+    fn a_message_the_user_queues_brings_the_newest_row_back() {
+        let mut history = history_after(messages(10));
+        history.scroll_up(6, SMALL);
+
+        history.handle_agent_event(queued("new"));
+
+        assert_eq!(small_screen(&mut history), ["", "Queued", "› new", ""]);
+    }
+
+    #[test]
+    fn queued_messages_joining_the_conversation_do_not_move_a_view_scrolled_up() {
+        let mut history = history_after(messages(10));
+        history.handle_agent_event(queued("new"));
+        history.scroll_up(6, SMALL);
+        let before = small_screen(&mut history);
+
+        history.handle_agent_event(AgentEvent::QueuedMessagesSent);
+
+        assert_eq!(small_screen(&mut history), before);
+    }
+
+    #[test]
+    fn a_new_width_keeps_the_entry_at_the_top_of_the_screen() {
+        let mut history = history_after([
+            sent("one two three four"),
+            sent("five six seven eight"),
+            sent("nine ten eleven twelve"),
+        ]);
+        let wide = Rect::new(0, 0, 30, 2);
+        history.scroll_up(2, wide);
+
+        let screen = render_to_text(&mut history, 12, 2);
+
+        assert_eq!(rows(&screen, 12), ["› five six", "seven eight"]);
+    }
+
+    #[test]
+    fn a_wider_screen_keeps_an_entry_that_got_shorter_at_the_top() {
+        let mut history = history_after([
+            sent("one two three four five six"),
+            sent("seven"),
+            sent("eight"),
+        ]);
+        let narrow = Rect::new(0, 0, 8, 2);
+        history.scroll_up(4, narrow);
+        assert_eq!(
+            rows(&render_to_text(&mut history, 8, 2), 8),
+            ["five six", ""]
+        );
+
+        let screen = render_to_text(&mut history, 30, 3);
+
+        assert_eq!(rows(&screen, 30), ["", "› seven", ""]);
+    }
+
+    #[test]
+    fn a_screen_tall_enough_for_the_newest_row_follows_the_answer_again() {
+        let mut history = history_after(messages(10));
+        history.handle_agent_event(chunk("one"));
+        history.scroll_up(2, SMALL);
+        render_to_text(&mut history, 30, 8);
+
+        history.handle_agent_event(chunk("\ntwo\nthree\nfour"));
+
+        assert_eq!(small_screen(&mut history), ["two", "three", "four", ""]);
+    }
+
+    #[test]
+    fn a_queue_taller_than_the_screen_scrolls_too() {
+        let mut history = history_after(messages(1));
+        for number in 0..5 {
+            history.handle_agent_event(queued(&format!("queued {number}")));
+        }
+
+        history.scroll_up(2, SMALL);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["› queued 2", "", "› queued 3", ""]
+        );
+    }
+
+    /// Shows the last two messages of `messages`, each with the blank line after it.
+    const SMALL: Rect = Rect::new(0, 0, 30, 4);
+
+    fn small_screen(history: &mut History) -> Vec<String> {
+        rows(
+            &render_to_text(history, SMALL.width, SMALL.height),
+            usize::from(SMALL.width),
+        )
+    }
+
+    /// "message 0", "message 1"…
+    fn messages(count: usize) -> impl Iterator<Item = AgentEvent> {
+        (0..count).map(|number| sent(&format!("message {number}")))
     }
 
     fn history_after(events: impl IntoIterator<Item = AgentEvent>) -> History {
