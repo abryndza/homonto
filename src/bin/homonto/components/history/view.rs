@@ -33,10 +33,10 @@ impl HistoryView<'_> {
         }
 
         let height = self.height(area.width).total();
-        let top =
+        let rows_above_screen =
             u16::try_from(height.saturating_sub(usize::from(area.height))).unwrap_or(u16::MAX);
         let horse = Banner::HORSE_AREA;
-        let hidden_rows = top.saturating_sub(horse.y);
+        let hidden_rows = rows_above_screen.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
         if visible_rows == 0 {
             return None;
@@ -44,7 +44,7 @@ impl HistoryView<'_> {
 
         let on_screen = Rect::new(
             area.x + horse.x,
-            area.y + horse.y.saturating_sub(top),
+            area.y + horse.y.saturating_sub(rows_above_screen),
             horse.width,
             visible_rows,
         );
