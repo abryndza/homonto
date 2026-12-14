@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use homonto::agent::AgentEvent;
+use homonto::{agent::AgentEvent, tool::ToolResult};
 use ratatui::{
     buffer::Buffer,
     layout::{Position, Rect},
@@ -10,7 +10,8 @@ use ratatui::{
 };
 
 use crate::components::history::{
-    anchor::Anchor, banner::Banner, entry::Entry, layout::Layout, view::HistoryView,
+    anchor::Anchor, banner::Banner, entry::Entry, layout::Layout, tool_call::ToolCall,
+    view::HistoryView,
 };
 
 /// The banner, the conversation, then the messages that wait to join it. Built only from the
@@ -38,18 +39,32 @@ impl History {
                 self.anchor = None;
             }
             AgentEvent::QueuedMessagesSent => {
+                // After a steer, nothing else says that the response was cancelled.
+                self.abort_running_tool_calls();
                 let messages = self.queued_messages.drain(..);
                 self.entries.extend(messages.map(Entry::UserMessage));
             }
             AgentEvent::TextChunk(text) => self.push_text(text),
-            AgentEvent::TurnCancelled => self.entries.push(Entry::Cancelled),
-            AgentEvent::TurnFailed(error) => self.entries.push(Entry::Error(error.to_string())),
+            AgentEvent::ToolCallStarted {
+                call_id,
+                description,
+            } => {
+                let call = ToolCall::new(call_id, description);
+                self.entries.push(Entry::ToolCall(call));
+            }
+            AgentEvent::ToolCallFinished { call_id, result } => {
+                self.finish_tool_call(&call_id, result);
+            }
+            AgentEvent::TurnCancelled => {
+                self.abort_running_tool_calls();
+                self.entries.push(Entry::Cancelled);
+            }
+            AgentEvent::TurnFailed(error) => {
+                self.abort_running_tool_calls();
+                self.entries.push(Entry::Error(error.to_string()));
+            }
             // Nothing to show for these yet.
-            AgentEvent::ReasoningSummaryChunk(_)
-            | AgentEvent::ToolCallStarted { .. }
-            | AgentEvent::ToolCallFinished { .. }
-            | AgentEvent::Usage(_)
-            | AgentEvent::TurnDone => {}
+            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) | AgentEvent::TurnDone => {}
         }
     }
 
@@ -59,6 +74,23 @@ impl History {
             self.layout.forget_from(self.entries.len() - 1);
         } else {
             self.entries.push(Entry::AssistantMessage(chunk));
+        }
+    }
+
+    fn finish_tool_call(&mut self, call_id: &str, result: ToolResult) {
+        let newest = tool_calls(&mut self.entries).rfind(|(_, call)| call.call_id() == call_id);
+        if let Some((index, call)) = newest {
+            call.finish(result);
+            self.layout.forget_from(index);
+        }
+    }
+
+    fn abort_running_tool_calls(&mut self) {
+        for (index, call) in tool_calls(&mut self.entries) {
+            if call.is_running() {
+                call.abort();
+                self.layout.forget_from(index);
+            }
         }
     }
 
@@ -108,6 +140,18 @@ impl History {
     }
 }
 
+/// The tool calls with their indexes in `entries`.
+fn tool_calls(entries: &mut [Entry]) -> impl DoubleEndedIterator<Item = (usize, &mut ToolCall)> {
+    let entries = entries.iter_mut().enumerate();
+    entries.filter_map(|(index, entry)| {
+        if let Entry::ToolCall(call) = entry {
+            Some((index, call))
+        } else {
+            None
+        }
+    })
+}
+
 /// Counts the rows of the entries that changed since the last draw, then draws.
 impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
@@ -123,10 +167,14 @@ impl Widget for &mut History {
 mod tests {
     use std::time::Duration;
 
-    use homonto::provider::ProviderError;
+    use homonto::{
+        provider::ProviderError,
+        tool::{ToolError, ToolOutput},
+    };
+    use ratatui::style::Color;
 
     use super::*;
-    use crate::test_support::{render_to_text, rows};
+    use crate::test_support::{render_to_buffer, render_to_text, rows};
 
     /// Not at the top left corner, so a click has to count from where the history is.
     const AREA: Rect = Rect::new(5, 2, 60, 12);
@@ -285,6 +333,127 @@ mod tests {
         ]);
 
         assert_in_order(&mut history, &["The ans", "Cancelled"]);
+    }
+
+    #[test]
+    fn a_tool_call_shows_between_the_texts_around_it() {
+        let mut history = history_after([
+            chunk("Let me check."),
+            started("a", "read Cargo.toml"),
+            finished("a"),
+            chunk("It is homonto."),
+        ]);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["● read Cargo.toml", "", "It is homonto.", ""]
+        );
+        assert_in_order(&mut history, &["Let me check.", "● read", "It is homonto."]);
+    }
+
+    #[test]
+    fn the_dot_of_a_tool_call_turns_green_when_it_finishes() {
+        let mut history = history_after([started("a", "read a"), started("b", "read b")]);
+        assert_eq!(dots(&mut history), [Color::DarkGray, Color::DarkGray]);
+
+        history.handle_agent_event(finished("b"));
+
+        assert_eq!(dots(&mut history), [Color::DarkGray, Color::Green]);
+    }
+
+    #[test]
+    fn a_failed_tool_call_shows_its_error() {
+        let mut history = history_after([started("a", "fly {}")]);
+        render(&mut history);
+
+        history.handle_agent_event(AgentEvent::ToolCallFinished {
+            call_id: "a".to_owned(),
+            result: Err(ToolError::UnknownTool("fly".to_owned())),
+        });
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["", "● fly {}", "  unknown tool: fly", ""]
+        );
+        assert_eq!(dots(&mut history), [Color::Red]);
+    }
+
+    #[test]
+    fn a_tool_call_that_still_runs_is_aborted_when_its_response_ends_early() {
+        let ends = [
+            AgentEvent::TurnCancelled,
+            AgentEvent::TurnFailed(ProviderError::StreamClosed),
+            // After a steer the turn goes on, so this is the only event.
+            AgentEvent::QueuedMessagesSent,
+        ];
+        for end in ends {
+            let mut history = history_after([
+                started("a", "read a"),
+                started("b", "read b"),
+                finished("a"),
+                end,
+            ]);
+
+            assert_in_order(&mut history, &["● read a", "● read b aborted"]);
+            assert!(!render(&mut history).contains("read a aborted"));
+        }
+    }
+
+    #[test]
+    fn a_call_id_used_again_belongs_to_the_newest_call() {
+        let mut history = history_after([
+            started("a", "read one"),
+            AgentEvent::TurnCancelled,
+            started("a", "read two"),
+            finished("a"),
+        ]);
+
+        assert_eq!(dots(&mut history), [Color::DarkGray, Color::Green]);
+    }
+
+    #[test]
+    fn a_long_tool_call_is_cut_to_one_row() {
+        let mut history = history_after([
+            chunk("Let me check."),
+            started("a", "read a/very/long/path/to/some/file.rs"),
+        ]);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["Let me check.", "", "● read a/very/long/path/to/so…", ""]
+        );
+    }
+
+    #[test]
+    fn an_aborted_tool_call_keeps_one_row_with_its_mark() {
+        let mut history = history_after([
+            chunk("Let me check."),
+            started("a", "read a/very/long/path/to/some/file.rs"),
+            AgentEvent::QueuedMessagesSent,
+        ]);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["Let me check.", "", "● read a/very/long/pa… aborted", ""]
+        );
+    }
+
+    #[test]
+    fn a_tool_call_of_many_lines_shows_only_the_first() {
+        let mut history = history_after([started("a", "bash\ncargo test")]);
+
+        assert_in_order(&mut history, &["● bash…"]);
+        assert!(!render(&mut history).contains("cargo test"));
+    }
+
+    #[test]
+    fn control_characters_of_a_tool_call_do_not_reach_the_screen() {
+        let mut history = history_after([started("a", "read \u{1b}[2Jfile\u{7}")]);
+
+        let screen = render(&mut history);
+
+        assert!(screen.contains("● read [2Jfile"));
+        assert!(!screen.contains(char::is_control), "{screen:?}");
     }
 
     #[test]
@@ -510,6 +679,27 @@ mod tests {
 
     fn chunk(text: &str) -> AgentEvent {
         AgentEvent::TextChunk(text.to_owned())
+    }
+
+    fn started(call_id: &str, description: &str) -> AgentEvent {
+        AgentEvent::ToolCallStarted {
+            call_id: call_id.to_owned(),
+            description: description.to_owned(),
+        }
+    }
+
+    fn finished(call_id: &str) -> AgentEvent {
+        AgentEvent::ToolCallFinished {
+            call_id: call_id.to_owned(),
+            result: Ok(ToolOutput("the output".to_owned())),
+        }
+    }
+
+    /// The colors of the dots before the tool calls, from the top.
+    fn dots(history: &mut History) -> Vec<Color> {
+        let buffer = render_to_buffer(history, Rect::new(0, 0, 60, 30));
+        let dots = buffer.content.iter().filter(|cell| cell.symbol() == "●");
+        dots.map(|cell| cell.fg).collect()
     }
 
     fn assert_in_order(history: &mut History, texts: &[&str]) {
