@@ -2,27 +2,26 @@ use std::collections::VecDeque;
 use std::mem::take;
 use std::panic::resume_unwind;
 
+use async_trait::async_trait;
 use serde_json::Value;
-use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinSet;
 
 use crate::agent::AgentEvent;
 use crate::provider::Input;
-use crate::tool::{ToolExecution, ToolResult, tools_factory};
+use crate::tool::{ToolError, ToolExecution, ToolResult, tools_factory};
 
 const ABORTED: &str = "aborted before the tool finished";
 
-/// Runs the tools the model calls, batch after batch, and reports them to the front end. It holds
-/// the calls of one response: `take_answers` ends them and makes room for the next response.
+/// Runs the tools the model calls, batch after batch, while the agent loop polls `next_event`. It
+/// holds the calls of one response: `take_answers` ends them and makes room for the next response.
 pub(super) struct ToolsOrchestrator {
-    events: UnboundedSender<AgentEvent>,
     /// In the order the model made them.
     calls: Vec<Call>,
     /// Each task gives back the index of its call in `calls`.
     running: JoinSet<(usize, ToolResult)>,
     /// The batch that runs is one call that is not concurrency-safe.
     runs_alone: bool,
-    /// The calls of the next batches with their indexes in `calls`, in order.
+    /// The calls that did not start yet, with their indexes in `calls`, in order.
     waiting: VecDeque<(usize, Box<dyn ToolExecution>)>,
 }
 
@@ -33,9 +32,8 @@ struct Call {
 }
 
 impl ToolsOrchestrator {
-    pub(super) fn new(events: UnboundedSender<AgentEvent>) -> Self {
+    pub(super) fn new() -> Self {
         Self {
-            events,
             calls: Vec::new(),
             running: JoinSet::new(),
             runs_alone: false,
@@ -43,30 +41,31 @@ impl ToolsOrchestrator {
         }
     }
 
-    /// Starts the tool, or queues it until the batches before it finish. Never waits. A call that
-    /// can't run gets its error as the answer at once.
-    pub(super) fn start(&mut self, call_id: String, name: &str, arguments: &Value) {
-        match tools_factory::create(name, arguments) {
-            Ok(execution) => self.run(call_id, execution),
-            Err(error) => {
-                let index = self.add(call_id);
-                self.report_start(index, format!("{name} {arguments}"));
-                self.finish(index, Err(error));
-            }
-        }
+    /// The tool starts in `next_event`. A call that can't run is queued too, and fails with its
+    /// error when its turn comes.
+    pub(super) fn enqueue(&mut self, call_id: String, name: &str, arguments: &Value) {
+        let execution = tools_factory::create(name, arguments).unwrap_or_else(|error| {
+            Box::new(Rejected {
+                description: format!("{name} {arguments}"),
+                error,
+            })
+        });
+        self.add(call_id, execution);
     }
 
-    /// Waits until a tool finishes and starts the next batch if it was the last of its own. `None`
-    /// when no call is left. Dropping the future loses nothing. A panic in a tool is a bug in our
-    /// code, so it goes on in the caller.
-    pub(super) async fn next_finished(&mut self) -> Option<()> {
+    /// Starts the next tool if its batch can run, otherwise waits until a tool finishes. `None` when
+    /// no call is left. Dropping the future loses nothing. A panic in a tool is a bug in our code,
+    /// so it goes on in the caller.
+    pub(super) async fn next_event(&mut self) -> Option<AgentEvent> {
+        if let Some((index, execution)) = self.pop_ready() {
+            return self.start(index, execution);
+        }
+
         match self.running.join_next().await? {
             Ok((index, result)) => self.finish(index, result),
             // Never a cancelled task: those are dropped together with the set.
             Err(error) => resume_unwind(error.into_panic()),
         }
-        self.start_ready();
-        Some(())
     }
 
     /// One answer for each call, in the order of the calls. Tools that still run are aborted, and
@@ -84,72 +83,83 @@ impl ToolsOrchestrator {
             .collect()
     }
 
-    /// Apart from `start`, so that tests can run their own tools.
-    fn run(&mut self, call_id: String, execution: Box<dyn ToolExecution>) {
-        let index = self.add(call_id);
-        self.waiting.push_back((index, execution));
-        self.start_ready();
-    }
-
-    /// Returns the index of the call in `calls`.
-    fn add(&mut self, call_id: String) -> usize {
+    /// Apart from `enqueue`, so that tests can run their own tools.
+    fn add(&mut self, call_id: String, execution: Box<dyn ToolExecution>) {
+        self.waiting.push_back((self.calls.len(), execution));
         self.calls.push(Call {
             id: call_id,
             answer: None,
         });
-        self.calls.len() - 1
     }
 
-    /// Starts the first waiting calls that fit in the batch that runs. When none runs, they make a
-    /// new batch.
-    fn start_ready(&mut self) {
-        while let Some((index, execution)) = self.waiting.pop_front_if(|(_, execution)| {
-            self.running.is_empty() || (!self.runs_alone && execution.is_concurrency_safe())
-        }) {
-            self.runs_alone = !execution.is_concurrency_safe();
-            self.report_start(index, execution.describe());
-            self.running
-                .spawn(async move { (index, execution.execute().await) });
+    /// The first waiting call, if it fits in the batch that runs or no batch runs.
+    fn pop_ready(&mut self) -> Option<(usize, Box<dyn ToolExecution>)> {
+        let (_, next) = self.waiting.front()?;
+        let starts_new_batch = self.running.is_empty();
+        let joins_batch = !self.runs_alone && next.is_concurrency_safe();
+
+        if starts_new_batch || joins_batch {
+            self.waiting.pop_front()
+        } else {
+            None
         }
     }
 
-    fn report_start(&self, index: usize, description: String) {
-        if let Some(call) = self.calls.get(index) {
-            self.send(AgentEvent::ToolCallStarted {
-                call_id: call.id.clone(),
-                description,
-            });
-        }
+    fn start(&mut self, index: usize, execution: Box<dyn ToolExecution>) -> Option<AgentEvent> {
+        let call_id = self.calls.get(index)?.id.clone(); // always there, see `finish`
+        let description = execution.describe();
+
+        self.runs_alone = !execution.is_concurrency_safe();
+        self.running
+            .spawn(async move { (index, execution.execute().await) });
+
+        Some(AgentEvent::ToolCallStarted {
+            call_id,
+            description,
+        })
     }
 
-    fn finish(&mut self, index: usize, result: ToolResult) {
-        // Always there: `take_answers` drops the tasks together with their calls.
-        let Some(call) = self.calls.get_mut(index) else {
-            return;
-        };
+    fn finish(&mut self, index: usize, result: ToolResult) -> Option<AgentEvent> {
+        // Always there: `take_answers` drops the waiting calls and the tasks together with `calls`.
+        let call = self.calls.get_mut(index)?;
         call.answer = Some(match &result {
             Ok(output) => output.0.clone(),
             Err(error) => error.to_string(),
         });
 
-        let call_id = call.id.clone();
-        self.send(AgentEvent::ToolCallFinished { call_id, result });
+        Some(AgentEvent::ToolCallFinished {
+            call_id: call.id.clone(),
+            result,
+        })
+    }
+}
+
+/// A call that can't run: its error is its result.
+struct Rejected {
+    description: String,
+    error: ToolError,
+}
+
+#[async_trait]
+impl ToolExecution for Rejected {
+    fn describe(&self) -> String {
+        self.description.clone()
     }
 
-    fn send(&self, event: AgentEvent) {
-        // The front end may have gone away; the agent loop then ends on its next command.
-        drop(self.events.send(event));
+    fn is_concurrency_safe(&self) -> bool {
+        true
+    }
+
+    async fn execute(self: Box<Self>) -> ToolResult {
+        Err(self.error)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::iter::from_fn;
     use std::time::Duration;
 
-    use async_trait::async_trait;
     use serde_json::json;
-    use tokio::sync::mpsc::{self, UnboundedReceiver};
     use tokio::time::{Instant, sleep};
 
     use super::*;
@@ -158,9 +168,9 @@ mod tests {
 
     #[tokio::test]
     async fn answers_keep_the_order_of_the_calls() {
-        let (mut tools, _events) = orchestrator();
-        tools.run("slow".to_owned(), wait(50));
-        tools.run("quick".to_owned(), wait(10));
+        let mut tools = orchestrator();
+        tools.add("slow".to_owned(), wait(50));
+        tools.add("quick".to_owned(), wait(10));
 
         finish_all(&mut tools).await;
 
@@ -169,14 +179,12 @@ mod tests {
 
     #[tokio::test]
     async fn the_front_end_hears_of_every_start_and_of_each_end_as_it_comes() {
-        let (mut tools, mut events) = orchestrator();
-        tools.run("slow".to_owned(), wait(50));
-        tools.run("quick".to_owned(), wait(10));
-
-        finish_all(&mut tools).await;
+        let mut tools = orchestrator();
+        tools.add("slow".to_owned(), wait(50));
+        tools.add("quick".to_owned(), wait(10));
 
         assert_eq!(
-            lines(&mut events),
+            finish_all(&mut tools).await,
             [
                 "slow started: wait 50",
                 "quick started: wait 10",
@@ -188,10 +196,10 @@ mod tests {
 
     #[tokio::test]
     async fn concurrency_safe_calls_run_at_the_same_time() {
-        let (mut tools, _events) = orchestrator();
+        let mut tools = orchestrator();
         let start = Instant::now();
-        tools.run("a".to_owned(), wait(50));
-        tools.run("b".to_owned(), wait(50));
+        tools.add("a".to_owned(), wait(50));
+        tools.add("b".to_owned(), wait(50));
 
         finish_all(&mut tools).await;
 
@@ -200,18 +208,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_call_that_is_not_concurrency_safe_runs_alone() {
-        let (mut tools, mut events) = orchestrator();
-        tools.run("read 1".to_owned(), wait(50));
-        tools.run("read 2".to_owned(), wait(10));
-        tools.run("write 1".to_owned(), wait_alone(20));
-        tools.run("write 2".to_owned(), wait_alone(10));
-        tools.run("read 3".to_owned(), wait(20));
-        tools.run("read 4".to_owned(), wait(10));
-
-        finish_all(&mut tools).await;
+        let mut tools = orchestrator();
+        tools.add("read 1".to_owned(), wait(50));
+        tools.add("read 2".to_owned(), wait(10));
+        tools.add("write 1".to_owned(), wait_alone(20));
+        tools.add("write 2".to_owned(), wait_alone(10));
+        tools.add("read 3".to_owned(), wait(20));
+        tools.add("read 4".to_owned(), wait(10));
 
         assert_eq!(
-            lines(&mut events),
+            finish_all(&mut tools).await,
             [
                 "read 1 started: wait 50",
                 "read 2 started: wait 10",
@@ -231,37 +237,46 @@ mod tests {
 
     #[tokio::test]
     async fn a_safe_call_does_not_overtake_a_waiting_one() {
-        let (mut tools, mut events) = orchestrator();
-        tools.run("read 1".to_owned(), wait(10));
-        tools.run("write".to_owned(), wait_alone(10));
-        tools.run("read 2".to_owned(), wait(10));
+        let mut tools = orchestrator();
+        tools.add("read 1".to_owned(), wait(10));
+        tools.add("write".to_owned(), wait_alone(10));
+        tools.add("read 2".to_owned(), wait(10));
 
-        assert_eq!(lines(&mut events), ["read 1 started: wait 10"]);
+        assert_eq!(
+            finish_all(&mut tools).await,
+            [
+                "read 1 started: wait 10",
+                "read 1 finished: waited 10",
+                "write started: wait 10",
+                "write finished: waited 10",
+                "read 2 started: wait 10",
+                "read 2 finished: waited 10",
+            ]
+        );
     }
 
     #[tokio::test]
     async fn a_call_that_still_waits_never_starts_after_the_answers_are_taken() {
-        let (mut tools, mut events) = orchestrator();
-        tools.run("read".to_owned(), wait(50));
-        tools.run("write".to_owned(), wait_alone(10));
+        let mut tools = orchestrator();
+        tools.add("read".to_owned(), wait(50));
+        tools.add("write".to_owned(), wait_alone(10));
 
         assert_eq!(
             answers(&mut tools),
             [format!("read: {ABORTED}"), format!("write: {ABORTED}")]
         );
 
-        finish_all(&mut tools).await;
-        assert_eq!(lines(&mut events), ["read started: wait 50"]);
+        assert!(tools.next_event().await.is_none());
     }
 
     #[tokio::test]
     async fn a_call_that_cannot_run_is_reported_and_answered_with_the_error() {
-        let (mut tools, mut events) = orchestrator();
+        let mut tools = orchestrator();
 
-        tools.start("a".to_owned(), "fly", &json!({"to": "moon"}));
+        tools.enqueue("a".to_owned(), "fly", &json!({"to": "moon"}));
 
         assert_eq!(
-            lines(&mut events),
+            finish_all(&mut tools).await,
             [
                 r#"a started: fly {"to":"moon"}"#,
                 "a failed: unknown tool: fly",
@@ -271,28 +286,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_call_that_cannot_run_shares_a_batch_with_concurrency_safe_calls() {
+        let mut tools = orchestrator();
+        tools.add("read".to_owned(), wait(50));
+        tools.enqueue("a".to_owned(), "fly", &json!({}));
+
+        assert_eq!(
+            finish_all(&mut tools).await,
+            [
+                "read started: wait 50",
+                "a started: fly {}",
+                "a failed: unknown tool: fly",
+                "read finished: waited 50",
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn taking_the_answers_aborts_the_calls_that_still_run() {
-        let (mut tools, mut events) = orchestrator();
-        tools.run("quick".to_owned(), wait(10));
-        tools.run("slow".to_owned(), wait(50));
-        tools.next_finished().await;
+        let mut tools = orchestrator();
+        tools.add("quick".to_owned(), wait(10));
+        tools.add("slow".to_owned(), wait(50));
+        for _ in 0..3 {
+            tools.next_event().await; // both start, `quick` finishes
+        }
 
         assert_eq!(
             answers(&mut tools),
             ["quick: waited 10", &format!("slow: {ABORTED}")]
         );
 
-        assert_eq!(tools.next_finished().await, None);
-        assert!(!lines(&mut events).contains(&"slow finished: waited 50".to_owned()));
+        assert!(tools.next_event().await.is_none());
     }
 
     #[tokio::test]
     async fn the_next_response_starts_without_the_old_calls() {
-        let (mut tools, _events) = orchestrator();
-        tools.run("old".to_owned(), wait(10));
+        let mut tools = orchestrator();
+        tools.add("old".to_owned(), wait(10));
         tools.take_answers();
 
-        tools.run("new".to_owned(), wait(10));
+        tools.add("new".to_owned(), wait(10));
         finish_all(&mut tools).await;
 
         assert_eq!(answers(&mut tools), ["new: waited 10"]);
@@ -300,10 +333,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_panic_in_a_tool_goes_on_in_the_task_that_waits_for_it() {
-        let (mut tools, _events) = orchestrator();
-        tools.run("a".to_owned(), Box::new(Broken));
+        let mut tools = orchestrator();
+        tools.add("a".to_owned(), Box::new(Broken));
 
-        let waiting = tokio::spawn(async move { tools.next_finished().await });
+        let waiting = tokio::spawn(async move { finish_all(&mut tools).await });
 
         assert!(waiting.await.is_err_and(|error| error.is_panic()));
     }
@@ -361,18 +394,18 @@ mod tests {
     }
 
     /// Pauses the clock, so the waits take no real time.
-    fn orchestrator() -> (ToolsOrchestrator, UnboundedReceiver<AgentEvent>) {
+    fn orchestrator() -> ToolsOrchestrator {
         tokio::time::pause();
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the agent loop has an unbounded events channel too"
-        )]
-        let (sender, events) = mpsc::unbounded_channel();
-        (ToolsOrchestrator::new(sender), events)
+        ToolsOrchestrator::new()
     }
 
-    async fn finish_all(tools: &mut ToolsOrchestrator) {
-        while tools.next_finished().await.is_some() {}
+    /// The events until no call is left, as short lines.
+    async fn finish_all(tools: &mut ToolsOrchestrator) -> Vec<String> {
+        let mut lines = Vec::new();
+        while let Some(event) = tools.next_event().await {
+            lines.push(describe(&event));
+        }
+        lines
     }
 
     fn answers(tools: &mut ToolsOrchestrator) -> Vec<String> {
@@ -383,13 +416,6 @@ mod tests {
                 Input::ToolAnswer { call_id, text } => format!("{call_id}: {text}"),
                 Input::UserMessage(text) => panic!("not an answer: {text}"),
             })
-            .collect()
-    }
-
-    /// The events sent so far, as short lines.
-    fn lines(events: &mut UnboundedReceiver<AgentEvent>) -> Vec<String> {
-        from_fn(|| events.try_recv().ok())
-            .map(|event| describe(&event))
             .collect()
     }
 }
