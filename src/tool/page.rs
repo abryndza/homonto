@@ -36,6 +36,7 @@ pub(super) fn read_lines(
 /// The bytes stay as they are in the file: a line that is not UTF-8 is still a line.
 struct Page {
     first_line: usize,
+    line_count: usize,
     bytes: Vec<u8>,
     /// A line too long for a page is cut and has the page for itself.
     is_line_cut: bool,
@@ -43,43 +44,38 @@ struct Page {
     next_line: Option<usize>,
 }
 
+struct Line {
+    bytes: Vec<u8>,
+    is_cut: bool,
+}
+
 fn read_page(mut file: impl BufRead, first_line: usize, limit: usize) -> Result<Page, ReadError> {
-    let skipped = skip_lines(&mut file, first_line - 1)?;
-    if first_line > 1 && is_at_end(&mut file)? {
+    go_to_line(&mut file, first_line)?;
+
+    let mut page = Page::starting_at(first_line);
+    while let Some(line) = read_line(&mut file)? {
+        if page.is_full(limit) || !page.has_room_for(&line) {
+            page.next_line = Some(page.first_line + page.line_count);
+            break;
+        }
+        if line.is_cut {
+            file.skip_until(b'\n')?;
+        }
+        page.push(line);
+    }
+    Ok(page)
+}
+
+fn go_to_line(file: &mut impl BufRead, number: usize) -> Result<(), ReadError> {
+    let skipped = skip_lines(file, number - 1)?;
+
+    if number > 1 && file.fill_buf()?.is_empty() {
         return Err(ReadError::PastEnd {
-            offset: first_line,
+            offset: number,
             lines: skipped,
         });
     }
-
-    let mut page = Page {
-        first_line,
-        bytes: Vec::new(),
-        is_line_cut: false,
-        next_line: None,
-    };
-    let mut line = first_line;
-    while !is_at_end(&mut file)? {
-        let page_end = page.bytes.len();
-        if line - first_line == limit || page_end >= MAX_BYTES || page.is_line_cut {
-            page.next_line = Some(line);
-            break;
-        }
-
-        let fits = append_line(&mut file, &mut page.bytes)?;
-        if !fits && page_end > 0 {
-            page.bytes.truncate(page_end);
-            page.next_line = Some(line);
-            break;
-        }
-        if !fits {
-            cut_to_limit(&mut page.bytes);
-            page.is_line_cut = true;
-            file.skip_until(b'\n')?;
-        }
-        line += 1;
-    }
-    Ok(page)
+    Ok(())
 }
 
 /// Returns how many lines it skipped: fewer than `count` when the file ends first.
@@ -92,17 +88,19 @@ fn skip_lines(file: &mut impl BufRead, count: usize) -> io::Result<usize> {
     Ok(count)
 }
 
-fn is_at_end(file: &mut impl BufRead) -> io::Result<bool> {
-    file.fill_buf().map(<[u8]>::is_empty)
-}
+/// Returns `None` at the end of the file. Of a line too long for a page it reads only the part that
+/// fits, so a huge line never gets into memory.
+fn read_line(file: &mut impl BufRead) -> io::Result<Option<Line>> {
+    let mut bytes = Vec::new();
+    let with_newline = MAX_BYTES + 1; // the last `\n` doesn't count to the limit
+    file.take(with_newline as u64)
+        .read_until(b'\n', &mut bytes)?;
 
-/// Returns whether the whole line fits in the page. Of a line that doesn't, it reads only enough
-/// to see that, so a huge line never gets into memory.
-fn append_line(file: &mut impl BufRead, page: &mut Vec<u8>) -> io::Result<bool> {
-    let room = MAX_BYTES - page.len() + 1; // the last `\n` doesn't count to the limit
-    file.by_ref().take(room as u64).read_until(b'\n', page)?;
-
-    Ok(page.len() <= MAX_BYTES || page.ends_with(b"\n"))
+    let is_cut = bytes.len() > MAX_BYTES && !bytes.ends_with(b"\n");
+    if is_cut {
+        cut_to_limit(&mut bytes);
+    }
+    Ok((!bytes.is_empty()).then_some(Line { bytes, is_cut }))
 }
 
 fn cut_to_limit(line: &mut Vec<u8>) {
@@ -120,6 +118,31 @@ fn cut_to_limit(line: &mut Vec<u8>) {
 }
 
 impl Page {
+    fn starting_at(first_line: usize) -> Self {
+        Self {
+            first_line,
+            line_count: 0,
+            bytes: Vec::new(),
+            is_line_cut: false,
+            next_line: None,
+        }
+    }
+
+    fn is_full(&self, limit: usize) -> bool {
+        self.line_count == limit || self.bytes.len() >= MAX_BYTES || self.is_line_cut
+    }
+
+    fn has_room_for(&self, line: &Line) -> bool {
+        let text = line.bytes.strip_suffix(b"\n").unwrap_or(&line.bytes);
+        self.bytes.is_empty() || (!line.is_cut && self.bytes.len() + text.len() <= MAX_BYTES)
+    }
+
+    fn push(&mut self, line: Line) {
+        self.bytes.extend(line.bytes);
+        self.line_count += 1;
+        self.is_line_cut = line.is_cut;
+    }
+
     fn to_output(&self) -> String {
         let text = String::from_utf8_lossy(&self.bytes);
 
@@ -274,6 +297,19 @@ mod tests {
         let (line, _) = output.split_once('\n').unwrap();
         assert!(line.ends_with('ą'));
         assert_eq!(line.matches('\u{fffd}').count(), 1);
+    }
+
+    #[test]
+    fn a_long_line_after_a_short_one_starts_the_next_page() {
+        // `ą` takes two bytes, so the long line is cut to one byte less than the limit. With the
+        // empty line it would then be just at the limit.
+        let file = format!("\na{}", "ą".repeat(MAX_BYTES));
+
+        let output = read_lines(file.as_bytes(), 1, MAX_LINES).unwrap();
+
+        let (lines, note) = output.split_once('[').unwrap();
+        assert_eq!(lines, "1: \n");
+        assert!(note.contains("offset 2"), "{note}");
     }
 
     #[test]
