@@ -306,6 +306,19 @@ mod tests {
     }
 
     #[test]
+    fn the_first_message_can_be_right_at_the_top_of_the_screen() {
+        let mut history = history_after(messages(10));
+
+        // Ten messages take 20 rows, and the last 4 of them are on screen.
+        history.scroll_up(16, SMALL);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["› message 0", "", "› message 1", ""]
+        );
+    }
+
+    #[test]
     fn scrolling_down_shows_the_rows_below() {
         let mut history = history_after(messages(10));
         history.scroll_up(6, SMALL);
