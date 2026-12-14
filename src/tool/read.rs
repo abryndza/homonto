@@ -1,6 +1,6 @@
 use std::io::BufReader;
 use std::panic;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use schemars::JsonSchema;
@@ -30,11 +30,7 @@ impl Read {
         or 50 KB of the file. If there is more, a note at the end gives the offset to read on from.";
 
     async fn read(&self) -> Result<String, ReadError> {
-        // Opening a pipe can wait forever, and a device may have no end.
-        if !fs::metadata(&self.path).await?.is_file() {
-            return Err(ReadError::NotAFile);
-        }
-        let file = File::open(&self.path).await?.into_std().await;
+        let file = open_regular_file(&self.path).await?.into_std().await;
 
         let (first_line, size) = (self.first_line(), self.page_size());
         task::spawn_blocking(move || read_lines(BufReader::new(file), first_line, size))
@@ -58,6 +54,14 @@ impl Read {
             ..PageSize::MAX
         }
     }
+}
+
+async fn open_regular_file(path: &Path) -> Result<File, ReadError> {
+    // Opening a pipe can wait forever, and a device may have no end.
+    if !fs::metadata(path).await?.is_file() {
+        return Err(ReadError::NotAFile);
+    }
+    Ok(File::open(path).await?)
 }
 
 #[async_trait]
