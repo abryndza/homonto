@@ -80,7 +80,7 @@ impl App {
     }
 }
 
-impl Widget for &App {
+impl Widget for &mut App {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let [history, chat_input] = self.layout(area);
 
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn chat_input_sits_below_history() {
-        let screen = render(&App::default());
+        let screen = render(&mut App::default());
 
         let history = screen
             .find("No messages yet")
@@ -115,7 +115,7 @@ mod tests {
 
         type_hello(&mut app);
 
-        assert!(render(&app).contains("Hello"));
+        assert!(render(&mut app).contains("Hello"));
     }
 
     #[test]
@@ -124,7 +124,7 @@ mod tests {
 
         app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
 
-        assert!(render(&app).contains("› Hello"));
+        assert!(render(&mut app).contains("› Hello"));
     }
 
     #[test]
@@ -144,7 +144,7 @@ mod tests {
 
         handle(&mut app, Input::Submit);
 
-        assert!(render(&app).contains("Type a message"));
+        assert!(render(&mut app).contains("Type a message"));
     }
 
     #[test]
@@ -162,7 +162,7 @@ mod tests {
         let effect = handle(&mut app, Input::Cancel);
 
         assert_eq!(effect, Some(Effect::Cancel));
-        assert!(render(&app).contains("Hello"));
+        assert!(render(&mut app).contains("Hello"));
     }
 
     #[test]
@@ -191,7 +191,7 @@ mod tests {
 
         handle(&mut app, Input::Paste("first\rsecond".to_owned()));
 
-        let screen = render(&app);
+        let screen = render(&mut app);
         assert!(screen.contains("first"));
         assert!(screen.contains("second"));
         assert!(screen.contains("No messages yet"));
@@ -200,12 +200,12 @@ mod tests {
     #[test]
     fn clicking_the_horse_plays_an_animation() {
         let mut app = App::default();
-        let still = render_buffer(&app);
+        let still = render_buffer(&mut app);
 
         handle(&mut app, Input::Click(Position::new(6, 3)));
 
         assert!(app.is_animating());
-        assert_ne!(render_buffer(&app), still);
+        assert_ne!(render_buffer(&mut app), still);
     }
 
     #[test]
@@ -231,7 +231,7 @@ mod tests {
 
     const SCREEN: Rect = Rect::new(0, 0, 60, 12);
 
-    fn render_buffer(app: &App) -> Buffer {
+    fn render_buffer(app: &mut App) -> Buffer {
         render_to_buffer(app, SCREEN)
     }
 
@@ -246,7 +246,7 @@ mod tests {
         app.handle(input, SCREEN, Instant::now())
     }
 
-    fn render(app: &App) -> String {
+    fn render(app: &mut App) -> String {
         render_to_text(app, 30, 10)
     }
 }

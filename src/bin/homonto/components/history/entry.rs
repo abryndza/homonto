@@ -1,3 +1,8 @@
+use ratatui::{
+    style::Stylize,
+    text::{Line, Text},
+};
+
 /// One thing the history shows below the banner.
 pub(super) enum Entry {
     UserMessage(String),
@@ -5,4 +10,26 @@ pub(super) enum Entry {
     AssistantMessage(String),
     Error(String),
     Cancelled,
+}
+
+impl Entry {
+    /// With a blank line after it, to set it apart from the next one.
+    pub(super) fn text(&self) -> Text<'_> {
+        let mut lines: Vec<Line> = match self {
+            Self::UserMessage(text) => user_message_lines(text).collect(),
+            Self::AssistantMessage(text) => text.lines().map(Line::from).collect(),
+            Self::Error(text) => text.lines().map(|line| Line::from(line.red())).collect(),
+            Self::Cancelled => vec![Line::from("Cancelled".dark_gray())],
+        };
+        lines.push(Line::default());
+        Text::from(lines)
+    }
+}
+
+/// The message with a `›` before its first line.
+pub(super) fn user_message_lines(text: &str) -> impl Iterator<Item = Line<'_>> {
+    text.lines().enumerate().map(|(index, line)| {
+        let prefix = if index == 0 { "› " } else { "  " };
+        Line::from(vec![prefix.dark_gray(), line.into()])
+    })
 }

@@ -2,16 +2,25 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::Stylize,
-    text::Line,
-    widgets::{Paragraph, Widget, Wrap},
+    text::{Line, Text},
+    widgets::Widget,
 };
 
-use crate::components::history::{banner::Banner, entry::Entry};
+use crate::components::history::{
+    banner::Banner,
+    entry::{Entry, user_message_lines},
+    layout::Layout,
+    wrap,
+};
 
-/// Draws the history in an area and tells where its parts are there.
+/// Draws the history in an area and tells where its parts are there: the header (the
+/// banner), the entries, then the footer (the queued messages). The newest row is at the
+/// bottom; a history shorter than the area starts at its top.
 pub(super) struct HistoryView<'a> {
     pub(super) banner: &'a Banner,
     pub(super) entries: &'a [Entry],
+    /// Measured at the width of the area the view is drawn in.
+    pub(super) layout: &'a Layout,
     pub(super) queued_messages: &'a [String],
 }
 
@@ -24,7 +33,9 @@ impl HistoryView<'_> {
             return None;
         }
 
-        let top = scroll_top(&self.paragraph(), area);
+        let height = self.height(area.width).total();
+        let top =
+            u16::try_from(height.saturating_sub(usize::from(area.height))).unwrap_or(u16::MAX);
         let horse = Banner::HORSE_AREA;
         let hidden_rows = top.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
@@ -41,61 +52,101 @@ impl HistoryView<'_> {
         Some(on_screen.intersection(area))
     }
 
-    fn paragraph(&self) -> Paragraph<'_> {
-        let mut lines: Vec<Line> = self.banner.lines();
+    /// Rows of the whole history at `width`. The header and the footer are a few lines, so
+    /// they are wrapped on every call; the entries' rows come from the layout.
+    fn height(&self, width: u16) -> Height {
+        Height {
+            header: wrap::calculate_rows(self.header(), width),
+            entries: self.layout.total_height(),
+            footer: wrap::calculate_rows(self.footer(), width),
+        }
+    }
+
+    /// The banner, a blank line, and a hint while there are no entries.
+    fn header(&self) -> Text<'_> {
+        let mut lines = self.banner.lines();
         lines.push(Line::default());
         if self.entries.is_empty() {
             lines.push(Line::from("No messages yet".dark_gray()));
         }
-        for entry in self.entries {
-            push_entry(&mut lines, entry);
+        Text::from(lines)
+    }
+
+    /// The messages that wait to join the conversation, each with a blank line after it.
+    fn footer(&self) -> Text<'_> {
+        if self.queued_messages.is_empty() {
+            return Text::default();
         }
-        if !self.queued_messages.is_empty() {
-            lines.push(Line::from("Queued".dark_gray()));
-        }
+        let mut lines = vec![Line::from("Queued".dark_gray())];
         for text in self.queued_messages {
-            push_user_message(&mut lines, text);
+            lines.extend(user_message_lines(text));
+            lines.push(Line::default());
         }
-        Paragraph::new(lines).wrap(Wrap { trim: false })
+        Text::from(lines)
     }
 }
 
 impl Widget for HistoryView<'_> {
+    /// From the bottom up: the footer, then the entries, newest first, until the area is
+    /// full, then the end of the header in the rows left over. Only the entries on screen
+    /// are wrapped.
     fn render(self, area: Rect, buf: &mut Buffer) {
-        // Lays out the whole history on every draw, so a long conversation makes each chunk
-        // of an answer cost more. A cache of the laid out entries has to replace this.
-        let paragraph = self.paragraph();
-        let top = scroll_top(&paragraph, area);
-        paragraph.scroll((top, 0)).render(area, buf);
+        let height = self.height(area.width);
+        let used = u16::try_from(height.total()).map_or(area.height, |rows| rows.min(area.height));
+        let mut free = BottomUp {
+            area: Rect {
+                height: used,
+                ..area
+            },
+        };
+
+        free.draw(self.footer(), height.footer, buf);
+        for (entry, &rows) in self.entries.iter().zip(self.layout.rows()).rev() {
+            if free.is_full() {
+                break;
+            }
+            free.draw(entry.text(), rows, buf);
+        }
+        free.draw(self.header(), height.header, buf);
     }
 }
 
-/// How many lines scroll out at the top to keep the newest one in view.
-fn scroll_top(paragraph: &Paragraph, area: Rect) -> u16 {
-    let overflow = paragraph
-        .line_count(area.width)
-        .saturating_sub(usize::from(area.height));
-    u16::try_from(overflow).unwrap_or(u16::MAX)
+/// Rows of each part of the history.
+#[derive(Clone, Copy)]
+struct Height {
+    header: usize,
+    entries: usize,
+    footer: usize,
 }
 
-/// The entry, then a blank line to set it apart.
-fn push_entry<'a>(lines: &mut Vec<Line<'a>>, entry: &'a Entry) {
-    match entry {
-        Entry::UserMessage(text) => return push_user_message(lines, text),
-        Entry::AssistantMessage(text) => lines.extend(text.lines().map(Line::from)),
-        Entry::Error(text) => lines.extend(text.lines().map(|line| Line::from(line.red()))),
-        Entry::Cancelled => lines.push(Line::from("Cancelled".dark_gray())),
+impl Height {
+    fn total(self) -> usize {
+        self.header + self.entries + self.footer
     }
-    lines.push(Line::default());
 }
 
-/// The message with a `›` before its first line, then a blank line to set it apart.
-fn push_user_message<'a>(lines: &mut Vec<Line<'a>>, text: &'a str) {
-    lines.extend(text.lines().enumerate().map(|(index, line)| {
-        let prefix = if index == 0 { "› " } else { "  " };
-        Line::from(vec![prefix.dark_gray(), line.into()])
-    }));
-    lines.push(Line::default());
+/// The part of an area not drawn yet. It shrinks from the bottom up.
+struct BottomUp {
+    area: Rect,
+}
+
+impl BottomUp {
+    fn is_full(&self) -> bool {
+        self.area.height == 0
+    }
+
+    /// Draws the last rows of `text`, which wraps to `rows` rows, at the bottom of the free
+    /// area. The rows that don't fit are the first ones.
+    fn draw(&mut self, text: Text<'_>, rows: usize, buf: &mut Buffer) {
+        let shown = u16::try_from(rows).map_or(self.area.height, |rows| rows.min(self.area.height));
+        self.area.height -= shown;
+        let part = Rect {
+            y: self.area.bottom(),
+            height: shown,
+            ..self.area
+        };
+        wrap::draw(text, rows - usize::from(shown), part, buf);
+    }
 }
 
 #[cfg(test)]
@@ -170,9 +221,12 @@ mod tests {
     #[test]
     fn answer_keeps_its_line_breaks() {
         let entries = [Entry::AssistantMessage("one\n\ntwo".to_owned())];
+        let mut layout = Layout::default();
+        layout.measure(&entries, 5);
         let view = HistoryView {
             banner: &Banner::default(),
             entries: &entries,
+            layout: &layout,
             queued_messages: &[],
         };
 
@@ -183,21 +237,25 @@ mod tests {
     }
 
     fn render(messages: &[&str], width: u16, height: u16) -> String {
-        with_view(messages, |view| render_to_text(view, width, height))
+        with_view(messages, width, |view| render_to_text(view, width, height))
     }
 
     fn horse_area(messages: &[&str], area: Rect) -> Option<Rect> {
-        with_view(messages, |view| view.horse_area(area))
+        with_view(messages, area.width, |view| view.horse_area(area))
     }
 
-    fn with_view<T>(messages: &[&str], check: impl FnOnce(HistoryView) -> T) -> T {
+    /// The view of `messages`, measured at `width`.
+    fn with_view<T>(messages: &[&str], width: u16, check: impl FnOnce(HistoryView) -> T) -> T {
         let entries: Vec<Entry> = messages
             .iter()
             .map(|message| Entry::UserMessage(message.to_string()))
             .collect();
+        let mut layout = Layout::default();
+        layout.measure(&entries, width);
         check(HistoryView {
             banner: &Banner::default(),
             entries: &entries,
+            layout: &layout,
             queued_messages: &[],
         })
     }
