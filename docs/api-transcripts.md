@@ -3435,6 +3435,8 @@ Conclusions: ids are optional, `summary` is required but may be `[]`, and user/a
 
 We have no recorded `response.failed` events from Azure (HTTP errors before the stream are in transcripts 10, 11 and 14). The following `response.failed` payloads come from the unit tests of `openai/codex` (`codex-rs/codex-api/src/sse/responses.rs`), with ids replaced. Each is sent as `event: response.failed\ndata: <json>\n\n`.
 
+The payloads in this section are copied from [`openai/codex`](https://github.com/openai/codex), Copyright 2025 OpenAI, licensed under the Apache License 2.0, and changed: the ids are replaced and the `response.incomplete` payload is abbreviated. The license and the notice are in [`docs/licenses/codex/`](licenses/codex/).
+
 ```json
 {"type":"response.failed","sequence_number":3,"response":{"id":"resp_codex01","object":"response","created_at":1755041560,"status":"failed","background":false,"error":{"code":"rate_limit_exceeded","message":"Rate limit reached for gpt-5.1 in organization org-AAA on tokens per min (TPM): Limit 30000, Used 22999, Requested 12528. Please try again in 11.054s. Visit https://platform.openai.com/account/rate-limits to learn more."}, "usage":null,"user":null,"metadata":{}}}
 {"type":"response.failed","sequence_number":3,"response":{"id":"resp_codex01","object":"response","created_at":1759510079,"status":"failed","background":false,"error":{"code":"context_length_exceeded","message":"Your input exceeds the context window of this model. Please adjust your input and try again."},"usage":null,"user":null,"metadata":{}}}
