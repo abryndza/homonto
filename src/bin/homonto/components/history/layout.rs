@@ -1,4 +1,4 @@
-use crate::components::history::{entry::Entry, wrap};
+use crate::components::history::entry::Entry;
 
 /// How many rows each entry takes, at one width. Holds the first `rows.len()` entries;
 /// `measure` adds the rest.
@@ -19,7 +19,7 @@ impl Layout {
             self.forget_from(0);
         }
         for entry in entries.iter().skip(self.rows.len()) {
-            let rows = wrap::calculate_rows(entry.text(), width);
+            let rows = entry.paragraph().line_count(width);
             self.rows.push(rows);
             self.total_height += rows;
         }

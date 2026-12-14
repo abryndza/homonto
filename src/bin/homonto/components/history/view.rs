@@ -2,15 +2,14 @@ use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::Stylize,
-    text::{Line, Text},
-    widgets::Widget,
+    text::Line,
+    widgets::{Paragraph, Widget},
 };
 
 use crate::components::history::{
     banner::Banner,
-    entry::{Entry, user_message_lines},
+    entry::{Entry, user_message_lines, wrapped},
     layout::Layout,
-    wrap,
 };
 
 /// Draws the history in an area and tells where its parts are there: the header (the
@@ -56,33 +55,33 @@ impl HistoryView<'_> {
     /// they are wrapped on every call; the entries' rows come from the layout.
     fn height(&self, width: u16) -> Height {
         Height {
-            header: wrap::calculate_rows(self.header(), width),
+            header: self.header().line_count(width),
             entries: self.layout.total_height(),
-            footer: wrap::calculate_rows(self.footer(), width),
+            footer: self.footer().line_count(width),
         }
     }
 
     /// The banner, a blank line, and a hint while there are no entries.
-    fn header(&self) -> Text<'_> {
+    fn header(&self) -> Paragraph<'_> {
         let mut lines = self.banner.lines();
         lines.push(Line::default());
         if self.entries.is_empty() {
             lines.push(Line::from("No messages yet".dark_gray()));
         }
-        Text::from(lines)
+        wrapped(lines)
     }
 
     /// The messages that wait to join the conversation, each with a blank line after it.
-    fn footer(&self) -> Text<'_> {
+    fn footer(&self) -> Paragraph<'_> {
         if self.queued_messages.is_empty() {
-            return Text::default();
+            return Paragraph::default();
         }
         let mut lines = vec![Line::from("Queued".dark_gray())];
         for text in self.queued_messages {
             lines.extend(user_message_lines(text));
             lines.push(Line::default());
         }
-        Text::from(lines)
+        wrapped(lines)
     }
 }
 
@@ -105,7 +104,7 @@ impl Widget for HistoryView<'_> {
             if free.is_full() {
                 break;
             }
-            free.draw(entry.text(), rows, buf);
+            free.draw(entry.paragraph(), rows, buf);
         }
         free.draw(self.header(), height.header, buf);
     }
@@ -140,9 +139,9 @@ impl BottomUp {
         self.area.height == 0
     }
 
-    /// Draws the last rows of `text`, which wraps to `rows` rows, at the bottom of the free
+    /// Draws the last rows of `paragraph`, which wraps to `rows` rows, at the bottom of the free
     /// area. The rows that don't fit are the first ones.
-    fn draw(&mut self, text: Text<'_>, rows: usize, buf: &mut Buffer) {
+    fn draw(&mut self, paragraph: Paragraph<'_>, rows: usize, buf: &mut Buffer) {
         let shown = fit(rows, self.area.height);
         self.area.height -= shown;
         let part = Rect {
@@ -150,7 +149,9 @@ impl BottomUp {
             height: shown,
             ..self.area
         };
-        wrap::draw(text, rows - usize::from(shown), part, buf);
+        // `scroll` takes a `u16`; with more hidden rows than that, rows from the middle show.
+        let hidden_rows = u16::try_from(rows - usize::from(shown)).unwrap_or(u16::MAX);
+        paragraph.scroll((hidden_rows, 0)).render(part, buf);
     }
 }
 

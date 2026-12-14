@@ -1,6 +1,7 @@
 use ratatui::{
     style::Stylize,
-    text::{Line, Text},
+    text::Line,
+    widgets::{Paragraph, Wrap},
 };
 
 /// One thing the history shows below the banner.
@@ -14,7 +15,7 @@ pub(super) enum Entry {
 
 impl Entry {
     /// With a blank line after it, to set it apart from the next one.
-    pub(super) fn text(&self) -> Text<'_> {
+    pub(super) fn paragraph(&self) -> Paragraph<'_> {
         let mut lines: Vec<Line> = match self {
             Self::UserMessage(text) => user_message_lines(text).collect(),
             Self::AssistantMessage(text) => text.lines().map(Line::from).collect(),
@@ -23,8 +24,13 @@ impl Entry {
         };
         // The blank line before the next entry. It counts as one of this entry's rows.
         lines.push(Line::default());
-        Text::from(lines)
+        wrapped(lines)
     }
+}
+
+/// Wraps between words and keeps the indent of each line.
+pub(super) fn wrapped(lines: Vec<Line<'_>>) -> Paragraph<'_> {
+    Paragraph::new(lines).wrap(Wrap { trim: false })
 }
 
 /// The message with a `›` before its first line.
