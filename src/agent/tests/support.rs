@@ -1,10 +1,11 @@
+use serde_json::Value;
 use tokio::sync::mpsc::{self, Sender, UnboundedReceiver};
 use tokio::task::JoinHandle;
 use tokio::time::{Duration, timeout};
 
 use crate::agent::mock_provider::{MockProvider, Request, Requests, Response, Step};
-use crate::agent::{AgentEvent, AgentLoop, Command};
-use crate::provider::{ModelEvent, Usage};
+use crate::agent::{AgentEvent, AgentLoop, Command, mock_tools};
+use crate::provider::{ConversationItem, ModelEvent, Usage};
 
 /// An agent loop running in a task, with the mock provider behind it.
 pub(super) struct Agent {
@@ -25,7 +26,9 @@ pub(super) fn start(responses: Vec<Response>) -> Agent {
         reason = "the events channel is unbounded so the network never waits for the front end"
     )]
     let (event_tx, events) = mpsc::unbounded_channel();
-    let task = tokio::spawn(AgentLoop::new(Box::new(provider), command_rx, event_tx).run());
+    let task = tokio::spawn(
+        AgentLoop::with_tools(Box::new(provider), mock_tools::create, command_rx, event_tx).run(),
+    );
     Agent {
         commands,
         events,
@@ -128,6 +131,15 @@ pub(super) fn usage(output_tokens: u64) -> Usage {
         output_tokens,
         ..Usage::default()
     }
+}
+
+/// The model calls one of the `mock_tools`.
+pub(super) fn tool_call(call_id: &str, name: &str, arguments: Value) -> Step {
+    event(ModelEvent::ItemCompleted(ConversationItem::ToolCall {
+        call_id: call_id.to_owned(),
+        name: name.to_owned(),
+        arguments,
+    }))
 }
 
 /// A response that ends with no usage worth looking at.

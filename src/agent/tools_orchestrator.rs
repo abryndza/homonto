@@ -77,6 +77,11 @@ impl ToolsOrchestrator {
         Some(())
     }
 
+    /// Whether a call is left, so `next_finished` has something to wait for.
+    pub(super) fn is_running(&self) -> bool {
+        !self.running.is_empty() // calls wait only while others run
+    }
+
     /// One answer for each call, in the order of the calls. Tools that still run are aborted, and
     /// waiting calls never start.
     pub(super) fn take_answers(&mut self) -> Vec<Input> {
