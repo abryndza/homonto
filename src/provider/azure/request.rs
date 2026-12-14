@@ -1,5 +1,5 @@
 use crate::provider::Effort;
-use crate::provider::azure::api::{Include, Reasoning, Request, Summary};
+use crate::provider::azure::api::{Include, Reasoning, Request, Summary, Tool};
 use crate::provider::azure::conversation::AzureConversation;
 
 /// The body of the next request: the whole conversation, since nothing is stored on the
@@ -7,6 +7,7 @@ use crate::provider::azure::conversation::AzureConversation;
 pub(super) fn request_body<'a>(
     conversation: &'a AzureConversation,
     system_prompt: &'a str,
+    tools: &'a [Tool],
     model: &'a str,
     effort: Effort,
 ) -> Request<'a> {
@@ -14,6 +15,7 @@ pub(super) fn request_body<'a>(
         model,
         instructions: system_prompt,
         input: conversation.items(),
+        tools,
         stream: true,
         store: false,
         // Without it, reasoning items come back without the encrypted reasoning that later
@@ -32,7 +34,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::provider::ConversationItem;
+    use crate::provider::{ConversationItem, ToolSpec};
 
     #[test]
     fn the_body_streams_without_storing_and_asks_for_encrypted_reasoning() {
@@ -41,11 +43,12 @@ mod tests {
         }]);
 
         assert_eq!(
-            body(&conversation, Effort::Low),
+            body(&conversation, &[], Effort::Low),
             json!({
                 "model": "gpt-5-mini",
                 "instructions": "Be brief.",
                 "input": [{"role": "user", "content": "Hi"}],
+                "tools": [],
                 "stream": true,
                 "store": false,
                 "include": ["reasoning.encrypted_content"],
@@ -59,7 +62,7 @@ mod tests {
         let conversation = AzureConversation::from_history(&[]);
 
         let sent = [Effort::Low, Effort::Medium, Effort::High].map(|effort| {
-            body(&conversation, effort)
+            body(&conversation, &[], effort)
                 .pointer_mut("/reasoning/effort")
                 .map(Value::take)
                 .unwrap()
@@ -68,10 +71,40 @@ mod tests {
         assert_eq!(sent, [json!("low"), json!("medium"), json!("high")]);
     }
 
-    fn body(conversation: &AzureConversation, effort: Effort) -> Value {
+    #[test]
+    fn a_tool_is_a_strict_function_with_its_schema() {
+        let conversation = AzureConversation::from_history(&[]);
+        let parameters = json!({
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+            "additionalProperties": false,
+        });
+        let read = ToolSpec {
+            name: "read",
+            description: "Read a file",
+            parameters: parameters.clone(),
+        };
+
+        let body = body(&conversation, &[read.into()], Effort::Low);
+
+        assert_eq!(
+            body.get("tools"),
+            Some(&json!([{
+                "type": "function",
+                "name": "read",
+                "description": "Read a file",
+                "parameters": parameters,
+                "strict": true,
+            }]))
+        );
+    }
+
+    fn body(conversation: &AzureConversation, tools: &[Tool], effort: Effort) -> Value {
         serde_json::to_value(request_body(
             conversation,
             "Be brief.",
+            tools,
             "gpt-5-mini",
             effort,
         ))

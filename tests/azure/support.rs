@@ -5,6 +5,7 @@ use futures_util::StreamExt;
 use homonto::provider::{
     AzureConfig, AzureProvider, Effort, Input, ModelEvent, Provider, ProviderError,
 };
+use homonto::tool::tools_factory;
 
 pub(crate) const MODEL: &str = "gpt-5-mini";
 
@@ -19,7 +20,13 @@ pub(crate) fn provider(server: &FakeAzure) -> AzureProvider {
 pub(crate) fn provider_with_key(server: &FakeAzure, api_key: &str) -> AzureProvider {
     let config = AzureConfig::new(server.url(), api_key.to_owned())
         .expect("the fake server has an http URL");
-    AzureProvider::new(reqwest::Client::new(), config, "Be brief.".to_owned(), &[])
+    AzureProvider::new(
+        reqwest::Client::new(),
+        config,
+        "Be brief.".to_owned(),
+        tools_factory::specs(),
+        &[],
+    )
 }
 
 /// Pushes a user message and reads the whole stream: the events, then the error it ended

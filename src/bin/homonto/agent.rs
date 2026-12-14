@@ -23,8 +23,13 @@ impl Agent {
     pub(crate) fn start() -> Result<Self, AgentError> {
         let directory = env::current_dir().map_err(AgentError::WorkingDirectory)?;
         let client = reqwest::Client::new();
-        let provider =
-            create_provider(ProviderKind::Azure, &client, system_prompt(&directory), &[])?;
+        let provider = create_provider(
+            ProviderKind::Azure,
+            &client,
+            system_prompt(&directory),
+            tools_factory::specs(),
+            &[],
+        )?;
 
         let (commands, command_receiver) = mpsc::channel(COMMAND_CAPACITY);
         #[expect(
@@ -71,8 +76,9 @@ Operating system: {}
 Working directory: {}
 
 Help the user with software engineering tasks. Keep answers short and clear.
-You have no tools yet: you cannot read files or run commands. If you need to see a file or \
-         a command's output, ask the user to paste it.",
+Use your tools to look at files yourself instead of asking for their content. You cannot change \
+         files or run commands yet: show the user what to change, or ask them to run the command \
+         and paste its output.",
         env::consts::OS,
         directory.display(),
     )

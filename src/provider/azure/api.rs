@@ -1,18 +1,43 @@
 //! API types of the Azure Responses API: the request body and the streamed events.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::provider::{Effort, Usage};
+use crate::provider::{Effort, ToolSpec, Usage};
 
 #[derive(Debug, Serialize)]
 pub(super) struct Request<'a> {
     pub(super) model: &'a str,
     pub(super) instructions: &'a str,
     pub(super) input: &'a [InputItem],
+    pub(super) tools: &'a [Tool],
     pub(super) stream: bool,
     pub(super) store: bool,
     pub(super) include: [Include; 1],
     pub(super) reasoning: Reasoning,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum Tool {
+    Function {
+        name: &'static str,
+        description: &'static str,
+        parameters: Value,
+        /// The API then makes the model's arguments follow the schema.
+        strict: bool,
+    },
+}
+
+impl From<ToolSpec> for Tool {
+    fn from(spec: ToolSpec) -> Self {
+        Self::Function {
+            name: spec.name,
+            description: spec.description,
+            parameters: spec.parameters,
+            strict: true,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
