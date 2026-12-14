@@ -9,7 +9,7 @@ use ratatui::{
     widgets::Widget,
 };
 
-use crate::components::history::{banner::Banner, entry::Entry, view::HistoryView};
+use crate::components::history::{banner::Banner, entry::Entry, layout::Layout, view::HistoryView};
 
 /// The banner, the conversation, then the messages that wait to join it. Built only from the
 /// agent loop's events, which say when a message waits and when it joins.
@@ -18,6 +18,8 @@ pub(crate) struct History {
     banner: Banner,
     entries: Vec<Entry>,
     queued_messages: Vec<String>,
+    /// After changing an entry in place, call `layout.forget_from` for it.
+    layout: Layout,
 }
 
 impl History {
@@ -40,6 +42,7 @@ impl History {
     fn push_text(&mut self, chunk: String) {
         if let Some(Entry::AssistantMessage(text)) = self.entries.last_mut() {
             text.push_str(&chunk);
+            self.layout.forget_from(self.entries.len() - 1);
         } else {
             self.entries.push(Entry::AssistantMessage(chunk));
         }
@@ -48,6 +51,7 @@ impl History {
     /// `area` is where the history was last drawn. A click on the banner horse plays one of
     /// its animations.
     pub(crate) fn click(&mut self, position: Position, area: Rect, now: Instant) {
+        self.layout.measure(&self.entries, area.width);
         let horse = self.view().horse_area(area);
         if horse.is_some_and(|horse| horse.contains(position)) {
             self.banner.play_random(now);
@@ -66,13 +70,16 @@ impl History {
         HistoryView {
             banner: &self.banner,
             entries: &self.entries,
+            layout: &self.layout,
             queued_messages: &self.queued_messages,
         }
     }
 }
 
-impl Widget for &History {
+/// Counts the rows of the entries that changed since the last draw, then draws.
+impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
+        self.layout.measure(&self.entries, area.width);
         self.view().render(area, buf);
     }
 }
@@ -116,34 +123,55 @@ mod tests {
 
     #[test]
     fn answer_grows_with_each_chunk() {
-        let history = history_after([sent("question"), chunk("The ans"), chunk("wer.")]);
+        let mut history = history_after([sent("question"), chunk("The ans"), chunk("wer.")]);
 
-        assert_in_order(&history, &["› question", "The answer."]);
+        assert_in_order(&mut history, &["› question", "The answer."]);
     }
 
     #[test]
     fn a_message_after_the_first_frame_shows_below_the_banner() {
         let mut history = History::default();
-        render(&history);
+        render(&mut history);
 
         history.handle_agent_event(sent("Hello"));
 
-        assert_in_order(&history, &["homonto v", "› Hello"]);
+        assert_in_order(&mut history, &["homonto v", "› Hello"]);
+    }
+
+    #[test]
+    fn a_chunk_after_a_frame_keeps_the_end_of_the_answer_in_view() {
+        let mut history = history_after([sent("question"), chunk("one")]);
+        render_to_text(&mut history, 10, 3);
+
+        history.handle_agent_event(chunk("\ntwo\nthree\nfour"));
+
+        let screen = render_to_text(&mut history, 10, 3);
+        assert_eq!(rows(&screen, 10), ["three", "four", ""]);
+    }
+
+    #[test]
+    fn queued_messages_stay_at_the_bottom_of_a_full_screen() {
+        let mut history = history_after([sent("question"), chunk("one\ntwo\nthree")]);
+        history.handle_agent_event(queued("more"));
+
+        let screen = render_to_text(&mut history, 10, 4);
+
+        assert_eq!(rows(&screen, 10), ["", "Queued", "› more", ""]);
     }
 
     #[test]
     fn a_new_width_lays_the_history_out_again() {
-        let history = history_after([sent("one two three four")]);
-        render_to_text(&history, 30, 4);
+        let mut history = history_after([sent("one two three four")]);
+        render_to_text(&mut history, 30, 4);
 
-        let screen = render_to_text(&history, 10, 4);
+        let screen = render_to_text(&mut history, 10, 4);
 
         assert_eq!(rows(&screen, 10), ["", "› one two", "three four", ""]);
     }
 
     #[test]
     fn each_message_has_its_own_answer() {
-        let history = history_after([
+        let mut history = history_after([
             sent("first question"),
             chunk("First answer."),
             AgentEvent::TurnDone,
@@ -152,7 +180,7 @@ mod tests {
         ]);
 
         assert_in_order(
-            &history,
+            &mut history,
             &[
                 "› first question",
                 "First answer.",
@@ -164,7 +192,7 @@ mod tests {
 
     #[test]
     fn queued_message_waits_below_the_growing_answer() {
-        let history = history_after([
+        let mut history = history_after([
             sent("question"),
             chunk("The ans"),
             queued("one more thing"),
@@ -172,14 +200,14 @@ mod tests {
         ]);
 
         assert_in_order(
-            &history,
+            &mut history,
             &["› question", "The answer.", "Queued", "› one more thing"],
         );
     }
 
     #[test]
     fn queued_messages_join_the_conversation_in_order() {
-        let history = history_after([
+        let mut history = history_after([
             sent("question"),
             chunk("The answer."),
             queued("and"),
@@ -188,40 +216,40 @@ mod tests {
             chunk("Sure."),
         ]);
 
-        assert_in_order(&history, &["The answer.", "› and", "› then", "Sure."]);
-        assert!(!render(&history).contains("Queued"));
+        assert_in_order(&mut history, &["The answer.", "› and", "› then", "Sure."]);
+        assert!(!render(&mut history).contains("Queued"));
     }
 
     #[test]
     fn messages_with_the_same_text_are_separate() {
-        let history = history_after([
+        let mut history = history_after([
             sent("go on"),
             queued("go on"),
             AgentEvent::QueuedMessagesSent,
             queued("go on"),
         ]);
 
-        assert_in_order(&history, &["› go on", "› go on", "Queued", "› go on"]);
+        assert_in_order(&mut history, &["› go on", "› go on", "Queued", "› go on"]);
     }
 
     #[test]
     fn failed_turn_shows_the_error() {
         let failed = AgentEvent::TurnFailed(ProviderError::StreamClosed);
 
-        let history = history_after([sent("question"), failed]);
+        let mut history = history_after([sent("question"), failed]);
 
-        assert_in_order(&history, &["› question", "stream ended"]);
+        assert_in_order(&mut history, &["› question", "stream ended"]);
     }
 
     #[test]
     fn cancelled_turn_keeps_the_answer_so_far() {
-        let history = history_after([
+        let mut history = history_after([
             sent("question"),
             chunk("The ans"),
             AgentEvent::TurnCancelled,
         ]);
 
-        assert_in_order(&history, &["The ans", "Cancelled"]);
+        assert_in_order(&mut history, &["The ans", "Cancelled"]);
     }
 
     fn history_after(events: impl IntoIterator<Item = AgentEvent>) -> History {
@@ -244,7 +272,7 @@ mod tests {
         AgentEvent::TextChunk(text.to_owned())
     }
 
-    fn assert_in_order(history: &History, texts: &[&str]) {
+    fn assert_in_order(history: &mut History, texts: &[&str]) {
         let screen = render(history);
         let mut rest = screen.as_str();
         for text in texts {
@@ -255,7 +283,7 @@ mod tests {
         }
     }
 
-    fn render(history: &History) -> String {
+    fn render(history: &mut History) -> String {
         render_to_text(history, 60, 30)
     }
 }

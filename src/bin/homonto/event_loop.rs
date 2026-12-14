@@ -62,7 +62,7 @@ async fn on_input(
 /// Returns the area the app was drawn in.
 fn on_frame(terminal: &mut Terminal, app: &mut App, now: Instant) -> io::Result<Rect> {
     app.advance_animations(now);
-    terminal.draw(&*app)
+    terminal.draw(&mut *app)
 }
 
 /// After a pause the first tick fires at once, then `Delay` keeps the next ones a frame
