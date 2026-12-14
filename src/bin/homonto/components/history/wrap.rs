@@ -16,8 +16,7 @@ pub(super) fn calculate_rows(text: Text<'_>, width: u16) -> usize {
 
 /// Draws `text` wrapped to `area`, without its first `hidden_rows` rows.
 pub(super) fn draw(text: Text<'_>, hidden_rows: usize, area: Rect, buf: &mut Buffer) {
-    // `scroll` takes a `u16`; an entry with more hidden rows than that shows rows from
-    // its middle, as the whole history did before it was split into entries.
+    // `scroll` takes a `u16`; with more hidden rows than that, rows from the middle show.
     let scroll = u16::try_from(hidden_rows).unwrap_or(u16::MAX);
     Paragraph::new(text)
         .wrap(WRAP)

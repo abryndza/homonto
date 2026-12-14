@@ -92,7 +92,7 @@ impl Widget for HistoryView<'_> {
     /// are wrapped.
     fn render(self, area: Rect, buf: &mut Buffer) {
         let height = self.height(area.width);
-        let used = u16::try_from(height.total()).map_or(area.height, |rows| rows.min(area.height));
+        let used = fit(height.total(), area.height);
         let mut free = BottomUp {
             area: Rect {
                 height: used,
@@ -109,6 +109,11 @@ impl Widget for HistoryView<'_> {
         }
         free.draw(self.header(), height.header, buf);
     }
+}
+
+/// `rows` limited to `max`, which also takes care of a count too big for a `u16`.
+fn fit(rows: usize, max: u16) -> u16 {
+    u16::try_from(rows).map_or(max, |rows| rows.min(max))
 }
 
 /// Rows of each part of the history.
@@ -138,7 +143,7 @@ impl BottomUp {
     /// Draws the last rows of `text`, which wraps to `rows` rows, at the bottom of the free
     /// area. The rows that don't fit are the first ones.
     fn draw(&mut self, text: Text<'_>, rows: usize, buf: &mut Buffer) {
-        let shown = u16::try_from(rows).map_or(self.area.height, |rows| rows.min(self.area.height));
+        let shown = fit(rows, self.area.height);
         self.area.height -= shown;
         let part = Rect {
             y: self.area.bottom(),

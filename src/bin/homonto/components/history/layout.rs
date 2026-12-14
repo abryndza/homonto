@@ -7,7 +7,7 @@ pub(super) struct Layout {
     width: u16,
     /// `rows[i]` is how many rows entry `i` takes.
     rows: Vec<usize>,
-    /// The sum of `rows`, kept up to date on every change.
+    /// The sum of `rows`.
     total_height: usize,
 }
 

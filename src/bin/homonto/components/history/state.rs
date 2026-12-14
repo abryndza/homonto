@@ -18,6 +18,7 @@ pub(crate) struct History {
     banner: Banner,
     entries: Vec<Entry>,
     queued_messages: Vec<String>,
+    /// After changing an entry in place, call `layout.forget_from` for it.
     layout: Layout,
 }
 
