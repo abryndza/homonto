@@ -7,12 +7,13 @@ use futures_util::stream;
 use tokio::time::timeout;
 
 use crate::provider::azure::AzureConfig;
+use crate::provider::azure::api::Tool;
 use crate::provider::azure::conversation::AzureConversation;
 use crate::provider::azure::error::{http_error, retry_after};
 use crate::provider::azure::events::map_event;
 use crate::provider::azure::request::request_body;
 use crate::provider::{
-    ConversationItem, Effort, Input, ModelEvent, ModelEvents, Provider, ProviderError,
+    ConversationItem, Effort, Input, ModelEvent, ModelEvents, Provider, ProviderError, ToolSpec,
 };
 use crate::sse::SseParser;
 
@@ -23,6 +24,7 @@ pub struct AzureProvider {
     client: reqwest::Client,
     config: AzureConfig,
     system_prompt: String,
+    tools: Vec<Tool>,
     conversation: AzureConversation,
 }
 
@@ -32,12 +34,14 @@ impl AzureProvider {
         client: reqwest::Client,
         config: AzureConfig,
         system_prompt: String,
+        tools: Vec<ToolSpec>,
         history: &[ConversationItem],
     ) -> Self {
         Self {
             client,
             config,
             system_prompt,
+            tools: tools.into_iter().map(Tool::from).collect(),
             conversation: AzureConversation::from_history(history),
         }
     }
@@ -61,6 +65,7 @@ impl Provider for AzureProvider {
             .json(&request_body(
                 &self.conversation,
                 &self.system_prompt,
+                &self.tools,
                 model,
                 effort,
             ))

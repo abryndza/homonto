@@ -63,6 +63,26 @@ fn escape_cancels_the_response() {
 }
 
 #[test]
+fn model_can_read_a_file_before_it_answers() {
+    let call = ResponseSteps::new().tool_call("read", r#"{"path":"Cargo.toml"}"#);
+    let answer = ResponseSteps::new().text(["It is homonto."]);
+    let replies = [call, answer].map(|response| Reply::stream(response.build()));
+    let tui = Tui::start_with(40, 12, Scenario::new(replies));
+
+    send(&tui, "What is this?");
+
+    tui.wait_for("It is homonto.");
+    let requests = tui.wait_for_requests(2);
+    assert!(requests.iter().all(|request| offers_tool(request, "read")));
+    let tool_answer = last_input(&requests);
+    let file = tool_answer.get("output").and_then(Value::as_str);
+    assert!(
+        file.is_some_and(|text| text.contains(r#"name = "homonto""#)),
+        "{tool_answer}"
+    );
+}
+
+#[test]
 fn system_prompt_says_where_the_agent_runs() {
     let tui = Tui::start(40, 10);
 
@@ -82,6 +102,16 @@ fn system_prompt_says_where_the_agent_runs() {
 fn send(tui: &Tui, message: &str) {
     tui.type_text(message);
     tui.press(&["Enter"]);
+}
+
+fn offers_tool(request: &Request, name: &str) -> bool {
+    let body = request.json().expect("the request is not JSON");
+    let tools = body.get("tools").and_then(Value::as_array);
+    tools.is_some_and(|tools| {
+        tools
+            .iter()
+            .any(|tool| tool.get("name") == Some(&json!(name)))
+    })
 }
 
 /// The newest item of the conversation in the last request.

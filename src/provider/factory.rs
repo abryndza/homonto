@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use crate::provider::azure::{AzureConfig, AzureProvider};
-use crate::provider::{ConversationItem, Provider};
+use crate::provider::{ConversationItem, Provider, ToolSpec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
@@ -14,6 +14,7 @@ pub fn create_provider(
     kind: ProviderKind,
     client: &reqwest::Client,
     system_prompt: String,
+    tools: Vec<ToolSpec>,
     history: &[ConversationItem],
 ) -> Result<Box<dyn Provider>, ConfigError> {
     match kind {
@@ -23,6 +24,7 @@ pub fn create_provider(
                 client.clone(),
                 config,
                 system_prompt,
+                tools,
                 history,
             )))
         }
