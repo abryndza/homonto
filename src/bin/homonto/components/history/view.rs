@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use crate::components::history::{
-    anchor::Anchor,
+    anchor::{Anchor, HeaderRows},
     banner::Banner,
     entry::{Entry, user_message_lines, wrapped},
     layout::Layout,
@@ -60,18 +60,16 @@ impl HistoryView<'_> {
     /// in view from there.
     pub(super) fn anchor_at(&self, top: usize, area: Rect) -> Option<Anchor> {
         let height = self.height(area.width);
-        (top < height.last_top(area)).then(|| Anchor::at(top, height.header, self.layout))
-    }
-
-    pub(super) fn shows_newest_row(&self, area: Rect) -> bool {
-        let height = self.height(area.width);
-        self.top_of(height, area) == height.last_top(area)
+        (top < height.last_top(area))
+            .then(|| Anchor::at(top, HeaderRows(height.header), self.layout))
     }
 
     fn top_of(&self, height: Height, area: Rect) -> usize {
         let last_top = height.last_top(area);
         self.anchor.map_or(last_top, |anchor| {
-            anchor.top(height.header, self.layout).min(last_top)
+            anchor
+                .top(HeaderRows(height.header), self.layout)
+                .min(last_top)
         })
     }
 
@@ -110,18 +108,26 @@ impl HistoryView<'_> {
 }
 
 impl Widget for HistoryView<'_> {
-    /// From the bottom up: the footer, then the entries, newest first, until the area is
-    /// full, then the end of the header in the rows left over. The rows below the screen are
-    /// skipped. Only the entries on screen are wrapped.
     fn render(self, area: Rect, buf: &mut Buffer) {
+        self.draw(area, buf);
+    }
+}
+
+impl HistoryView<'_> {
+    /// Draws from the bottom up: the footer, then the entries, newest first, until the area is
+    /// full, then the end of the header in the rows left over. The rows below the screen are
+    /// skipped. Only the entries on screen are wrapped. Returns whether the newest row is in
+    /// view.
+    pub(super) fn draw(self, area: Rect, buf: &mut Buffer) -> bool {
         let height = self.height(area.width);
+        let top = self.top_of(height, area);
         let used = fit(height.total(), area.height);
         let mut free = BottomUp {
             area: Rect {
                 height: used,
                 ..area
             },
-            rows_below: height.last_top(area) - self.top_of(height, area),
+            rows_below: height.last_top(area) - top,
         };
 
         free.draw(height.footer, || self.footer(), buf);
@@ -132,6 +138,8 @@ impl Widget for HistoryView<'_> {
             free.draw(rows, || entry.paragraph(), buf);
         }
         free.draw(height.header, || self.header(), buf);
+
+        top == height.last_top(area)
     }
 }
 

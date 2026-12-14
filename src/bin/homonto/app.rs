@@ -288,7 +288,10 @@ mod tests {
     /// The rows of the screen above the chat input.
     fn history_rows(app: &mut App) -> Vec<String> {
         let [history, _] = app.layout(SCREEN);
-        let mut screen = rows(&render_to_text(app, SCREEN.width, SCREEN.height), 60);
+        let mut screen = rows(
+            &render_to_text(app, SCREEN.width, SCREEN.height),
+            usize::from(SCREEN.width),
+        );
         screen.truncate(usize::from(history.height));
         screen
     }

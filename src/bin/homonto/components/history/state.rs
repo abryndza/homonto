@@ -109,10 +109,9 @@ impl Widget for &mut History {
     fn render(self, area: Rect, buf: &mut Buffer) {
         self.layout.measure(&self.entries, area.width);
         // A taller screen can reach the newest row without any scrolling.
-        if self.anchor.is_some() && self.view().shows_newest_row(area) {
+        if self.view().draw(area, buf) {
             self.anchor = None;
         }
-        self.view().render(area, buf);
     }
 }
 
@@ -465,7 +464,10 @@ mod tests {
     const SMALL: Rect = Rect::new(0, 0, 30, 4);
 
     fn small_screen(history: &mut History) -> Vec<String> {
-        rows(&render_to_text(history, SMALL.width, SMALL.height), 30)
+        rows(
+            &render_to_text(history, SMALL.width, SMALL.height),
+            usize::from(SMALL.width),
+        )
     }
 
     /// "message 0", "message 1"…
