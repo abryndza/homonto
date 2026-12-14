@@ -1,10 +1,7 @@
-use std::borrow::Cow;
-
 use homonto::tool::ToolResult;
-use ratatui::{
-    style::{Style, Stylize},
-    text::{Line, Span},
-};
+use ratatui::{style::Stylize, text::Line};
+
+use crate::components::history::one_row::one_row;
 
 const ABORTED: &str = " aborted";
 
@@ -68,24 +65,4 @@ impl ToolCall {
             .map(|line| Line::from(vec!["  ".into(), line.red()]));
         [first].into_iter().chain(error).collect()
     }
-}
-
-/// The first line of `text`, cut to `width` columns. A `…` at the end says that there is more.
-fn one_row(text: &str, width: usize) -> Cow<'_, str> {
-    let line = text.lines().next().unwrap_or_default();
-    if line.len() == text.len() && Span::raw(line).width() <= width {
-        return line.into();
-    }
-
-    let mut columns = 1; // the `…`
-    let mut row: String = Span::raw(line)
-        .styled_graphemes(Style::default())
-        .map(|grapheme| grapheme.symbol)
-        .take_while(|symbol| {
-            columns += Span::raw(*symbol).width();
-            columns <= width
-        })
-        .collect();
-    row.push('…');
-    row.into()
 }

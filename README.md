@@ -16,6 +16,7 @@ and no "ą") to make it easier to type in a terminal.
 ## ✨ What works
 
 - 💬 Chat in a TUI with live response streaming.
+- 💭 While the model thinks, the title of its current thought shows below the chat.
 - 📖 The model reads files on its own with the `read` tool.
 - ⏳ A message sent while the model answers waits in a queue.
 - ✋ `Esc` stops the answer. If messages are queued, they are sent right away.

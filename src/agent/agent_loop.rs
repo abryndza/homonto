@@ -157,6 +157,9 @@ fn handle_model_event(
 ) {
     match event {
         ModelEvent::TextChunk(text) => send(events, AgentEvent::TextChunk(text)),
+        ModelEvent::ReasoningSummaryPartStarted => {
+            send(events, AgentEvent::ReasoningSummaryPartStarted);
+        }
         ModelEvent::ReasoningSummaryChunk(text) => {
             send(events, AgentEvent::ReasoningSummaryChunk(text));
         }

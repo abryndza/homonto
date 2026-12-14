@@ -7,6 +7,7 @@ use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 #[tokio::test]
 async fn a_user_message_gets_the_answer_as_events() {
     let mut agent = start(vec![Response::Streams(vec![
+        event(ModelEvent::ReasoningSummaryPartStarted),
         event(ModelEvent::ReasoningSummaryChunk("Thinking".to_owned())),
         event(ModelEvent::TextChunk("Hel".to_owned())),
         event(ModelEvent::TextChunk("lo".to_owned())),
@@ -23,6 +24,7 @@ async fn a_user_message_gets_the_answer_as_events() {
         events,
         [
             "sent Hi",
+            "reasoning part",
             "reasoning Thinking",
             "text Hel",
             "text lo",
