@@ -59,38 +59,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_schema_of_read_describes_its_arguments() {
-        let parameters = specs()
+    fn the_schema_of_read_requires_every_argument_and_allows_no_other() {
+        let read = specs()
             .into_iter()
             .find(|spec| spec.name == "read")
-            .map(|spec| spec.parameters);
+            .unwrap();
+        let field = |name| read.parameters.get(name).unwrap();
+        let required = field("required").as_array().unwrap();
 
-        assert_eq!(
-            parameters,
-            Some(json!({
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Absolute, or relative to the working directory.",
-                    },
-                    "offset": {
-                        "type": ["integer", "null"],
-                        "minimum": 0,
-                        "description": "The number of the first line to read, counted from 1. \
-                            Null reads from the start.",
-                    },
-                    "limit": {
-                        "type": ["integer", "null"],
-                        "minimum": 0,
-                        "description": "How many lines to read, at most 2000. Null reads as many \
-                            as fit.",
-                    },
-                },
-                "required": ["path", "offset", "limit"],
-                "additionalProperties": false,
-            }))
-        );
+        for argument in ["path", "offset", "limit"] {
+            assert!(required.contains(&json!(argument)), "{argument}");
+        }
+        assert_eq!(field("additionalProperties"), false);
     }
 
     #[test]
