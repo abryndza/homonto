@@ -21,12 +21,9 @@ Single-context: one `GLOSSARY.md` + `docs/adr/` in the root. See `docs/agents/do
 
 ### Reference code
 
-Two references:
+One reference, legacy: the previous version of homonto, on the `legacy` branch of this repo. Read it in place with `git show origin/legacy:<path>` and `git grep <pattern> origin/legacy`, without checking the branch out. Never commit to, merge or rebase onto it.
 
-- Codex: `.reference/codex` (shallow clone of `openai/codex`, gitignored; the Rust code is in `codex-rs/`). Read it with `grep` and partial reads. Never edit or build it.
-- legacy: the previous version of homonto, on the `legacy` branch of this repo. Read it in place with `git show origin/legacy:<path>` and `git grep <pattern> origin/legacy`, without checking the branch out. Never commit to, merge or rebase onto it.
-
-Reading either needs the user's explicit consent: ask first, read after a clear yes. Both show how a problem was solved; they are not a source for development. Write the new code from its spec and design, never copy or adapt code from them.
+Reading it needs the user's explicit consent: ask first, read after a clear yes. It shows how a problem was solved; it is not a source for development. Write the new code from its spec and design, never copy or adapt code from it.
 
 ### Seeing the terminal UI
 
