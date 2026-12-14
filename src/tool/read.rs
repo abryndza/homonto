@@ -36,6 +36,10 @@ impl ToolExecution for Read {
         format!("read {}", self.path.display())
     }
 
+    fn is_concurrency_safe(&self) -> bool {
+        true
+    }
+
     async fn execute(self: Box<Self>) -> ToolResult {
         match read_start(&self.path).await {
             Ok(text) => Ok(ToolOutput(text)),
@@ -94,6 +98,15 @@ mod tests {
         };
 
         assert_eq!(read.describe(), "read src/main.rs");
+    }
+
+    #[test]
+    fn files_can_be_read_at_the_same_time() {
+        let read = Read {
+            path: PathBuf::from("src/main.rs"),
+        };
+
+        assert!(read.is_concurrency_safe());
     }
 
     #[test]

@@ -14,7 +14,7 @@ pub fn specs() -> Vec<ToolSpec> {
     vec![spec::<Read>(Read::NAME, Read::DESCRIPTION)]
 }
 
-pub fn create(name: &str, arguments: Value) -> Result<Box<dyn ToolExecution>, ToolError> {
+pub fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, ToolError> {
     match name {
         Read::NAME => Ok(Box::new(parse::<Read>(arguments)?)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
@@ -40,9 +40,8 @@ fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpe
     }
 }
 
-fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T, ToolError> {
-    serde_json::from_value(arguments)
-        .map_err(|error| ToolError::InvalidArguments(error.to_string()))
+fn parse<T: DeserializeOwned>(arguments: &Value) -> Result<T, ToolError> {
+    T::deserialize(arguments).map_err(|error| ToolError::InvalidArguments(error.to_string()))
 }
 
 #[cfg(test)]
@@ -77,7 +76,7 @@ mod tests {
     #[test]
     fn every_tool_the_model_knows_can_be_created() {
         for spec in specs() {
-            let error = create(spec.name, json!({})).err();
+            let error = create(spec.name, &json!({})).err();
 
             assert!(
                 !matches!(error, Some(ToolError::UnknownTool(_))),
@@ -88,7 +87,7 @@ mod tests {
 
     #[test]
     fn a_read_call_becomes_an_execution_with_its_arguments() {
-        let execution = create("read", json!({"path": "src/main.rs"})).unwrap();
+        let execution = create("read", &json!({"path": "src/main.rs"})).unwrap();
 
         assert_eq!(execution.describe(), "read src/main.rs");
     }
@@ -96,27 +95,27 @@ mod tests {
     #[test]
     fn an_unknown_tool_is_an_error_that_names_it() {
         assert_eq!(
-            create("fly", json!({})).err(),
+            create("fly", &json!({})).err(),
             Some(ToolError::UnknownTool("fly".to_owned()))
         );
     }
 
     #[test]
     fn a_missing_argument_is_an_error() {
-        assert_invalid_arguments(json!({}));
+        assert_invalid_arguments(&json!({}));
     }
 
     #[test]
     fn an_unexpected_argument_is_an_error() {
-        assert_invalid_arguments(json!({"path": "src/main.rs", "limit": 10}));
+        assert_invalid_arguments(&json!({"path": "src/main.rs", "limit": 10}));
     }
 
     #[test]
     fn arguments_that_are_not_json_are_an_error() {
-        assert_invalid_arguments(json!("src/main.rs"));
+        assert_invalid_arguments(&json!("src/main.rs"));
     }
 
-    fn assert_invalid_arguments(arguments: Value) {
+    fn assert_invalid_arguments(arguments: &Value) {
         let error = create("read", arguments).err();
 
         assert!(
