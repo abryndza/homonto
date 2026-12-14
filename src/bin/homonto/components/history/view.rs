@@ -105,15 +105,7 @@ impl HistoryView<'_> {
         }
         wrapped(lines)
     }
-}
 
-impl Widget for HistoryView<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        self.draw(area, buf);
-    }
-}
-
-impl HistoryView<'_> {
     /// Draws from the bottom up: the footer, then the entries, newest first, until the area is
     /// full, then the end of the header in the rows left over. The rows below the screen are
     /// skipped. Only the entries on screen are wrapped. Returns whether the newest row is in
@@ -212,6 +204,12 @@ impl BottomUp {
 mod tests {
     use super::*;
     use crate::test_support::{render_to_text, rows};
+
+    impl Widget for HistoryView<'_> {
+        fn render(self, area: Rect, buf: &mut Buffer) {
+            self.draw(area, buf);
+        }
+    }
 
     #[test]
     fn shows_a_hint_when_empty() {
