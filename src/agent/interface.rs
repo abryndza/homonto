@@ -21,7 +21,8 @@ pub enum AgentEvent {
     /// Every queued message joined the conversation, in the order they were queued.
     QueuedMessagesSent,
     /// The model called a tool. `ToolCallFinished` with the same `call_id` follows, unless the
-    /// turn is cancelled or fails first.
+    /// response ends early: then `TurnCancelled`, `TurnFailed` or, after a steer,
+    /// `QueuedMessagesSent` comes instead.
     ToolCallStarted {
         call_id: String,
         /// Never shortened, may have many lines.

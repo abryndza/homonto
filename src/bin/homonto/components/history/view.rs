@@ -127,7 +127,7 @@ impl HistoryView<'_> {
             if free.is_full() {
                 break;
             }
-            free.draw(rows, || entry.paragraph(), buf);
+            free.draw(rows, || entry.paragraph(area.width), buf);
         }
         free.draw(height.header, || self.header(), buf);
 
