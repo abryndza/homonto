@@ -5,7 +5,6 @@ use tokio::sync::mpsc::{Receiver, UnboundedSender};
 use crate::agent::tools_orchestrator::{CreateTool, ToolsOrchestrator};
 use crate::agent::{AgentEvent, Command};
 use crate::provider::{ConversationItem, Effort, Input, ModelEvent, Provider, ProviderError};
-use crate::tool::tools_factory;
 
 pub(super) const MODEL: &str = "gpt-5-mini";
 pub(super) const EFFORT: Effort = Effort::Medium;
@@ -29,15 +28,6 @@ pub struct AgentLoop {
 
 impl AgentLoop {
     pub fn new(
-        provider: Box<dyn Provider>,
-        commands: Receiver<Command>,
-        events: UnboundedSender<AgentEvent>,
-    ) -> Self {
-        Self::with_tools(provider, tools_factory::create, commands, events)
-    }
-
-    /// Apart from `new`, so that tests can bring their own tools.
-    pub(super) fn with_tools(
         provider: Box<dyn Provider>,
         create_tool: CreateTool,
         commands: Receiver<Command>,

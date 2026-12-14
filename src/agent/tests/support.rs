@@ -27,7 +27,7 @@ pub(super) fn start(responses: Vec<Response>) -> Agent {
     )]
     let (event_tx, events) = mpsc::unbounded_channel();
     let task = tokio::spawn(
-        AgentLoop::with_tools(Box::new(provider), mock_tools::create, command_rx, event_tx).run(),
+        AgentLoop::new(Box::new(provider), mock_tools::create, command_rx, event_tx).run(),
     );
     Agent {
         commands,

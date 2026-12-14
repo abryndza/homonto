@@ -12,3 +12,4 @@ mod tools_orchestrator;
 
 pub use agent_loop::AgentLoop;
 pub use interface::{AgentEvent, Command};
+pub use tools_orchestrator::CreateTool;

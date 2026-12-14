@@ -5,6 +5,7 @@ use std::{env, io, path::Path};
 use homonto::{
     agent::{AgentEvent, AgentLoop, Command},
     provider::{ConfigError, ProviderKind, create_provider},
+    tool::tools_factory,
 };
 use tokio::sync::mpsc::{self, Sender, UnboundedReceiver};
 
@@ -31,7 +32,13 @@ impl Agent {
             reason = "the agent loop must not wait for the front end; the model's pace bounds it"
         )]
         let (event_sender, events) = mpsc::unbounded_channel();
-        tokio::spawn(AgentLoop::new(provider, command_receiver, event_sender).run());
+        let agent_loop = AgentLoop::new(
+            provider,
+            tools_factory::create,
+            command_receiver,
+            event_sender,
+        );
+        tokio::spawn(agent_loop.run());
 
         Ok(Self { commands, events })
     }

@@ -13,7 +13,7 @@ use crate::tool::{ToolError, ToolExecution, ToolResult};
 const ABORTED: &str = "aborted before the tool finished";
 
 /// Makes a tool call ready to run from the name of the tool and the arguments.
-pub(super) type CreateTool = fn(&str, &Value) -> Result<Box<dyn ToolExecution>, ToolError>;
+pub type CreateTool = fn(&str, &Value) -> Result<Box<dyn ToolExecution>, ToolError>;
 
 /// Runs the tools the model calls, batch after batch, and reports them to the front end. It holds
 /// the calls of one response: `take_answers` ends them and makes room for the next response.
