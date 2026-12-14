@@ -21,6 +21,7 @@ impl Entry {
             Self::Error(text) => text.lines().map(|line| Line::from(line.red())).collect(),
             Self::Cancelled => vec![Line::from("Cancelled".dark_gray())],
         };
+        // The blank line before the next entry. It counts as one of this entry's rows.
         lines.push(Line::default());
         Text::from(lines)
     }
