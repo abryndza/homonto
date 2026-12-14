@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::io::{self, BufRead, Read as _};
 
 /// How much of a file one page may have.
@@ -164,8 +163,7 @@ impl Page {
             output.push_str(line);
         }
 
-        // `from_utf8_lossy` makes a new text only when it had to replace something.
-        if matches!(text, Cow::Owned(_)) {
+        if str::from_utf8(&self.bytes).is_err() {
             push_note(
                 &mut output,
                 "the file is not valid UTF-8, \u{fffd} replaces the wrong bytes",
