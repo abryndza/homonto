@@ -7,20 +7,22 @@ use ratatui::{
 };
 
 use crate::components::history::{
+    anchor::Anchor,
     banner::Banner,
     entry::{Entry, user_message_lines, wrapped},
     layout::Layout,
 };
 
 /// Draws the history in an area and tells where its parts are there: the header (the
-/// banner), the entries, then the footer (the queued messages). The newest row is at the
-/// bottom; a history shorter than the area starts at its top.
+/// banner), the entries, then the footer (the queued messages). Without an anchor the newest
+/// row is at the bottom; a history shorter than the area starts at its top.
 pub(super) struct HistoryView<'a> {
     pub(super) banner: &'a Banner,
     pub(super) entries: &'a [Entry],
     /// Measured at the width of the area the view is drawn in.
     pub(super) layout: &'a Layout,
     pub(super) queued_messages: &'a [String],
+    pub(super) anchor: Option<Anchor>,
 }
 
 impl HistoryView<'_> {
@@ -32,9 +34,7 @@ impl HistoryView<'_> {
             return None;
         }
 
-        let height = self.height(area.width).total();
-        let rows_above_screen =
-            u16::try_from(height.saturating_sub(usize::from(area.height))).unwrap_or(u16::MAX);
+        let rows_above_screen = u16::try_from(self.top(area)).unwrap_or(u16::MAX);
         let horse = Banner::HORSE_AREA;
         let hidden_rows = rows_above_screen.saturating_sub(horse.y);
         let visible_rows = horse.height.saturating_sub(hidden_rows);
@@ -49,6 +49,30 @@ impl HistoryView<'_> {
             visible_rows,
         );
         Some(on_screen.intersection(area))
+    }
+
+    /// The first row of the history on screen.
+    pub(super) fn top(&self, area: Rect) -> usize {
+        self.top_of(self.height(area.width), area)
+    }
+
+    /// The anchor that puts row `top` at the top of the screen. `None` when the newest row is
+    /// in view from there.
+    pub(super) fn anchor_at(&self, top: usize, area: Rect) -> Option<Anchor> {
+        let height = self.height(area.width);
+        (top < height.last_top(area)).then(|| Anchor::at(top, height.header, self.layout))
+    }
+
+    pub(super) fn shows_newest_row(&self, area: Rect) -> bool {
+        let height = self.height(area.width);
+        self.top_of(height, area) == height.last_top(area)
+    }
+
+    fn top_of(&self, height: Height, area: Rect) -> usize {
+        let last_top = height.last_top(area);
+        self.anchor.map_or(last_top, |anchor| {
+            anchor.top(height.header, self.layout).min(last_top)
+        })
     }
 
     /// Rows of the whole history at `width`. The header and the footer are a few lines, so
@@ -87,8 +111,8 @@ impl HistoryView<'_> {
 
 impl Widget for HistoryView<'_> {
     /// From the bottom up: the footer, then the entries, newest first, until the area is
-    /// full, then the end of the header in the rows left over. Only the entries on screen
-    /// are wrapped.
+    /// full, then the end of the header in the rows left over. The rows below the screen are
+    /// skipped. Only the entries on screen are wrapped.
     fn render(self, area: Rect, buf: &mut Buffer) {
         let height = self.height(area.width);
         let used = fit(height.total(), area.height);
@@ -97,16 +121,17 @@ impl Widget for HistoryView<'_> {
                 height: used,
                 ..area
             },
+            rows_below: height.last_top(area) - self.top_of(height, area),
         };
 
-        free.draw(self.footer(), height.footer, buf);
+        free.draw(height.footer, || self.footer(), buf);
         for (entry, &rows) in self.entries.iter().zip(self.layout.rows()).rev() {
             if free.is_full() {
                 break;
             }
-            free.draw(entry.paragraph(), rows, buf);
+            free.draw(rows, || entry.paragraph(), buf);
         }
-        free.draw(self.header(), height.header, buf);
+        free.draw(height.header, || self.header(), buf);
     }
 }
 
@@ -127,11 +152,18 @@ impl Height {
     fn total(self) -> usize {
         self.header + self.entries + self.footer
     }
+
+    /// The first row on screen when the newest one is at the bottom of `area`.
+    fn last_top(self, area: Rect) -> usize {
+        self.total().saturating_sub(usize::from(area.height))
+    }
 }
 
 /// The part of an area not drawn yet. It shrinks from the bottom up.
 struct BottomUp {
     area: Rect,
+    /// Rows below the screen that are still to be skipped.
+    rows_below: usize,
 }
 
 impl BottomUp {
@@ -139,9 +171,22 @@ impl BottomUp {
         self.area.height == 0
     }
 
-    /// Draws the last rows of `paragraph`, which wraps to `rows` rows, at the bottom of the free
-    /// area. The rows that don't fit are the first ones.
-    fn draw(&mut self, paragraph: Paragraph<'_>, rows: usize, buf: &mut Buffer) {
+    /// Draws the last rows of a paragraph, which wraps to `rows` rows, at the bottom of the
+    /// free area. The rows that don't fit are the first ones. A paragraph below the screen
+    /// is not built.
+    fn draw<'a>(
+        &mut self,
+        rows: usize,
+        paragraph: impl FnOnce() -> Paragraph<'a>,
+        buf: &mut Buffer,
+    ) {
+        if rows <= self.rows_below {
+            self.rows_below -= rows;
+            return;
+        }
+
+        let rows = rows - self.rows_below;
+        self.rows_below = 0;
         let shown = fit(rows, self.area.height);
         self.area.height -= shown;
         let part = Rect {
@@ -151,7 +196,7 @@ impl BottomUp {
         };
         // `scroll` takes a `u16`; with more hidden rows than that, rows from the middle show.
         let hidden_rows = u16::try_from(rows - usize::from(shown)).unwrap_or(u16::MAX);
-        paragraph.scroll((hidden_rows, 0)).render(part, buf);
+        paragraph().scroll((hidden_rows, 0)).render(part, buf);
     }
 }
 
@@ -234,6 +279,7 @@ mod tests {
             entries: &entries,
             layout: &layout,
             queued_messages: &[],
+            anchor: None,
         };
 
         // Three lines of the answer and the blank one after it, as wide as the screen.
@@ -263,6 +309,7 @@ mod tests {
             entries: &entries,
             layout: &layout,
             queued_messages: &[],
+            anchor: None,
         })
     }
 }

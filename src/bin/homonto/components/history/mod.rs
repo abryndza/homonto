@@ -1,3 +1,4 @@
+mod anchor;
 mod banner;
 mod entry;
 mod layout;
