@@ -5,6 +5,8 @@ mod interface;
 #[cfg(test)]
 mod mock_provider;
 #[cfg(test)]
+mod mock_tools;
+#[cfg(test)]
 mod tests;
 #[cfg_attr(
     not(test),
