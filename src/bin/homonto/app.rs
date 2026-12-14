@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// How far one turn of the mouse wheel scrolls the history.
-const WHEEL_ROWS: usize = 2;
+const WHEEL_ROWS: usize = 1;
 
 /// What the event loop has to do after the app handled an input.
 #[derive(Debug, PartialEq, Eq)]
@@ -262,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_scrolls_the_history_by_two_rows() {
+    fn the_wheel_scrolls_the_history_by_one_row() {
         let mut app = app_with_messages(10);
         let newest = history_rows(&mut app);
 
@@ -270,8 +270,8 @@ mod tests {
         let older = history_rows(&mut app);
         handle(&mut app, Input::Scroll(Scroll::WheelDown));
 
-        assert_eq!(older.get(2), newest.first());
-        assert_eq!(older.get(3), newest.get(1));
+        assert_eq!(older.get(1), newest.first());
+        assert_eq!(older.get(2), newest.get(1));
         assert_eq!(history_rows(&mut app), newest);
     }
 
