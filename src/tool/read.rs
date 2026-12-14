@@ -8,7 +8,7 @@ use serde::Deserialize;
 use tokio::fs::{self, File};
 use tokio::task;
 
-use crate::tool::page::{MAX_LINES, ReadError, read_lines};
+use crate::tool::page::{PageSize, ReadError, read_lines};
 use crate::tool::{ToolError, ToolExecution, ToolOutput, ToolResult};
 
 /// Reads one page of a text file. The model sees the doc comments of the fields.
@@ -36,8 +36,8 @@ impl Read {
         }
         let file = File::open(&self.path).await?.into_std().await;
 
-        let (first_line, limit) = (self.first_line(), self.line_limit());
-        task::spawn_blocking(move || read_lines(BufReader::new(file), first_line, limit))
+        let (first_line, size) = (self.first_line(), self.page_size());
+        task::spawn_blocking(move || read_lines(BufReader::new(file), first_line, size))
             .await
             .unwrap_or_else(|error| panic::resume_unwind(error.into_panic()))
     }
@@ -48,10 +48,14 @@ impl Read {
         self.offset.unwrap_or_default().max(1)
     }
 
-    fn line_limit(&self) -> usize {
-        match self.limit {
-            None | Some(0) => MAX_LINES,
-            Some(limit) => limit.min(MAX_LINES),
+    fn page_size(&self) -> PageSize {
+        let lines = match self.limit {
+            None | Some(0) => PageSize::MAX.lines,
+            Some(limit) => limit.min(PageSize::MAX.lines),
+        };
+        PageSize {
+            lines,
+            ..PageSize::MAX
         }
     }
 }
@@ -86,12 +90,12 @@ mod tests {
         let (zero, unset) = (read(Some(0), Some(0)), read(None, None));
 
         assert_eq!(zero.first_line(), unset.first_line());
-        assert_eq!(zero.line_limit(), unset.line_limit());
+        assert_eq!(zero.page_size().lines, unset.page_size().lines);
     }
 
     #[test]
     fn a_limit_over_the_maximum_gives_the_maximum() {
-        assert_eq!(read(None, Some(5000)).line_limit(), 2000);
+        assert_eq!(read(None, Some(5000)).page_size().lines, 2000);
     }
 
     fn read(offset: Option<usize>, limit: Option<usize>) -> Read {

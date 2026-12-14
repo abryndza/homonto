@@ -1,9 +1,20 @@
 use std::borrow::Cow;
 use std::io::{self, BufRead, Read as _};
 
-pub(super) const MAX_LINES: usize = 2000;
-/// A file can have one huge line, which the line limit would let through.
-const MAX_BYTES: usize = 50 * 1024;
+/// How much of a file one page may have.
+#[derive(Clone, Copy)]
+pub(super) struct PageSize {
+    pub(super) lines: usize,
+    /// A file can have one huge line, which the line limit would let through.
+    pub(super) bytes: usize,
+}
+
+impl PageSize {
+    pub(super) const MAX: Self = Self {
+        lines: 2000,
+        bytes: 50 * 1024,
+    };
+}
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum ReadError {
@@ -23,9 +34,9 @@ pub(super) enum ReadError {
 pub(super) fn read_lines(
     file: impl BufRead,
     first_line: usize,
-    limit: usize,
+    size: PageSize,
 ) -> Result<String, ReadError> {
-    let page = read_page(file, first_line, limit)?;
+    let page = read_page(file, first_line, size)?;
 
     if page.bytes.contains(&0) {
         return Err(ReadError::Binary);
@@ -49,12 +60,12 @@ struct Line {
     is_cut: bool,
 }
 
-fn read_page(mut file: impl BufRead, first_line: usize, limit: usize) -> Result<Page, ReadError> {
+fn read_page(mut file: impl BufRead, first_line: usize, size: PageSize) -> Result<Page, ReadError> {
     go_to_line(&mut file, first_line)?;
 
     let mut page = Page::starting_at(first_line);
-    while let Some(line) = read_line(&mut file)? {
-        if page.is_full(limit) || !page.has_room_for(&line) {
+    while let Some(line) = read_line(&mut file, size.bytes)? {
+        if page.is_full(size) || !page.has_room_for(&line, size) {
             page.next_line = Some(page.first_line + page.line_count);
             break;
         }
@@ -90,21 +101,21 @@ fn skip_lines(file: &mut impl BufRead, count: usize) -> io::Result<usize> {
 
 /// Returns `None` at the end of the file. Of a line too long for a page it reads only the part that
 /// fits, so a huge line never gets into memory.
-fn read_line(file: &mut impl BufRead) -> io::Result<Option<Line>> {
+fn read_line(file: &mut impl BufRead, max_bytes: usize) -> io::Result<Option<Line>> {
     let mut bytes = Vec::new();
-    let with_newline = MAX_BYTES + 1; // the last `\n` doesn't count to the limit
+    let with_newline = max_bytes + 1; // the last `\n` doesn't count to the limit
     file.take(with_newline as u64)
         .read_until(b'\n', &mut bytes)?;
 
-    let is_cut = bytes.len() > MAX_BYTES && !bytes.ends_with(b"\n");
+    let is_cut = bytes.len() > max_bytes && !bytes.ends_with(b"\n");
     if is_cut {
-        cut_to_limit(&mut bytes);
+        cut_to_limit(&mut bytes, max_bytes);
     }
     Ok((!bytes.is_empty()).then_some(Line { bytes, is_cut }))
 }
 
-fn cut_to_limit(line: &mut Vec<u8>) {
-    line.truncate(MAX_BYTES);
+fn cut_to_limit(line: &mut Vec<u8>, max_bytes: usize) {
+    line.truncate(max_bytes);
     // The limit can fall inside a character: `error_len` is `None` only for such an end.
     let end = line
         .utf8_chunks()
@@ -128,13 +139,13 @@ impl Page {
         }
     }
 
-    fn is_full(&self, limit: usize) -> bool {
-        self.line_count == limit || self.bytes.len() >= MAX_BYTES || self.is_line_cut
+    fn is_full(&self, size: PageSize) -> bool {
+        self.line_count == size.lines || self.bytes.len() >= size.bytes || self.is_line_cut
     }
 
-    fn has_room_for(&self, line: &Line) -> bool {
+    fn has_room_for(&self, line: &Line, size: PageSize) -> bool {
         let text = line.bytes.strip_suffix(b"\n").unwrap_or(&line.bytes);
-        self.bytes.is_empty() || (!line.is_cut && self.bytes.len() + text.len() <= MAX_BYTES)
+        self.bytes.is_empty() || (!line.is_cut && self.bytes.len() + text.len() <= size.bytes)
     }
 
     fn push(&mut self, line: Line) {
@@ -188,14 +199,14 @@ mod tests {
     #[test]
     fn every_line_has_its_number() {
         assert_eq!(
-            read_lines("fn main() {\n\n}\n".as_bytes(), 1, MAX_LINES).unwrap(),
+            read_lines("fn main() {\n\n}\n".as_bytes(), 1, PageSize::MAX).unwrap(),
             "1: fn main() {\n2: \n3: }\n"
         );
     }
 
     #[test]
     fn a_page_has_the_asked_lines_and_says_where_the_next_one_starts() {
-        let output = read_lines("a\nb\nc\nd\n".as_bytes(), 2, 2).unwrap();
+        let output = read_lines("a\nb\nc\nd\n".as_bytes(), 2, lines(2)).unwrap();
 
         let (lines, note) = output.split_once('[').unwrap();
         assert_eq!(lines, "2: b\n3: c\n");
@@ -205,33 +216,33 @@ mod tests {
     #[test]
     fn the_last_page_has_no_note() {
         assert_eq!(
-            read_lines("a\nb\nc\nd".as_bytes(), 3, 2).unwrap(),
+            read_lines("a\nb\nc\nd".as_bytes(), 3, lines(2)).unwrap(),
             "3: c\n4: d"
         );
     }
 
     #[test]
     fn an_empty_file_gives_an_empty_output() {
-        assert_eq!(read_lines("".as_bytes(), 1, MAX_LINES).unwrap(), "");
+        assert_eq!(read_lines("".as_bytes(), 1, PageSize::MAX).unwrap(), "");
     }
 
     #[test]
     fn an_offset_past_the_end_is_an_error_with_the_number_of_lines() {
-        let error = read_lines("a\nb\n".as_bytes(), 3, MAX_LINES).unwrap_err();
+        let error = read_lines("a\nb\n".as_bytes(), 3, PageSize::MAX).unwrap_err();
 
         assert!(error.to_string().contains("2 lines"), "{error}");
     }
 
     #[test]
     fn an_offset_far_past_the_end_is_an_error_with_the_number_of_lines() {
-        let error = read_lines("a\nb".as_bytes(), usize::MAX, MAX_LINES).unwrap_err();
+        let error = read_lines("a\nb".as_bytes(), usize::MAX, PageSize::MAX).unwrap_err();
 
         assert!(error.to_string().contains("2 lines"), "{error}");
     }
 
     #[test]
     fn a_binary_file_is_an_error() {
-        let error = read_lines(b"\x7fELF\x02\0\0".as_slice(), 1, MAX_LINES).unwrap_err();
+        let error = read_lines(b"\x7fELF\x02\0\0".as_slice(), 1, PageSize::MAX).unwrap_err();
 
         assert!(error.to_string().contains("binary"), "{error}");
     }
@@ -240,7 +251,7 @@ mod tests {
     fn bytes_that_are_not_utf8_are_replaced_and_the_note_says_so() {
         let file = b"za\xbf\nport\n"; // `zaż` in ISO-8859-2
 
-        let output = read_lines(file.as_slice(), 1, MAX_LINES).unwrap();
+        let output = read_lines(file.as_slice(), 1, PageSize::MAX).unwrap();
 
         let (lines, note) = output.split_once('[').unwrap();
         assert_eq!(lines, "1: za\u{fffd}\n2: port\n");
@@ -251,7 +262,7 @@ mod tests {
     fn a_page_has_50_kb_of_the_file() {
         let line = "x".repeat(1023) + "\n";
 
-        let output = read_lines(line.repeat(60).as_bytes(), 1, MAX_LINES).unwrap();
+        let output = read_lines(line.repeat(60).as_bytes(), 1, PageSize::MAX).unwrap();
 
         assert!(output.contains("\n50: x"));
         assert!(!output.contains("\n51: x"));
@@ -259,53 +270,44 @@ mod tests {
 
     #[test]
     fn a_page_ends_before_the_line_that_does_not_fit() {
-        let line = "x".repeat(MAX_BYTES / 2) + "\n"; // two of them are just over the limit
-
-        let output = read_lines(line.repeat(3).as_bytes(), 1, MAX_LINES).unwrap();
+        let output = read_lines("aaa\nbbb\n".as_bytes(), 1, bytes(6)).unwrap();
 
         let (lines, note) = output.split_once('[').unwrap();
-        assert_eq!(lines, format!("1: {line}"));
+        assert_eq!(lines, "1: aaa\n");
         assert!(note.contains("offset 2"), "{note}");
     }
 
     #[test]
     fn a_line_longer_than_a_page_is_cut_between_characters_and_the_next_one_can_be_read() {
-        // `ą` takes two bytes, so after the `a` the byte limit falls inside one.
-        let file = format!("a{}\nnext\n", "ą".repeat(MAX_BYTES));
+        let file = "aąą\nnext\n"; // `ą` takes two bytes, so the limit falls inside the second one
 
-        let output = read_lines(file.as_bytes(), 1, MAX_LINES).unwrap();
+        let output = read_lines(file.as_bytes(), 1, bytes(4)).unwrap();
 
         let (line, notes) = output.split_once('\n').unwrap();
-        assert_eq!(line, format!("1: a{}", "ą".repeat(MAX_BYTES / 2 - 1)));
+        assert_eq!(line, "1: aą");
         assert!(notes.contains("line 1 is longer"), "{notes}");
         assert!(notes.contains("offset 2"), "{notes}");
         assert!(!notes.contains("UTF-8"), "{notes}");
         assert_eq!(
-            read_lines(file.as_bytes(), 2, MAX_LINES).unwrap(),
+            read_lines(file.as_bytes(), 2, bytes(4)).unwrap(),
             "2: next\n"
         );
     }
 
     #[test]
     fn a_long_line_is_cut_between_characters_also_after_a_wrong_byte() {
-        // `ą` takes two bytes, so after the wrong one the byte limit falls inside one.
-        let mut file = b"\xff".to_vec();
-        file.extend("ą".repeat(MAX_BYTES).bytes());
+        let file = b"\xff\xc4\x85\xc4\x85"; // a wrong byte and `ąą`
 
-        let output = read_lines(file.as_slice(), 1, MAX_LINES).unwrap();
+        let output = read_lines(file.as_slice(), 1, bytes(4)).unwrap();
 
-        let (line, _) = output.split_once('\n').unwrap();
-        assert!(line.ends_with('ą'));
-        assert_eq!(line.matches('\u{fffd}').count(), 1);
+        assert!(output.starts_with("1: \u{fffd}ą\n"), "{output}");
     }
 
     #[test]
     fn a_long_line_after_a_short_one_starts_the_next_page() {
-        // `ą` takes two bytes, so the long line is cut to one byte less than the limit. With the
-        // empty line it would then be just at the limit.
-        let file = format!("\na{}", "ą".repeat(MAX_BYTES));
-
-        let output = read_lines(file.as_bytes(), 1, MAX_LINES).unwrap();
+        // `ą` takes two bytes, so `aąą` is cut to three. With the empty line it would then be
+        // just at the limit.
+        let output = read_lines("\naąą".as_bytes(), 1, bytes(4)).unwrap();
 
         let (lines, note) = output.split_once('[').unwrap();
         assert_eq!(lines, "1: \n");
@@ -314,9 +316,7 @@ mod tests {
 
     #[test]
     fn a_long_line_at_the_end_of_the_file_has_no_next_offset() {
-        let file = "x".repeat(MAX_BYTES + 1);
-
-        let output = read_lines(file.as_bytes(), 1, MAX_LINES).unwrap();
+        let output = read_lines("xxxxx".as_bytes(), 1, bytes(4)).unwrap();
 
         assert!(output.contains("line 1 is longer"), "{output}");
         assert!(!output.contains("offset"), "{output}");
@@ -324,12 +324,24 @@ mod tests {
 
     #[test]
     fn a_line_that_fills_the_page_is_whole() {
-        let line = "x".repeat(MAX_BYTES) + "\n";
-
-        let output = read_lines((line.clone() + "next\n").as_bytes(), 1, MAX_LINES).unwrap();
+        let output = read_lines("xxxx\nnext\n".as_bytes(), 1, bytes(4)).unwrap();
 
         let (lines, note) = output.split_once('[').unwrap();
-        assert_eq!(lines, format!("1: {line}"));
+        assert_eq!(lines, "1: xxxx\n");
         assert!(note.contains("offset 2"), "{note}");
+    }
+
+    fn lines(lines: usize) -> PageSize {
+        PageSize {
+            lines,
+            ..PageSize::MAX
+        }
+    }
+
+    fn bytes(bytes: usize) -> PageSize {
+        PageSize {
+            bytes,
+            ..PageSize::MAX
+        }
     }
 }
