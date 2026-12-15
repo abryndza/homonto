@@ -89,7 +89,7 @@ pub(crate) enum LoadError {
 
     #[error("{name}: {source}")]
     Endpoint {
-        /// The setting or constant the URL came from.
+        /// What the URL is called in the error, e.g. its setting key or a label.
         name: &'static str,
         #[source]
         source: EndpointError,
