@@ -1,12 +1,13 @@
 use std::error::Error;
 
 use crate::api::ResponsesClient;
-use crate::provider::azure;
 use crate::provider::{ConversationItem, Provider, ToolSpec};
+use crate::provider::{azure, openai};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     Azure,
+    OpenAi,
 }
 
 /// Reads the provider's config each time, so it is called again with the same arguments
@@ -18,18 +19,19 @@ pub fn create_provider(
     tools: Vec<ToolSpec>,
     history: &[ConversationItem],
 ) -> Result<Box<dyn Provider>, ConfigError> {
-    match kind {
-        ProviderKind::Azure => {
-            let endpoint = azure::load().map_err(|source| ConfigError::new(kind, source))?;
-            Ok(Box::new(ResponsesClient::new(
-                client.clone(),
-                endpoint,
-                system_prompt,
-                tools,
-                history,
-            )))
-        }
+    let endpoint = match kind {
+        ProviderKind::Azure => azure::load(),
+        ProviderKind::OpenAi => openai::load(),
     }
+    .map_err(|source| ConfigError::new(kind, source))?;
+
+    Ok(Box::new(ResponsesClient::new(
+        client.clone(),
+        endpoint,
+        system_prompt,
+        tools,
+        history,
+    )))
 }
 
 /// The cause is boxed so that callers don't depend on the config errors of one provider.
