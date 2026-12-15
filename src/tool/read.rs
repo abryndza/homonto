@@ -7,7 +7,7 @@ use serde::Deserialize;
 use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 
-use crate::tool::{ToolError, ToolExecution, ToolOutput, ToolResult};
+use crate::tool::{PreparedExecution, ToolError, ToolExecution, ToolOutput, ToolResult};
 
 const MAX_LINES: usize = 2000;
 /// A file can have one huge line, which the line limit would let through.
@@ -40,6 +40,13 @@ impl ToolExecution for Read {
         true
     }
 
+    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
+        Ok(self)
+    }
+}
+
+#[async_trait]
+impl PreparedExecution for Read {
     async fn execute(self: Box<Self>) -> ToolResult {
         match read_start(&self.path).await {
             Ok(text) => Ok(ToolOutput(text)),
