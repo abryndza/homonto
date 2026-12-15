@@ -99,6 +99,7 @@ impl Agent {
 pub(in crate::agent) fn describe(event: &AgentEvent) -> String {
     match event {
         AgentEvent::TextChunk(text) => format!("text {text}"),
+        AgentEvent::ReasoningSummaryPartStarted => "reasoning part".to_owned(),
         AgentEvent::ReasoningSummaryChunk(text) => format!("reasoning {text}"),
         AgentEvent::UserMessageSent(text) => format!("sent {text}"),
         AgentEvent::UserMessageQueued(text) => format!("queued {text}"),

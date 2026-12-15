@@ -10,16 +10,19 @@ use ratatui::{
 };
 
 use crate::components::history::{
-    anchor::Anchor, banner::Banner, entry::Entry, layout::Layout, tool_call::ToolCall,
-    view::HistoryView,
+    anchor::Anchor, banner::Banner, entry::Entry, layout::Layout, thinking::Thinking,
+    tool_call::ToolCall, view::HistoryView,
 };
 
-/// The banner, the conversation, then the messages that wait to join it. Built only from the
+/// The banner, the conversation, what the model thinks about now, then the messages that wait to
+/// join the conversation. Built only from the
 /// agent loop's events, which say when a message waits and when it joins.
 #[derive(Default)]
 pub(crate) struct History {
     banner: Banner,
     entries: Vec<Entry>,
+    /// Set while the app waits for the model.
+    thinking: Option<Thinking>,
     queued_messages: Vec<String>,
     /// After changing an entry in place, call `layout.forget_from` for it.
     layout: Layout,
@@ -32,6 +35,7 @@ impl History {
         match event {
             AgentEvent::UserMessageSent(text) => {
                 self.entries.push(Entry::UserMessage(text));
+                self.thinking = Some(Thinking::default());
                 self.anchor = None;
             }
             AgentEvent::UserMessageQueued(text) => {
@@ -43,28 +47,40 @@ impl History {
                 self.abort_running_tool_calls();
                 let messages = self.queued_messages.drain(..);
                 self.entries.extend(messages.map(Entry::UserMessage));
+                self.thinking = Some(Thinking::default());
             }
-            AgentEvent::TextChunk(text) => self.push_text(text),
+            AgentEvent::ReasoningSummaryPartStarted => {
+                self.thinking.get_or_insert_default().start_part();
+            }
+            AgentEvent::ReasoningSummaryChunk(text) => {
+                self.thinking.get_or_insert_default().push_chunk(&text);
+            }
+            AgentEvent::TextChunk(text) => {
+                self.thinking = None;
+                self.push_text(text);
+            }
             AgentEvent::ToolCallStarted {
                 call_id,
                 description,
             } => {
-                let call = ToolCall::new(call_id, description);
-                self.entries.push(Entry::ToolCall(call));
+                self.start_tool_call(call_id, description);
             }
             AgentEvent::ToolCallFinished { call_id, result } => {
                 self.finish_tool_call(&call_id, result);
             }
+            AgentEvent::TurnDone => self.thinking = None,
             AgentEvent::TurnCancelled => {
+                self.thinking = None;
                 self.abort_running_tool_calls();
                 self.entries.push(Entry::Cancelled);
             }
             AgentEvent::TurnFailed(error) => {
+                self.thinking = None;
                 self.abort_running_tool_calls();
                 self.entries.push(Entry::Error(error.to_string()));
             }
-            // Nothing to show for these yet.
-            AgentEvent::ReasoningSummaryChunk(_) | AgentEvent::Usage(_) | AgentEvent::TurnDone => {}
+            // Nothing to show for it yet.
+            AgentEvent::Usage(_) => {}
         }
     }
 
@@ -77,11 +93,21 @@ impl History {
         }
     }
 
+    fn start_tool_call(&mut self, call_id: String, description: String) {
+        self.thinking = None;
+        let call = ToolCall::new(call_id, description);
+        self.entries.push(Entry::ToolCall(call));
+    }
+
     fn finish_tool_call(&mut self, call_id: &str, result: ToolResult) {
         let newest = tool_calls(&mut self.entries).rfind(|(_, call)| call.call_id() == call_id);
         if let Some((index, call)) = newest {
             call.finish(result);
             self.layout.forget_from(index);
+        }
+        // The results go to the model once every call has finished.
+        if !tool_calls(&mut self.entries).any(|(_, call)| call.is_running()) {
+            self.thinking = Some(Thinking::default());
         }
     }
 
@@ -123,10 +149,13 @@ impl History {
 
     pub(crate) fn advance_animations(&mut self, now: Instant) {
         self.banner.advance(now);
+        if let Some(thinking) = &mut self.thinking {
+            thinking.advance(now);
+        }
     }
 
     pub(crate) fn is_animating(&self) -> bool {
-        self.banner.is_playing()
+        self.banner.is_playing() || self.thinking.is_some()
     }
 
     fn view(&self) -> HistoryView<'_> {
@@ -134,6 +163,7 @@ impl History {
             banner: &self.banner,
             entries: &self.entries,
             layout: &self.layout,
+            thinking: self.thinking.as_ref(),
             queued_messages: &self.queued_messages,
             anchor: self.anchor,
         }
@@ -195,8 +225,8 @@ mod tests {
     #[test]
     fn clicking_where_the_horse_was_does_nothing_after_it_scrolled_away() {
         let mut history = History::default();
-        for number in 0..10 {
-            history.handle_agent_event(sent(&format!("message {number}")));
+        for event in messages(10) {
+            history.handle_agent_event(event);
         }
 
         history.click(HORSE, AREA, Instant::now());
@@ -244,7 +274,7 @@ mod tests {
 
     #[test]
     fn a_new_width_lays_the_history_out_again() {
-        let mut history = history_after([sent("one two three four")]);
+        let mut history = history_after([sent("one two three four"), AgentEvent::TurnDone]);
         render_to_text(&mut history, 30, 4);
 
         let screen = render_to_text(&mut history, 10, 4);
@@ -370,6 +400,7 @@ mod tests {
             call_id: "a".to_owned(),
             result: Err(ToolError::UnknownTool("fly".to_owned())),
         });
+        history.handle_agent_event(AgentEvent::TurnDone);
 
         assert_eq!(
             small_screen(&mut history),
@@ -430,6 +461,7 @@ mod tests {
             chunk("Let me check."),
             started("a", "read a/very/long/path/to/some/file.rs"),
             AgentEvent::QueuedMessagesSent,
+            AgentEvent::TurnDone,
         ]);
 
         assert_eq!(
@@ -454,6 +486,91 @@ mod tests {
 
         assert!(screen.contains("● read [2Jfile"));
         assert!(!screen.contains(char::is_control), "{screen:?}");
+    }
+
+    #[test]
+    fn the_model_thinks_below_the_message_until_something_comes() {
+        let ends = [
+            chunk("The answer."),
+            started("a", "read a"),
+            AgentEvent::TurnDone,
+            AgentEvent::TurnCancelled,
+            AgentEvent::TurnFailed(ProviderError::StreamClosed),
+        ];
+        for end in ends {
+            let mut history = history_after([sent("question")]);
+            assert_in_order(&mut history, &["› question", "Thinking…"]);
+
+            history.handle_agent_event(end);
+
+            assert!(!render(&mut history).contains("Thinking…"));
+            assert!(!history.is_animating());
+        }
+    }
+
+    #[test]
+    fn the_title_of_the_reasoning_shows_below_the_newest_entry() {
+        let mut history = history_after([
+            sent("question"),
+            chunk("Let me think."),
+            AgentEvent::ReasoningSummaryPartStarted,
+            reasoning("**Reading**\n\nFirst."),
+            AgentEvent::ReasoningSummaryPartStarted,
+            reasoning("**Answering**\n\nThen."),
+        ]);
+
+        assert_in_order(&mut history, &["Let me think.", "Answering"]);
+        assert!(!render(&mut history).contains("Reading"));
+    }
+
+    #[test]
+    fn the_model_thinks_again_once_every_tool_call_has_finished() {
+        let mut history = history_after([
+            started("a", "read a"),
+            started("b", "read b"),
+            finished("a"),
+        ]);
+        assert!(!render(&mut history).contains("Thinking…"));
+
+        history.handle_agent_event(finished("b"));
+
+        assert_in_order(&mut history, &["● read b", "Thinking…"]);
+    }
+
+    #[test]
+    fn the_model_thinks_again_after_the_queued_messages_join() {
+        let mut history = history_after([
+            sent("question"),
+            chunk("The ans"),
+            queued("more"),
+            AgentEvent::QueuedMessagesSent,
+        ]);
+
+        assert_in_order(&mut history, &["The ans", "› more", "Thinking…"]);
+    }
+
+    #[test]
+    fn queued_messages_stay_below_the_thinking() {
+        let mut history = history_after([sent("question"), queued("more")]);
+
+        assert_eq!(small_screen(&mut history), ["", "Queued", "› more", ""]);
+        assert_in_order(
+            &mut history,
+            &["› question", "Thinking…", "Queued", "› more"],
+        );
+    }
+
+    #[test]
+    fn the_spinner_turns_while_the_model_thinks() {
+        let mut history = history_after([sent("question")]);
+        let now = Instant::now();
+        history.advance_animations(now);
+        assert!(render(&mut history).contains("⠋ Thinking…"));
+
+        history.advance_animations(now + Duration::from_millis(100));
+
+        assert!(render(&mut history).contains("⠙ Thinking…"));
+        assert!(history.is_animating());
     }
 
     #[test]
@@ -559,6 +676,7 @@ mod tests {
         history.scroll_up(6, SMALL);
 
         history.handle_agent_event(sent("new"));
+        history.handle_agent_event(AgentEvent::TurnDone);
 
         assert_eq!(small_screen(&mut history), ["› message 9", "", "› new", ""]);
     }
@@ -591,6 +709,7 @@ mod tests {
             sent("one two three four"),
             sent("five six seven eight"),
             sent("nine ten eleven twelve"),
+            AgentEvent::TurnDone,
         ]);
         let wide = Rect::new(0, 0, 30, 2);
         history.scroll_up(2, wide);
@@ -606,6 +725,7 @@ mod tests {
             sent("one two three four five six"),
             sent("seven"),
             sent("eight"),
+            AgentEvent::TurnDone,
         ]);
         let narrow = Rect::new(0, 0, 8, 2);
         history.scroll_up(4, narrow);
@@ -657,8 +777,10 @@ mod tests {
     }
 
     /// "message 0", "message 1"…
+    /// Messages the model has already dealt with.
     fn messages(count: usize) -> impl Iterator<Item = AgentEvent> {
-        (0..count).map(|number| sent(&format!("message {number}")))
+        let messages = (0..count).map(|number| sent(&format!("message {number}")));
+        messages.chain([AgentEvent::TurnDone])
     }
 
     fn history_after(events: impl IntoIterator<Item = AgentEvent>) -> History {
@@ -675,6 +797,10 @@ mod tests {
 
     fn queued(message: &str) -> AgentEvent {
         AgentEvent::UserMessageQueued(message.to_owned())
+    }
+
+    fn reasoning(text: &str) -> AgentEvent {
+        AgentEvent::ReasoningSummaryChunk(text.to_owned())
     }
 
     fn chunk(text: &str) -> AgentEvent {

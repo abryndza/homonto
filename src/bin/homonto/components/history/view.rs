@@ -11,16 +11,18 @@ use crate::components::history::{
     banner::Banner,
     entry::{Entry, user_message_lines, wrapped},
     layout::Layout,
+    thinking::Thinking,
 };
 
 /// Draws the history in an area and tells where its parts are there: the header (the
-/// banner), the entries, then the footer (the queued messages). Without an anchor the newest
+/// banner), the entries, then the footer (what the model thinks about and the queued messages). Without an anchor the newest
 /// row is at the bottom; a history shorter than the area starts at its top.
 pub(super) struct HistoryView<'a> {
     pub(super) banner: &'a Banner,
     pub(super) entries: &'a [Entry],
     /// Measured at the width of the area the view is drawn in.
     pub(super) layout: &'a Layout,
+    pub(super) thinking: Option<&'a Thinking>,
     pub(super) queued_messages: &'a [String],
     pub(super) anchor: Option<Anchor>,
 }
@@ -79,7 +81,7 @@ impl HistoryView<'_> {
         Height {
             header: self.header().line_count(width),
             entries: self.layout.total_height(),
-            footer: self.footer().line_count(width),
+            footer: self.footer(width).line_count(width),
         }
     }
 
@@ -93,12 +95,17 @@ impl HistoryView<'_> {
         wrapped(lines)
     }
 
-    /// The messages that wait to join the conversation, each with a blank line after it.
-    fn footer(&self) -> Paragraph<'_> {
-        if self.queued_messages.is_empty() {
-            return Paragraph::default();
+    /// What the model thinks about, then the messages that wait to join the conversation. Each
+    /// has a blank line after it.
+    fn footer(&self, width: u16) -> Paragraph<'_> {
+        let mut lines = Vec::new();
+        if let Some(thinking) = self.thinking {
+            lines.push(thinking.line(width));
+            lines.push(Line::default());
         }
-        let mut lines = vec![Line::from("Queued".dark_gray())];
+        if !self.queued_messages.is_empty() {
+            lines.push(Line::from("Queued".dark_gray()));
+        }
         for text in self.queued_messages {
             lines.extend(user_message_lines(text));
             lines.push(Line::default());
@@ -122,7 +129,7 @@ impl HistoryView<'_> {
             rows_below: height.last_top(area) - top,
         };
 
-        free.draw(height.footer, || self.footer(), buf);
+        free.draw(height.footer, || self.footer(area.width), buf);
         for (entry, &rows) in self.entries.iter().zip(self.layout.rows()).rev() {
             if free.is_full() {
                 break;
@@ -284,6 +291,7 @@ mod tests {
             banner: &Banner::default(),
             entries: &entries,
             layout: &layout,
+            thinking: None,
             queued_messages: &[],
             anchor: None,
         };
@@ -314,6 +322,7 @@ mod tests {
             banner: &Banner::default(),
             entries: &entries,
             layout: &layout,
+            thinking: None,
             queued_messages: &[],
             anchor: None,
         })

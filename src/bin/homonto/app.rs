@@ -231,6 +231,7 @@ mod tests {
         for _ in 0..10 {
             app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
         }
+        app.handle_agent_event(AgentEvent::TurnDone);
 
         handle(&mut app, Input::Click(Position::new(6, 3)));
 
@@ -282,6 +283,7 @@ mod tests {
         for number in 0..count {
             app.handle_agent_event(AgentEvent::UserMessageSent(format!("message {number}")));
         }
+        app.handle_agent_event(AgentEvent::TurnDone);
         app
     }
 
