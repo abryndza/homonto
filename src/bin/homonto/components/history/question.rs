@@ -21,7 +21,7 @@ const GAP: &str = "   ";
 const NO: &str = "No (Esc)";
 
 /// With a text color of its own, because the one of a light terminal theme would be dark too.
-const PANEL: Style = Style::new().fg(Color::White).bg(Color::Indexed(238));
+const PANEL: Style = Style::new().fg(Color::White).bg(Color::Indexed(236));
 
 /// A permission request on the screen, until it has an answer. Dropping it refuses the call.
 pub(super) struct Question {
