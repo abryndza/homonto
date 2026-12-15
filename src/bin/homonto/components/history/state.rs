@@ -852,13 +852,34 @@ mod tests {
         let mut history = history_after(messages(10));
         let _answer = ask(&mut history, "edit README.md", long_preview());
 
-        // The description, a blank line, ten lines, a blank line and the buttons.
-        history.scroll_up(14 - 4, SMALL);
+        // The bar, the description, a blank line, ten lines, a blank line and the buttons.
+        history.scroll_up(15 - 4, SMALL);
 
         assert_eq!(
             small_screen(&mut history),
-            ["edit README.md", "", "line 0", "line 1"]
+            [&"▔".repeat(30), "edit README.md", "", "line 0"]
         );
+    }
+
+    #[test]
+    fn only_the_question_has_a_background() {
+        let mut history = history_after([started("a", "read a")]);
+        let _answer = ask(&mut history, "edit README.md", Preview::None);
+        let wide = Rect::new(0, 0, 30, 6);
+
+        let buffer = render_to_buffer(&mut history, wide);
+
+        // The tool call and its blank line, then the bar, the description, a blank line and the
+        // buttons.
+        let has_background: Vec<bool> = wide
+            .rows()
+            .map(|row| {
+                let colors: Vec<Color> = row.positions().map(|cell| buffer[cell].bg).collect();
+                assert!(colors.iter().all(|color| Some(color) == colors.first()));
+                colors.first() != Some(&Color::Reset)
+            })
+            .collect();
+        assert_eq!(has_background, [false, false, true, true, true, true]);
     }
 
     #[test]

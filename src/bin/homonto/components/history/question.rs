@@ -4,9 +4,13 @@ use homonto::{
     agent::{Answer, PermissionRequest},
     tool::Preview,
 };
-use ratatui::{style::Stylize, text::Line};
+use ratatui::{
+    style::{Color, Style, Stylize},
+    text::Line,
+    widgets::Paragraph,
+};
 
-use crate::terminal::Input;
+use crate::{components::history::entry::wrapped, terminal::Input};
 
 /// The user may still be typing when the question appears, and an Enter meant for the chat input
 /// must not approve anything.
@@ -15,6 +19,9 @@ const QUIET_BEFORE_ENTER: Duration = Duration::from_millis(500);
 const YES: &str = "Yes (Enter)";
 const GAP: &str = "   ";
 const NO: &str = "No (Esc)";
+
+/// With a text color of its own, because the one of a light terminal theme would be dark too.
+const PANEL: Style = Style::new().fg(Color::White).bg(Color::Indexed(238));
 
 /// A permission request on the screen, until it has an answer. Dropping it refuses the call.
 pub(super) struct Question {
@@ -33,15 +40,22 @@ impl Question {
         }
     }
 
-    /// The buttons are the last line.
-    pub(super) fn lines(&self) -> Vec<Line<'_>> {
-        let mut lines: Vec<Line> = self.request.description.lines().map(Line::from).collect();
+    /// For an area `width` columns wide. The buttons are the last line.
+    pub(super) fn paragraph(&self, width: u16) -> Paragraph<'_> {
+        let mut lines = vec![Line::from("▔".repeat(usize::from(width)).yellow())];
+        lines.extend(
+            self.request
+                .description
+                .lines()
+                .map(Line::from)
+                .map(Line::bold),
+        );
         lines.push(Line::default());
 
         push_preview(&mut lines, &self.request.preview);
 
         lines.push(Line::from(vec![YES.bold(), GAP.into(), NO.bold()]));
-        lines
+        wrapped(lines).style(PANEL)
     }
 
     /// The button at `column` of the line with the buttons.
@@ -98,9 +112,9 @@ fn push_preview<'a>(lines: &mut Vec<Line<'a>>, preview: &'a Preview) {
     let start = lines.len();
     match preview {
         Preview::Diff { before, after } => {
-            lines.push(Line::from("Old:".dark_gray()));
+            lines.push(Line::from("Old:".gray()));
             lines.extend(before.lines().map(Line::from));
-            lines.push(Line::from("New:".dark_gray()));
+            lines.push(Line::from("New:".gray()));
             lines.extend(after.lines().map(Line::from));
         }
         Preview::Plain(text) => lines.extend(text.lines().map(Line::from)),
@@ -118,7 +132,7 @@ mod tests {
     use tokio::sync::oneshot::Receiver;
 
     use super::*;
-    use crate::test_support::{key, permission_request};
+    use crate::test_support::{key, permission_request, render_to_text, rows};
 
     #[test]
     fn a_diff_shows_the_old_and_the_new_text() {
@@ -132,10 +146,10 @@ mod tests {
 
         let question = Question::new(request);
 
-        let lines: Vec<String> = question.lines().iter().map(Line::to_string).collect();
         assert_eq!(
-            lines,
+            screen(&question, 10),
             [
+                BAR,
                 "edit README.md",
                 "",
                 "Old:",
@@ -155,8 +169,10 @@ mod tests {
 
         let question = Question::new(request);
 
-        let lines: Vec<String> = question.lines().iter().map(Line::to_string).collect();
-        assert_eq!(lines, ["edit README.md", "", "Yes (Enter)   No (Esc)"]);
+        assert_eq!(
+            screen(&question, 4),
+            [BAR, "edit README.md", "", "Yes (Enter)   No (Esc)"]
+        );
     }
 
     #[test]
@@ -245,6 +261,14 @@ mod tests {
                 None,
             ]
         );
+    }
+
+    const WIDTH: u16 = 24;
+    const BAR: &str = "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔";
+
+    fn screen(question: &Question, height: u16) -> Vec<String> {
+        let screen = render_to_text(question.paragraph(WIDTH), WIDTH, height);
+        rows(&screen, usize::from(WIDTH))
     }
 
     /// The question, where its answer arrives, and when it was first drawn.

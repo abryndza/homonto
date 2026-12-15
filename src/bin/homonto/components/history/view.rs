@@ -17,8 +17,8 @@ use crate::components::history::{
 };
 
 /// Draws the history in an area and tells where its parts are there: the header (the
-/// banner), the entries, then the footer (what the model thinks about, the queued messages and
-/// the open question). Without an anchor the newest row is at the bottom; a history shorter than
+/// banner), the entries, the footer (what the model thinks about and the queued messages), then
+/// the open question. Without an anchor the newest row is at the bottom; a history shorter than
 /// the area starts at its top.
 pub(super) struct HistoryView<'a> {
     pub(super) banner: &'a Banner,
@@ -96,14 +96,17 @@ impl HistoryView<'_> {
         })
     }
 
-    /// Rows of the whole history at `width`. The header and the footer are wrapped on every call:
-    /// the header is a few lines, and a question with a preview of 500 lines takes 2 ms. The
-    /// entries' rows come from the layout.
+    /// Rows of the whole history at `width`. All but the entries are wrapped on every call: the
+    /// header and the footer are a few lines, and a question with a preview of 500 lines takes
+    /// 2 ms. The entries' rows come from the layout.
     fn height(&self, width: u16) -> Height {
         Height {
             header: self.header().line_count(width),
             entries: self.layout.total_height(),
             footer: self.footer(width).line_count(width),
+            question: self
+                .question
+                .map_or(0, |question| question.paragraph(width).line_count(width)),
         }
     }
 
@@ -117,8 +120,8 @@ impl HistoryView<'_> {
         wrapped(lines)
     }
 
-    /// What the model thinks about, then the messages that wait to join the conversation, each
-    /// with a blank line after it, then the question.
+    /// What the model thinks about, then the messages that wait to join the conversation. Each
+    /// has a blank line after it.
     fn footer(&self, width: u16) -> Paragraph<'_> {
         let mut lines = Vec::new();
         if let Some(thinking) = self.thinking {
@@ -132,16 +135,13 @@ impl HistoryView<'_> {
             lines.extend(user_message_lines(text));
             lines.push(Line::default());
         }
-        if let Some(question) = self.question {
-            lines.extend(question.lines());
-        }
         wrapped(lines)
     }
 
-    /// Draws from the bottom up: the footer, then the entries, newest first, until the area is
-    /// full, then the end of the header in the rows left over. The rows below the screen are
-    /// skipped. Only the entries on screen are wrapped. Returns whether the newest row is in
-    /// view.
+    /// Draws from the bottom up: the question, the footer, then the entries, newest first, until
+    /// the area is full, then the end of the header in the rows left over. The rows below the
+    /// screen are skipped. Only the entries on screen are wrapped. Returns whether the newest row
+    /// is in view.
     pub(super) fn draw(self, area: Rect, buf: &mut Buffer) -> bool {
         let height = self.height(area.width);
         let top = self.top_of(height, area);
@@ -154,6 +154,9 @@ impl HistoryView<'_> {
             rows_below: height.last_top(area) - top,
         };
 
+        if let Some(question) = self.question {
+            free.draw(height.question, || question.paragraph(area.width), buf);
+        }
         free.draw(height.footer, || self.footer(area.width), buf);
         for (entry, &rows) in self.entries.iter().zip(self.layout.rows()).rev() {
             if free.is_full() {
@@ -178,11 +181,12 @@ struct Height {
     header: usize,
     entries: usize,
     footer: usize,
+    question: usize,
 }
 
 impl Height {
     fn total(self) -> usize {
-        self.header + self.entries + self.footer
+        self.header + self.entries + self.footer + self.question
     }
 
     /// The first row on screen when the newest one is at the bottom of `area`.
