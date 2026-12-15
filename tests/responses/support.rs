@@ -1,9 +1,9 @@
-//! Helpers shared by the `ResponsesClient` tests.
+//! Helpers shared by the `ResponsesApi` tests.
 
 use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, Scenario};
 use futures_util::StreamExt;
-use homonto::api::ResponsesClient;
-use homonto::api::{Endpoint, Provider};
+use homonto::api::ResponsesApi;
+use homonto::api::{Api, Endpoint};
 use homonto::model::{Effort, Input, ModelEvent, ProviderError};
 use homonto::provider::azure;
 use homonto::tool::tools_factory;
@@ -14,18 +14,18 @@ pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeResponsesAp
     FakeResponsesApi::start(Scenario::new(replies)).expect("the fake server did not start")
 }
 
-pub(crate) fn provider(server: &FakeResponsesApi) -> ResponsesClient {
+pub(crate) fn provider(server: &FakeResponsesApi) -> ResponsesApi {
     provider_with_key(server, API_KEY)
 }
 
-pub(crate) fn provider_with_key(server: &FakeResponsesApi, api_key: &str) -> ResponsesClient {
+pub(crate) fn provider_with_key(server: &FakeResponsesApi, api_key: &str) -> ResponsesApi {
     let endpoint =
         azure::endpoint(server.url(), api_key.to_owned()).expect("the fake server has an http URL");
     client(endpoint)
 }
 
-pub(crate) fn client(endpoint: Endpoint) -> ResponsesClient {
-    ResponsesClient::new(
+pub(crate) fn client(endpoint: Endpoint) -> ResponsesApi {
+    ResponsesApi::new(
         reqwest::Client::new(),
         endpoint,
         "Be brief.".to_owned(),
@@ -37,7 +37,7 @@ pub(crate) fn client(endpoint: Endpoint) -> ResponsesClient {
 /// Pushes a user message and reads the whole stream: the events, then the error it ended
 /// with, if any.
 pub(crate) async fn answer(
-    provider: &mut ResponsesClient,
+    provider: &mut ResponsesApi,
     message: &str,
 ) -> (Vec<ModelEvent>, Option<ProviderError>) {
     provider.push(Input::UserMessage(message.to_owned()));

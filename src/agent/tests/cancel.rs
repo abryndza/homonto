@@ -4,7 +4,7 @@ use tokio::sync::Notify;
 
 use super::support::{completed, describe, event, start, usage};
 use crate::agent::Command;
-use crate::agent::mock_provider::{Response, Step};
+use crate::agent::mock_api::{Response, Step};
 use crate::model::{ConversationItem, ModelEvent};
 
 #[tokio::test]

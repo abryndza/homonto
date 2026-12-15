@@ -1,4 +1,4 @@
-//! `ResponsesClient` against fake-responses-api: how an HTTP error before the stream maps to a
+//! `ResponsesApi` against fake-responses-api: how an HTTP error before the stream maps to a
 //! `ProviderError`.
 
 use std::time::Duration;

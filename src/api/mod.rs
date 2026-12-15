@@ -6,5 +6,5 @@ mod responses;
 
 pub(crate) use endpoint::{Auth, join};
 pub use endpoint::{Endpoint, EndpointError};
-pub use interface::{ModelEvents, Provider};
-pub use responses::ResponsesClient;
+pub use interface::{Api, ModelEvents};
+pub use responses::ResponsesApi;

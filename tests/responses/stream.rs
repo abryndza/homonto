@@ -1,10 +1,10 @@
-//! `ResponsesClient` against fake-responses-api: what the server answers goes in, the events of the
+//! `ResponsesApi` against fake-responses-api: what the server answers goes in, the events of the
 //! stream come out.
 
 use crate::support::{MODEL, answer, provider, start};
 use fake_responses_api::{FakeResponsesApi, Reply, ResponseSteps, Step};
 use futures_util::StreamExt;
-use homonto::api::Provider;
+use homonto::api::Api;
 use homonto::model::{ConversationItem, Effort, Input, ModelEvent, ProviderError, Usage};
 use serde_json::{Value, json};
 

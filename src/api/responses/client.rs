@@ -12,14 +12,14 @@ use crate::api::responses::conversation::ResponsesConversation;
 use crate::api::responses::error::{http_error, retry_after};
 use crate::api::responses::events::map_event;
 use crate::api::responses::request::request_body;
-use crate::api::{ModelEvents, Provider};
+use crate::api::{Api, ModelEvents};
 use crate::model::{ConversationItem, Effort, Input, ModelEvent, ProviderError, ToolSpec};
 use crate::sse::SseParser;
 
 /// How long the model may send nothing before the response fails with `Timeout`.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
-pub struct ResponsesClient {
+pub struct ResponsesApi {
     client: reqwest::Client,
     endpoint: Endpoint,
     system_prompt: String,
@@ -27,8 +27,8 @@ pub struct ResponsesClient {
     conversation: ResponsesConversation,
 }
 
-impl ResponsesClient {
-    /// `client` is shared by every provider, so they reuse its open connections.
+impl ResponsesApi {
+    /// `client` is shared by every API, so they reuse its open connections.
     pub fn new(
         client: reqwest::Client,
         endpoint: Endpoint,
@@ -47,7 +47,7 @@ impl ResponsesClient {
 }
 
 #[async_trait]
-impl Provider for ResponsesClient {
+impl Api for ResponsesApi {
     fn push(&mut self, input: Input) {
         self.conversation.push(input);
     }

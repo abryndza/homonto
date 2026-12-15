@@ -1,7 +1,7 @@
 use std::error::Error;
 
-use crate::api::Provider;
-use crate::api::ResponsesClient;
+use crate::api::Api;
+use crate::api::ResponsesApi;
 use crate::model::{ConversationItem, ToolSpec};
 use crate::provider::{azure, openai};
 
@@ -19,14 +19,14 @@ pub fn create_provider(
     system_prompt: String,
     tools: Vec<ToolSpec>,
     history: &[ConversationItem],
-) -> Result<Box<dyn Provider>, ConfigError> {
+) -> Result<Box<dyn Api>, ConfigError> {
     let endpoint = match kind {
         ProviderKind::Azure => azure::load(),
         ProviderKind::OpenAi => openai::load(),
     }
     .map_err(|source| ConfigError::new(kind, source))?;
 
-    Ok(Box::new(ResponsesClient::new(
+    Ok(Box::new(ResponsesApi::new(
         client.clone(),
         endpoint,
         system_prompt,

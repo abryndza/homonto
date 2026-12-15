@@ -1,7 +1,7 @@
 use super::support::{completed, event, start, usage};
 use crate::agent::Command;
 use crate::agent::agent_loop::{EFFORT, MODEL};
-use crate::agent::mock_provider::{Response, Step};
+use crate::agent::mock_api::{Response, Step};
 use crate::model::{ConversationItem, ModelEvent, ProviderError};
 
 #[tokio::test]

@@ -6,10 +6,10 @@ use crate::model::{Effort, Input, ModelEvent, ProviderError};
 /// Keeps the conversation in the form its model service needs, so each request adds only
 /// what is new since the last one. The conversation is append-only.
 ///
-/// Every provider needs the tests in `tests/responses/tool_calls.rs`: the compiler can't check that the
+/// Every API needs the tests in `tests/responses/tool_calls.rs`: the compiler can't check that the
 /// arguments of a tool call were unpacked correctly.
 #[async_trait]
-pub trait Provider: Send {
+pub trait Api: Send {
     fn push(&mut self, input: Input);
 
     /// Sends the conversation with the model and effort given for this request only. `model`

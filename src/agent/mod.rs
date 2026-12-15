@@ -3,7 +3,7 @@
 mod agent_loop;
 mod interface;
 #[cfg(test)]
-mod mock_provider;
+mod mock_api;
 #[cfg(test)]
 mod mock_tools;
 #[cfg(test)]

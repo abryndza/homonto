@@ -4,7 +4,7 @@ use tokio::sync::mpsc::{Receiver, UnboundedSender};
 
 use crate::agent::tools_orchestrator::{CreateTool, ToolsOrchestrator};
 use crate::agent::{AgentEvent, Command};
-use crate::api::Provider;
+use crate::api::Api;
 use crate::model::{ConversationItem, Effort, Input, ModelEvent, ProviderError};
 
 pub(super) const MODEL: &str = "gpt-5-mini";
@@ -21,7 +21,7 @@ enum RequestEnd {
 
 /// Lives for the whole program. The caller creates the channels and the task.
 pub struct AgentLoop {
-    provider: Box<dyn Provider>,
+    provider: Box<dyn Api>,
     tools: ToolsOrchestrator,
     commands: Receiver<Command>,
     events: UnboundedSender<AgentEvent>,
@@ -29,7 +29,7 @@ pub struct AgentLoop {
 
 impl AgentLoop {
     pub fn new(
-        provider: Box<dyn Provider>,
+        provider: Box<dyn Api>,
         create_tool: CreateTool,
         commands: Receiver<Command>,
         events: UnboundedSender<AgentEvent>,

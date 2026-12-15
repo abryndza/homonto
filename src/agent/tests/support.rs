@@ -3,11 +3,11 @@ use tokio::sync::mpsc::{self, Sender, UnboundedReceiver};
 use tokio::task::JoinHandle;
 use tokio::time::{Duration, timeout};
 
-use crate::agent::mock_provider::{MockProvider, Request, Requests, Response, Step};
+use crate::agent::mock_api::{MockApi, Request, Requests, Response, Step};
 use crate::agent::{AgentEvent, AgentLoop, Command, mock_tools};
 use crate::model::{ConversationItem, ModelEvent, Usage};
 
-/// An agent loop running in a task, with the mock provider behind it.
+/// An agent loop running in a task, with the mock API behind it.
 pub(super) struct Agent {
     commands: Sender<Command>,
     events: UnboundedReceiver<AgentEvent>,
@@ -15,11 +15,11 @@ pub(super) struct Agent {
     task: JoinHandle<()>,
 }
 
-/// Pauses the clock: it moves on only when the agent loop and the mock provider have nothing
+/// Pauses the clock: it moves on only when the agent loop and the mock API have nothing
 /// left to do. So the timeouts below fire only when the loop is really stuck.
 pub(super) fn start(responses: Vec<Response>) -> Agent {
     tokio::time::pause();
-    let (provider, requests) = MockProvider::new(responses);
+    let (provider, requests) = MockApi::new(responses);
     let (commands, command_rx) = mpsc::channel(32);
     #[expect(
         clippy::disallowed_methods,

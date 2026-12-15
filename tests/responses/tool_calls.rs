@@ -1,4 +1,4 @@
-//! What every provider has to get right about tool calls: `arguments` is the JSON object the model
+//! What every API has to get right about tool calls: `arguments` is the JSON object the model
 //! meant, whatever form its API uses. A new provider needs the same four tests.
 
 use fake_responses_api::{FakeResponsesApi, Reply, ResponseSteps, StatusCode};

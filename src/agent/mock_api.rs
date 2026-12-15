@@ -10,7 +10,7 @@ use futures_util::StreamExt;
 use futures_util::stream;
 use tokio::sync::Notify;
 
-use crate::api::{ModelEvents, Provider};
+use crate::api::{Api, ModelEvents};
 use crate::model::{ConversationItem, Effort, Input, ModelEvent, ProviderError};
 
 /// One step of a scripted response.
@@ -43,13 +43,13 @@ pub(super) struct Request {
 /// Lets a test read the requests after the provider moved into the agent loop.
 pub(super) type Requests = Arc<Mutex<Vec<Request>>>;
 
-pub(super) struct MockProvider {
+pub(super) struct MockApi {
     responses: IntoIter<Response>,
     conversation: Vec<ConversationItem>,
     requests: Requests,
 }
 
-impl MockProvider {
+impl MockApi {
     /// Answers the requests with `responses`, one per request, in order.
     pub(super) fn new(responses: Vec<Response>) -> (Self, Requests) {
         let requests = Requests::default();
@@ -63,7 +63,7 @@ impl MockProvider {
 }
 
 #[async_trait]
-impl Provider for MockProvider {
+impl Api for MockApi {
     fn push(&mut self, input: Input) {
         self.conversation.push(match input {
             Input::UserMessage(text) => ConversationItem::User { text },

@@ -1,4 +1,4 @@
-//! `ResponsesClient` against fake-responses-api through the endpoint of each provider other
+//! `ResponsesApi` against fake-responses-api through the endpoint of each provider other
 //! than Azure, which the other tests use: the request reaches the host's path with the key
 //! where that host expects it.
 

@@ -1,4 +1,4 @@
-//! The agent loop against the mock provider, one file per area of behaviour.
+//! The agent loop against the mock API, one file per area of behaviour.
 
 mod cancel;
 mod queue;

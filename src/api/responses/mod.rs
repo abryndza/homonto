@@ -7,4 +7,4 @@ mod error;
 mod events;
 mod request;
 
-pub use client::ResponsesClient;
+pub use client::ResponsesApi;
