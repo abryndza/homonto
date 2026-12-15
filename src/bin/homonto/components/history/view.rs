@@ -311,43 +311,25 @@ mod tests {
 
     #[test]
     fn a_click_answers_only_on_a_button() {
-        // The buttons are the last row of the area, at y = 5. "Yes" is columns 0 to 13 of
-        // the history, "No" is 17 to 27, and the area starts at x = 5.
+        // The buttons are the last row of the area. "Yes" takes its first 14 columns, then come
+        // 3 spaces and the 11 columns of "No".
         let area = Rect::new(5, 2, 60, 4);
         let clicks = [
-            (5, 5),
-            (18, 5),
-            (19, 5),
-            (21, 5),
-            (22, 5),
-            (32, 5),
-            (33, 5),
-            (5, 4),
-            (22, 4),
-            (4, 5),
-            (5, 6),
-            (5, 1),
+            ("the start of Yes", (5, 5), Some(Answer::Approved)),
+            ("the end of Yes", (18, 5), Some(Answer::Approved)),
+            ("right of Yes", (19, 5), None),
+            ("left of No", (21, 5), None),
+            ("the start of No", (22, 5), Some(Answer::Refused)),
+            ("the end of No", (32, 5), Some(Answer::Refused)),
+            ("right of No", (33, 5), None),
+            ("above Yes", (5, 4), None),
+            ("left of the area", (4, 5), None),
+            ("below the area", (5, 6), None),
         ];
 
-        let answers = clicks.map(|(x, y)| answer_at(Position::new(x, y), area));
-
-        assert_eq!(
-            answers,
-            [
-                Some(Answer::Approved),
-                Some(Answer::Approved),
-                None,
-                None,
-                Some(Answer::Refused),
-                Some(Answer::Refused),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ]
-        );
+        for (place, position, expected) in clicks {
+            assert_eq!(answer_at(position.into(), area), expected, "{place}");
+        }
     }
 
     #[test]

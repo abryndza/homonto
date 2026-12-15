@@ -189,10 +189,13 @@ mod tests {
 
         let question = question
             .handle(&letter, drawn + milliseconds(400))
-            .and_then(|question| question.handle(&Input::Submit, drawn + milliseconds(800)));
-
-        assert!(question.is_some());
+            .and_then(|question| question.handle(&Input::Submit, drawn + milliseconds(800)))
+            .expect("the letter started the wait over");
         assert!(answer.try_recv().is_err());
+
+        let question = question.handle(&Input::Submit, drawn + milliseconds(1300));
+        assert!(question.is_none());
+        assert_eq!(answer.try_recv(), Ok(Answer::Approved));
     }
 
     #[test]
