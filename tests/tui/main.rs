@@ -1,4 +1,5 @@
 mod agent;
+mod permissions;
 mod start;
 mod support;
 

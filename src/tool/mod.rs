@@ -1,5 +1,6 @@
 //! The tools the model can call.
 
+mod edit;
 mod interface;
 mod read;
 pub mod tools_factory;

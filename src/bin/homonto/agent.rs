@@ -87,9 +87,10 @@ Operating system: {}
 Working directory: {}
 
 Help the user with software engineering tasks. Keep answers short and clear.
-Use your tools to look at files yourself instead of asking for their content. You cannot change \
-         files or run commands yet: show the user what to change, or ask them to run the command \
-         and paste its output.",
+Use your tools to look at files yourself instead of asking for their content, and to edit \
+         them. The user approves each edit before it happens. You cannot create files or run \
+         commands yet: show the user what to create, or ask them to run the command and paste its \
+         output.",
         env::consts::OS,
         directory.display(),
     )

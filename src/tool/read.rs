@@ -58,11 +58,7 @@ impl PreparedExecution for Read {
     async fn execute(self: Box<Self>) -> ToolResult {
         match read_start(&self.path).await {
             Ok(text) => Ok(ToolOutput(text)),
-            Err(error) => Err(ToolError::Failed(format!(
-                "{}: {}",
-                self.path.display(),
-                error.kind()
-            ))),
+            Err(error) => Err(ToolError::file(&self.path, &error)),
         }
     }
 }

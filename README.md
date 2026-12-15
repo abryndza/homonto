@@ -3,8 +3,8 @@
 An agent harness for LLMs in Rust: a terminal chat where the model will use
 tools on its own (files, search, bash) under a permission system.
 
-A course project, work in progress: the model can read files on its own,
-the other tools are still to come.
+A course project, work in progress: the model can read files on its own and
+edit them with your approval, the other tools are still to come.
 
 ## 📛 Name
 
@@ -18,14 +18,16 @@ and no "ą") to make it easier to type in a terminal.
 - 💬 Chat in a TUI with live response streaming.
 - 💭 While the model thinks, the title of its current thought shows below the chat.
 - 📖 The model reads files on its own with the `read` tool.
+- ✏️ It changes existing files with the `edit` tool, but only after your approval: a
+  question shows the change, `Enter` or a click on "Yes" allows it, `Esc` or "No" refuses.
 - ⏳ A message sent while the model answers waits in a queue.
 - ✋ `Esc` stops the answer. If messages are queued, they are sent right away.
 - 📜 The history scrolls with the mouse wheel, `PageUp` and `PageDown`.
 
 ## 🚧 Planned
 
-- 🛠️ More tools: `write`, `edit`, `glob`, `grep`, `bash`.
-- 🔐 Writing and running commands need your approval. Reading does not.
+- 🛠️ More tools: `write`, `glob`, `grep`, `bash`.
+- 🔐 Creating files and running commands will need your approval too. Reading does not.
 - 🧠 Safe bash commands (e.g. `ls`, `git status`) are recognized
   automatically and do not ask for approval.
 

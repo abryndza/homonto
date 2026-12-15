@@ -93,6 +93,13 @@ impl Tui {
             .unwrap_or_else(|error| panic!("{text:?} never showed up: {error}\n{}", self.screen()));
     }
 
+    pub(crate) fn wait_until_gone(&self, text: &str) {
+        self.session
+            .get_by_text(text)
+            .wait_hidden(Some(TIMEOUT_MS))
+            .unwrap_or_else(|error| panic!("{text:?} is still there: {error}\n{}", self.screen()));
+    }
+
     /// Waits until the model has got `count` requests and returns them, oldest first.
     #[expect(
         clippy::disallowed_methods,
