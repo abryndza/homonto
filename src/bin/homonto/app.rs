@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use homonto::agent::AgentEvent;
+use homonto::agent::{AgentEvent, PermissionRequest};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Layout, Position, Rect},
@@ -35,21 +35,41 @@ impl App {
     pub(crate) fn handle(&mut self, input: Input, screen: Rect, now: Instant) -> Option<Effect> {
         match input {
             Input::Interrupt => return Some(self.interrupt()),
+            Input::Click(position) => self.click(position, screen, now),
+            Input::Scroll(scroll) => self.scroll(scroll, screen),
+            // The redraw that follows every input is enough.
+            Input::Resize => {}
+            // An open question takes the rest of the input.
+            input if self.has_question() => self.history.handle_question_input(&input, now),
             Input::Submit => return self.submit(),
             Input::Cancel => return Some(Effect::Cancel),
             Input::InsertNewline => self.chat_input.insert_newline(),
             Input::Key(key) => self.chat_input.handle_key(key),
             Input::Paste(text) => self.chat_input.insert_text(&text),
-            Input::Click(position) => self.click(position, screen, now),
-            Input::Scroll(scroll) => self.scroll(scroll, screen),
-            // The redraw that follows every input is enough.
-            Input::Resize => {}
         }
         None
     }
 
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
         self.history.handle_agent_event(event);
+    }
+
+    pub(crate) fn open_question(&mut self, request: PermissionRequest) {
+        self.history.open_question(request);
+    }
+
+    pub(crate) fn has_question(&self) -> bool {
+        self.history.has_question()
+    }
+
+    /// Finishes when nobody waits for the answer to the open question any more, never without a
+    /// question. Dropping the future loses nothing.
+    pub(crate) async fn question_abandoned(&mut self) {
+        self.history.question_abandoned().await;
+    }
+
+    pub(crate) fn close_question(&mut self) {
+        self.history.close_question();
     }
 
     pub(crate) fn advance_animations(&mut self, now: Instant) {
@@ -108,10 +128,17 @@ impl Widget for &mut App {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use crossterm::event::KeyCode;
+    use futures_util::FutureExt;
+    use homonto::{agent::Answer, tool::Preview};
+    use tokio::sync::oneshot::Receiver;
 
     use super::*;
-    use crate::test_support::{render_to_buffer, render_to_text, rows, shift, type_text};
+    use crate::test_support::{
+        permission_request, render_to_buffer, render_to_text, rows, shift, type_text,
+    };
 
     #[test]
     fn chat_input_sits_below_history() {
@@ -274,6 +301,71 @@ mod tests {
         assert_eq!(older.get(1), newest.first());
         assert_eq!(older.get(2), newest.get(1));
         assert_eq!(history_rows(&mut app), newest);
+    }
+
+    #[test]
+    fn enter_on_a_question_does_not_send_the_typed_message() {
+        let mut app = App::default();
+        type_hello(&mut app);
+        let (mut answer, drawn) = ask(&mut app);
+
+        let effect = app.handle(Input::Submit, SCREEN, drawn + Duration::from_millis(500));
+
+        assert_eq!(effect, None);
+        assert_eq!(answer.try_recv(), Ok(Answer::Approved));
+        assert!(render(&mut app).contains("Hello"));
+    }
+
+    #[test]
+    fn escape_on_a_question_does_not_cancel_the_turn() {
+        let mut app = App::default();
+        let (mut answer, _) = ask(&mut app);
+
+        let effect = handle(&mut app, Input::Cancel);
+
+        assert_eq!(effect, None);
+        assert_eq!(answer.try_recv(), Ok(Answer::Refused));
+    }
+
+    #[test]
+    fn letters_do_not_reach_the_chat_input_during_a_question() {
+        let mut app = App::default();
+        let (_answer, _) = ask(&mut app);
+
+        type_hello(&mut app);
+
+        assert!(!render(&mut app).contains("Hello"));
+    }
+
+    #[test]
+    fn interrupt_quits_during_a_question() {
+        let mut app = App::default();
+        let (_answer, _) = ask(&mut app);
+
+        assert_eq!(handle(&mut app, Input::Interrupt), Some(Effect::Quit));
+    }
+
+    #[test]
+    fn a_question_nobody_waits_for_is_closed() {
+        let mut app = App::default();
+        assert!(app.question_abandoned().now_or_never().is_none());
+
+        let (answer, _) = ask(&mut app);
+        assert!(app.question_abandoned().now_or_never().is_none());
+
+        drop(answer);
+        assert!(app.question_abandoned().now_or_never().is_some());
+        app.close_question();
+        assert!(!render(&mut app).contains("Yes (Enter)"));
+    }
+
+    /// Opens a question and draws it. Returns where its answer arrives, and when it was drawn.
+    fn ask(app: &mut App) -> (Receiver<Answer>, Instant) {
+        let (request, answer) = permission_request("edit README.md", Preview::None);
+        app.open_question(request);
+        let drawn = Instant::now();
+        app.advance_animations(drawn);
+        (answer, drawn)
     }
 
     const SCREEN: Rect = Rect::new(0, 0, 60, 12);

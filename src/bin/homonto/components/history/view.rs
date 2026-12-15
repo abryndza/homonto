@@ -1,6 +1,7 @@
+use homonto::agent::Answer;
 use ratatui::{
     buffer::Buffer,
-    layout::Rect,
+    layout::{Position, Rect},
     style::Stylize,
     text::Line,
     widgets::{Paragraph, Widget},
@@ -11,12 +12,14 @@ use crate::components::history::{
     banner::Banner,
     entry::{Entry, user_message_lines, wrapped},
     layout::Layout,
+    question::Question,
     thinking::Thinking,
 };
 
 /// Draws the history in an area and tells where its parts are there: the header (the
-/// banner), the entries, then the footer (what the model thinks about and the queued messages). Without an anchor the newest
-/// row is at the bottom; a history shorter than the area starts at its top.
+/// banner), the entries, the footer (what the model thinks about and the queued messages), then
+/// the open question. Without an anchor the newest row is at the bottom; a history shorter than
+/// the area starts at its top.
 pub(super) struct HistoryView<'a> {
     pub(super) banner: &'a Banner,
     pub(super) entries: &'a [Entry],
@@ -24,6 +27,7 @@ pub(super) struct HistoryView<'a> {
     pub(super) layout: &'a Layout,
     pub(super) thinking: Option<&'a Thinking>,
     pub(super) queued_messages: &'a [String],
+    pub(super) question: Option<&'a Question>,
     pub(super) anchor: Option<Anchor>,
 }
 
@@ -53,6 +57,21 @@ impl HistoryView<'_> {
         Some(on_screen.intersection(area))
     }
 
+    /// The answer of the button at `position` when the history is drawn in `area`. `None` when
+    /// `area` is so narrow that the buttons wrap.
+    pub(super) fn answer_at(&self, position: Position, area: Rect) -> Option<Answer> {
+        self.question?;
+        if !area.contains(position) {
+            return None;
+        }
+
+        let height = self.height(area.width);
+        let clicked_row = self.top_of(height, area) + usize::from(position.y - area.y);
+        // The question is the last part of the history.
+        let rows_below = height.total().checked_sub(clicked_row + 1)?;
+        Question::button_at(position.x - area.x, rows_below, area.width)
+    }
+
     /// The first row of the history on screen.
     pub(super) fn top(&self, area: Rect) -> usize {
         self.top_of(self.height(area.width), area)
@@ -75,13 +94,15 @@ impl HistoryView<'_> {
         })
     }
 
-    /// Rows of the whole history at `width`. The header and the footer are a few lines, so
-    /// they are wrapped on every call; the entries' rows come from the layout.
+    /// Rows of the whole history at `width`. All but the entries are wrapped on every call: the
+    /// header and the footer are a few lines, and a question with a diff of 1000 lines takes
+    /// 3 ms. The entries' rows come from the layout.
     fn height(&self, width: u16) -> Height {
         Height {
             header: self.header().line_count(width),
             entries: self.layout.total_height(),
             footer: self.footer(width).line_count(width),
+            question: self.question.map_or(0, |question| question.height(width)),
         }
     }
 
@@ -113,10 +134,10 @@ impl HistoryView<'_> {
         wrapped(lines)
     }
 
-    /// Draws from the bottom up: the footer, then the entries, newest first, until the area is
-    /// full, then the end of the header in the rows left over. The rows below the screen are
-    /// skipped. Only the entries on screen are wrapped. Returns whether the newest row is in
-    /// view.
+    /// Draws from the bottom up: the question, the footer, then the entries, newest first, until
+    /// the area is full, then the end of the header in the rows left over. The rows below the
+    /// screen are skipped. Only the entries on screen are wrapped. Returns whether the newest row
+    /// is in view.
     pub(super) fn draw(self, area: Rect, buf: &mut Buffer) -> bool {
         let height = self.height(area.width);
         let top = self.top_of(height, area);
@@ -129,6 +150,9 @@ impl HistoryView<'_> {
             rows_below: height.last_top(area) - top,
         };
 
+        if let Some(question) = self.question {
+            free.draw(height.question, || question.paragraph(), buf);
+        }
         free.draw(height.footer, || self.footer(area.width), buf);
         for (entry, &rows) in self.entries.iter().zip(self.layout.rows()).rev() {
             if free.is_full() {
@@ -153,11 +177,12 @@ struct Height {
     header: usize,
     entries: usize,
     footer: usize,
+    question: usize,
 }
 
 impl Height {
     fn total(self) -> usize {
-        self.header + self.entries + self.footer
+        self.header + self.entries + self.footer + self.question
     }
 
     /// The first row on screen when the newest one is at the bottom of `area`.
@@ -209,8 +234,10 @@ impl BottomUp {
 
 #[cfg(test)]
 mod tests {
+    use homonto::tool::Preview;
+
     use super::*;
-    use crate::test_support::{render_to_text, rows};
+    use crate::test_support::{permission_request, render_to_text, rows};
 
     impl Widget for HistoryView<'_> {
         fn render(self, area: Rect, buf: &mut Buffer) {
@@ -283,6 +310,47 @@ mod tests {
     }
 
     #[test]
+    fn a_click_answers_only_on_a_button() {
+        // The buttons are the last row but one of the area. After a margin of 2 columns "Yes"
+        // takes 13, then come 2 spaces and the 10 columns of "No".
+        let area = Rect::new(5, 2, 60, 4);
+        let clicks = [
+            ("left of Yes", (6, 4), None),
+            ("the start of Yes", (7, 4), Some(Answer::Approved)),
+            ("the end of Yes", (19, 4), Some(Answer::Approved)),
+            ("right of Yes", (20, 4), None),
+            ("left of No", (21, 4), None),
+            ("the start of No", (22, 4), Some(Answer::Refused)),
+            ("the end of No", (31, 4), Some(Answer::Refused)),
+            ("right of No", (32, 4), None),
+            ("above Yes", (7, 3), None),
+            ("below Yes", (7, 5), None),
+            ("left of the area", (4, 4), None),
+            ("below the area", (7, 6), None),
+        ];
+
+        for (place, position, expected) in clicks {
+            assert_eq!(answer_at(position.into(), area), expected, "{place}");
+        }
+    }
+
+    #[test]
+    fn a_click_answers_when_the_buttons_just_fit_in_a_row() {
+        let area = Rect::new(0, 0, 28, 4);
+
+        assert_eq!(answer_at(Position::new(2, 2), area), Some(Answer::Approved));
+        assert_eq!(answer_at(Position::new(26, 2), area), Some(Answer::Refused));
+    }
+
+    #[test]
+    fn a_click_answers_nothing_when_the_buttons_do_not_fit_in_a_row() {
+        let area = Rect::new(0, 0, 27, 4);
+
+        assert_eq!(answer_at(Position::new(2, 2), area), None);
+        assert_eq!(answer_at(Position::new(26, 2), area), None);
+    }
+
+    #[test]
     fn answer_keeps_its_line_breaks() {
         let entries = [Entry::AssistantMessage("one\n\ntwo".to_owned())];
         let mut layout = Layout::default();
@@ -293,6 +361,7 @@ mod tests {
             layout: &layout,
             thinking: None,
             queued_messages: &[],
+            question: None,
             anchor: None,
         };
 
@@ -300,6 +369,23 @@ mod tests {
         let screen = render_to_text(view, 5, 4);
 
         assert_eq!(screen, "one       two       ");
+    }
+
+    fn answer_at(position: Position, area: Rect) -> Option<Answer> {
+        let (request, _answer) = permission_request("edit README.md", Preview::None);
+        let question = Question::new(request);
+        let mut layout = Layout::default();
+        layout.measure(&[], area.width);
+        HistoryView {
+            banner: &Banner::default(),
+            entries: &[],
+            layout: &layout,
+            thinking: None,
+            queued_messages: &[],
+            question: Some(&question),
+            anchor: None,
+        }
+        .answer_at(position, area)
     }
 
     fn render(messages: &[&str], width: u16, height: u16) -> String {
@@ -324,6 +410,7 @@ mod tests {
             layout: &layout,
             thinking: None,
             queued_messages: &[],
+            question: None,
             anchor: None,
         })
     }

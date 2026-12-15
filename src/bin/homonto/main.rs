@@ -20,9 +20,9 @@ async fn main() -> ExitCode {
 
 /// The terminal is restored when this returns.
 async fn run() -> Result<(), Box<dyn Error>> {
-    let mut agent = Agent::start()?;
+    let (mut agent, mut requests) = Agent::start()?;
     let mut terminal = Terminal::open()?;
-    event_loop::run(&mut terminal, &mut agent).await
+    event_loop::run(&mut terminal, &mut agent, &mut requests).await
 }
 
 #[expect(

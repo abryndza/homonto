@@ -15,7 +15,7 @@ pub(super) enum Anchor {
         index: usize,
         row: usize,
     },
-    /// Only when the footer is taller than the screen.
+    /// In the footer or in the question below it. Only when they are taller than the screen.
     Footer {
         row: usize,
     },
