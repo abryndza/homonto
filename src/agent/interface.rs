@@ -1,5 +1,7 @@
+use tokio::sync::oneshot;
+
 use crate::provider::{ProviderError, Usage};
-use crate::tool::ToolResult;
+use crate::tool::{Preview, ToolResult};
 
 /// What the front end asks of the agent loop.
 #[derive(Debug, PartialEq, Eq)]
@@ -40,4 +42,23 @@ pub enum AgentEvent {
     TurnDone,
     TurnCancelled,
     TurnFailed(ProviderError),
+}
+
+/// A tool call that waits for the user's permission. It comes through a channel of its own, so it
+/// may arrive after the event that ended the response. `reply.closed()` tells that nobody waits
+/// for the answer any more.
+#[derive(Debug)]
+pub struct PermissionRequest {
+    /// Never shortened, may have many lines.
+    pub description: String,
+    pub preview: Preview,
+    /// Dropping it without an answer refuses the call.
+    pub reply: oneshot::Sender<Answer>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Approved,
+    /// Ends the response like `Command::Cancel`.
+    Refused,
 }

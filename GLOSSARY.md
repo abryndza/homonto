@@ -77,7 +77,7 @@ The text a tool returns when the call succeeds. It goes back to the model and is
 _Avoid_: Tool result
 
 **Tool error**:
-A failure that is the answer to a tool call and goes back to the model: either a bad call (unknown tool, invalid arguments) or a failed execution (for example a missing file). The model can react to it, so it does not end the turn.
+A failure that is the answer to a tool call and goes back to the model: either a bad call (unknown tool, invalid arguments) or a failed execution (for example a missing file). The model can react to it, so it does not end the turn. A refusal is the exception.
 _Avoid_: Exception, tool failure
 
 **Aborted answer**:
@@ -91,6 +91,24 @@ _Avoid_: Parallel-safe, read-only (read-only is one reason a call is concurrency
 **Batch**:
 A group of consecutive tool calls from one response that run together. Concurrency-safe calls share a batch; any other call is a batch of its own. Batches run one after another in the order of the calls.
 _Avoid_: Block, group, wave
+
+### Permissions
+
+**Policy**:
+The rule that decides about each tool call before it runs: allow it, ask the user, or deny it. A denied call gets a tool error, the user is not asked and the turn goes on.
+_Avoid_: Permission mode, rules
+
+**Permission request**:
+The question whether a tool call may run, sent to the front end when the policy says to ask. It has the description of the call, a preview and a way to answer it. The user sees it as a question; it is the same thing.
+_Avoid_: Permission event, confirmation, prompt
+
+**Preview**:
+What a tool call is about to change, shown to the user with a permission request.
+_Avoid_: Diff (a diff is one kind of preview)
+
+**Refusal**:
+The user's "no" to a permission request. The tool does not run, the model gets a tool error, and the response ends as with a cancel. A request that gets no answer counts as refused.
+_Avoid_: Denial (the policy denies, the user refuses), rejection
 
 ### Program parts
 

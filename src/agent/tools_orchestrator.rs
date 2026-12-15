@@ -1,12 +1,14 @@
 use std::collections::VecDeque;
 use std::mem::take;
 use std::panic::resume_unwind;
+use std::sync::Arc;
 
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinSet;
 
-use crate::agent::AgentEvent;
+use crate::agent::{AgentEvent, Permissions};
+use crate::permission::Decision;
 use crate::provider::Input;
 use crate::tool::{ToolError, ToolExecution, ToolResult};
 
@@ -19,6 +21,8 @@ pub type CreateTool = fn(&str, &Value) -> Result<Box<dyn ToolExecution>, ToolErr
 /// the calls of one response: `take_answers` ends them and makes room for the next response.
 pub(super) struct ToolsOrchestrator {
     create_tool: CreateTool,
+    /// Shared with the tasks of the tools.
+    permissions: Arc<Permissions>,
     events: UnboundedSender<AgentEvent>,
     /// In the order the model made them.
     calls: Vec<Call>,
@@ -30,6 +34,14 @@ pub(super) struct ToolsOrchestrator {
     waiting: VecDeque<(usize, Box<dyn ToolExecution>)>,
 }
 
+/// What a finished call means for its response.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Finished {
+    Answered,
+    /// The user refused it. The caller ends the response, so no waiting call should start.
+    Refused,
+}
+
 struct Call {
     id: String,
     /// `None` while the tool waits or runs.
@@ -37,9 +49,14 @@ struct Call {
 }
 
 impl ToolsOrchestrator {
-    pub(super) fn new(create_tool: CreateTool, events: UnboundedSender<AgentEvent>) -> Self {
+    pub(super) fn new(
+        create_tool: CreateTool,
+        permissions: Permissions,
+        events: UnboundedSender<AgentEvent>,
+    ) -> Self {
         Self {
             create_tool,
+            permissions: Arc::new(permissions),
             events,
             calls: Vec::new(),
             running: JoinSet::new(),
@@ -67,14 +84,20 @@ impl ToolsOrchestrator {
     /// Waits until a tool finishes and starts the next batch if it was the last of its own. `None`
     /// when no call is left. Dropping the future loses nothing. A panic in a tool is a bug in our
     /// code, so it goes on in the caller.
-    pub(super) async fn next_finished(&mut self) -> Option<()> {
-        match self.running.join_next().await? {
-            Ok((index, result)) => self.finish(index, result),
+    pub(super) async fn next_finished(&mut self) -> Option<Finished> {
+        let (index, result) = match self.running.join_next().await? {
+            Ok(finished) => finished,
             // Never a cancelled task: those are dropped together with the set.
             Err(error) => resume_unwind(error.into_panic()),
+        };
+        let is_refused = result == Err(ToolError::Refused);
+        self.finish(index, result);
+
+        if is_refused {
+            return Some(Finished::Refused);
         }
         self.start_ready();
-        Some(())
+        Some(Finished::Answered)
     }
 
     /// Whether a call is left, so `next_finished` has something to wait for.
@@ -112,8 +135,9 @@ impl ToolsOrchestrator {
         while let Some((index, execution)) = self.pop_ready() {
             self.runs_alone = !execution.is_concurrency_safe();
             self.report_start(index, execution.describe());
+            let permissions = Arc::clone(&self.permissions);
             self.running
-                .spawn(async move { (index, run_tool(execution).await) });
+                .spawn(async move { (index, run_tool(execution, &permissions).await) });
         }
     }
 
@@ -158,8 +182,16 @@ impl ToolsOrchestrator {
     }
 }
 
-async fn run_tool(execution: Box<dyn ToolExecution>) -> ToolResult {
+async fn run_tool(execution: Box<dyn ToolExecution>, permissions: &Permissions) -> ToolResult {
+    let description = execution.describe();
     let prepared = execution.prepare().await?;
+
+    match permissions.policy.evaluate(&*prepared) {
+        Decision::Allow => {}
+        Decision::Ask => permissions.ask(description, prepared.preview()).await?,
+        Decision::Deny => return Err(ToolError::Denied),
+    }
+
     prepared.execute().await
 }
 
@@ -169,12 +201,13 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
-    use tokio::sync::mpsc::{self, UnboundedReceiver};
-    use tokio::time::Instant;
+    use tokio::sync::mpsc::{self, Receiver, UnboundedReceiver};
+    use tokio::time::{Instant, sleep, timeout};
 
     use super::*;
-    use crate::agent::mock_tools;
+    use crate::agent::mock_tools::{self, MockPolicy};
     use crate::agent::tests::support::describe;
+    use crate::agent::{Answer, PermissionRequest};
 
     #[tokio::test]
     async fn answers_keep_the_order_of_the_calls() {
@@ -328,15 +361,169 @@ mod tests {
         assert!(waiting.await.is_err_and(|error| error.is_panic()));
     }
 
-    /// Pauses the clock, so the waits take no real time.
+    #[tokio::test]
+    async fn an_approved_call_runs() {
+        let (mut tools, _events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "ask", &json!(10));
+
+        answer_next(&mut requests, Answer::Approved).await;
+        finish_all(&mut tools).await;
+
+        assert_eq!(answers(&mut tools), ["a: waited 10"]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_call_does_not_run() {
+        let (mut tools, _events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "ask", &json!(10));
+
+        answer_next(&mut requests, Answer::Refused).await;
+
+        assert_eq!(tools.next_finished().await, Some(Finished::Refused));
+        assert_eq!(answers(&mut tools), [format!("a: {}", ToolError::Refused)]);
+    }
+
+    #[tokio::test]
+    async fn a_question_without_an_answer_is_a_refusal() {
+        let (mut tools, _events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "ask", &json!(10));
+
+        drop(next_request(&mut requests).await);
+
+        assert_eq!(tools.next_finished().await, Some(Finished::Refused));
+    }
+
+    #[tokio::test]
+    async fn a_request_nobody_can_receive_is_a_refusal() {
+        let (mut tools, _events, requests) = asking_orchestrator();
+        drop(requests);
+        tools.enqueue("a".to_owned(), "ask", &json!(10));
+
+        assert_eq!(tools.next_finished().await, Some(Finished::Refused));
+    }
+
+    #[tokio::test]
+    async fn no_call_starts_after_a_refusal() {
+        let (mut tools, mut events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "ask_alone", &json!(10));
+        tools.enqueue("b".to_owned(), "wait", &json!(10));
+
+        answer_next(&mut requests, Answer::Refused).await;
+        finish_all(&mut tools).await;
+
+        assert_eq!(
+            lines(&mut events),
+            [
+                "a started: wait 10".to_owned(),
+                format!("a failed: {}", ToolError::Refused),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_denied_call_is_answered_without_a_question() {
+        let (mut tools, _events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "denied", &json!(10));
+
+        finish_all(&mut tools).await;
+
+        assert_eq!(answers(&mut tools), [format!("a: {}", ToolError::Denied)]);
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_call_that_cannot_be_prepared_is_answered_without_a_question() {
+        let (mut tools, _events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "failing_prepare", &json!({}));
+
+        finish_all(&mut tools).await;
+
+        assert_eq!(answers(&mut tools), ["a: nothing to prepare"]);
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_question_waits_for_the_calls_before_it() {
+        let (mut tools, _events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "wait", &json!(50));
+        tools.enqueue("b".to_owned(), "ask_alone", &json!(10));
+
+        sleep(Duration::from_millis(40)).await;
+        assert!(requests.try_recv().is_err());
+
+        tools.next_finished().await;
+        assert_eq!(next_request(&mut requests).await.description, "wait 10");
+    }
+
+    #[tokio::test]
+    async fn an_approved_call_runs_while_the_next_one_still_asks() {
+        let (mut tools, mut events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "ask", &json!(10));
+        tools.enqueue("b".to_owned(), "ask", &json!(10));
+
+        answer_next(&mut requests, Answer::Approved).await;
+        let _unanswered = next_request(&mut requests).await;
+        tools.next_finished().await;
+
+        assert_eq!(
+            lines(&mut events),
+            [
+                "a started: wait 10",
+                "b started: wait 10",
+                "a finished: waited 10",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn taking_the_answers_withdraws_the_question() {
+        let (mut tools, _events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "ask", &json!(10));
+        let mut request = next_request(&mut requests).await;
+
+        tools.take_answers();
+
+        let closed = timeout(Duration::from_secs(5), request.reply.closed()).await;
+        assert!(closed.is_ok());
+    }
+
+    /// For tools that don't ask.
     fn orchestrator() -> (ToolsOrchestrator, UnboundedReceiver<AgentEvent>) {
+        let (tools, events, _requests) = asking_orchestrator();
+        (tools, events)
+    }
+
+    /// Pauses the clock, so the waits take no real time.
+    fn asking_orchestrator() -> (
+        ToolsOrchestrator,
+        UnboundedReceiver<AgentEvent>,
+        Receiver<PermissionRequest>,
+    ) {
         tokio::time::pause();
         #[expect(
             clippy::disallowed_methods,
             reason = "the agent loop has an unbounded events channel too"
         )]
         let (sender, events) = mpsc::unbounded_channel();
-        (ToolsOrchestrator::new(mock_tools::create, sender), events)
+        let (request_sender, requests) = mpsc::channel(1);
+        let permissions = Permissions {
+            policy: Box::new(MockPolicy),
+            requests: request_sender,
+        };
+        let tools = ToolsOrchestrator::new(mock_tools::create, permissions, sender);
+        (tools, events, requests)
+    }
+
+    async fn next_request(requests: &mut Receiver<PermissionRequest>) -> PermissionRequest {
+        timeout(Duration::from_secs(5), requests.recv())
+            .await
+            .expect("no tool asked")
+            .expect("the orchestrator is gone")
+    }
+
+    async fn answer_next(requests: &mut Receiver<PermissionRequest>, answer: Answer) {
+        let request = next_request(requests).await;
+        request.reply.send(answer).expect("nobody waits");
     }
 
     async fn finish_all(tools: &mut ToolsOrchestrator) {

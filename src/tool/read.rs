@@ -47,6 +47,14 @@ impl ToolExecution for Read {
 
 #[async_trait]
 impl PreparedExecution for Read {
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn is_read_only(&self) -> bool {
+        true
+    }
+
     async fn execute(self: Box<Self>) -> ToolResult {
         match read_start(&self.path).await {
             Ok(text) => Ok(ToolOutput(text)),

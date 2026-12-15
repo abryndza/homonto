@@ -18,9 +18,32 @@ pub trait ToolExecution: Send {
 
 #[async_trait]
 pub trait PreparedExecution: Send {
+    /// The name of the tool, for a policy that treats tools differently.
+    fn name(&self) -> &'static str;
+
+    /// Whether the call changes nothing, neither in files nor anywhere else.
+    fn is_read_only(&self) -> bool;
+
+    /// What the user sees next to the description when asked about the call.
+    fn preview(&self) -> Preview {
+        Preview::None
+    }
+
     /// Consumes the call, so running it twice doesn't compile: a second run would repeat what the
     /// tool does, e.g. a command.
     async fn execute(self: Box<Self>) -> ToolResult;
+}
+
+/// Says what there is to show. How it looks is up to the front end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Preview {
+    /// A text before and after the change: a part of a file or the whole of it.
+    Diff {
+        before: String,
+        after: String,
+    },
+    Plain(String),
+    None,
 }
 
 pub type ToolResult = Result<ToolOutput, ToolError>;
@@ -35,6 +58,12 @@ pub enum ToolError {
 
     #[error("invalid arguments: {0}")]
     InvalidArguments(String),
+
+    #[error("the user refused this call, so it did not run")]
+    Refused,
+
+    #[error("the permission policy does not allow this call, so it did not run")]
+    Denied,
 
     /// The message goes to the model, so it says what the model can fix.
     #[error("{0}")]
