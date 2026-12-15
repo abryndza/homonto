@@ -11,7 +11,7 @@ use crate::api::responses::conversation::ResponsesConversation;
 use crate::api::responses::error::{http_error, retry_after};
 use crate::api::responses::events::map_event;
 use crate::api::responses::request::request_body;
-use crate::provider::AzureConfig;
+use crate::provider::Endpoint;
 use crate::provider::{
     ConversationItem, Effort, Input, ModelEvent, ModelEvents, Provider, ProviderError, ToolSpec,
 };
@@ -22,7 +22,7 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub struct ResponsesClient {
     client: reqwest::Client,
-    config: AzureConfig,
+    endpoint: Endpoint,
     system_prompt: String,
     tools: Vec<Tool>,
     conversation: ResponsesConversation,
@@ -32,14 +32,14 @@ impl ResponsesClient {
     /// `client` is shared by every provider, so they reuse its open connections.
     pub fn new(
         client: reqwest::Client,
-        config: AzureConfig,
+        endpoint: Endpoint,
         system_prompt: String,
         tools: Vec<ToolSpec>,
         history: &[ConversationItem],
     ) -> Self {
         Self {
             client,
-            config,
+            endpoint,
             system_prompt,
             tools: tools.into_iter().map(Tool::from).collect(),
             conversation: ResponsesConversation::from_history(history),
@@ -58,10 +58,11 @@ impl Provider for ResponsesClient {
         model: &str,
         effort: Effort,
     ) -> Result<ModelEvents<'a>, ProviderError> {
+        let request = self.client.post(self.endpoint.url.clone());
         let request = self
-            .client
-            .post(self.config.responses_url().clone())
-            .header("api-key", self.config.api_key())
+            .endpoint
+            .auth
+            .sign(request)
             .json(&request_body(
                 &self.conversation,
                 &self.system_prompt,

@@ -3,7 +3,8 @@
 use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, Scenario};
 use futures_util::StreamExt;
 use homonto::api::ResponsesClient;
-use homonto::provider::{AzureConfig, Effort, Input, ModelEvent, Provider, ProviderError};
+use homonto::provider::azure;
+use homonto::provider::{Effort, Input, ModelEvent, Provider, ProviderError};
 use homonto::tool::tools_factory;
 
 pub(crate) const MODEL: &str = "gpt-5-mini";
@@ -17,11 +18,11 @@ pub(crate) fn provider(server: &FakeResponsesApi) -> ResponsesClient {
 }
 
 pub(crate) fn provider_with_key(server: &FakeResponsesApi, api_key: &str) -> ResponsesClient {
-    let config = AzureConfig::new(server.url(), api_key.to_owned())
-        .expect("the fake server has an http URL");
+    let endpoint =
+        azure::endpoint(server.url(), api_key.to_owned()).expect("the fake server has an http URL");
     ResponsesClient::new(
         reqwest::Client::new(),
-        config,
+        endpoint,
         "Be brief.".to_owned(),
         tools_factory::specs(),
         &[],
