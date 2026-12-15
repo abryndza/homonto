@@ -20,7 +20,7 @@ pub(crate) fn load() -> Result<Endpoint, LoadError> {
     let api_key = config::value(API_KEY_SETTING)?;
 
     endpoint(BASE_URL, api_key).map_err(|source| LoadError::Endpoint {
-        name: "BASE_URL",
+        name: "OpenAI base URL",
         source,
     })
 }
@@ -61,5 +61,15 @@ mod tests {
                 "{base_url}"
             );
         }
+    }
+
+    #[test]
+    fn rejects_a_base_url_that_is_not_http() {
+        let endpoint = endpoint("ftp://example.com", "key".to_owned());
+
+        assert_eq!(
+            endpoint.err(),
+            Some(EndpointError::NotHttpUrl("ftp://example.com".to_owned()))
+        );
     }
 }

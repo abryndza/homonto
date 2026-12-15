@@ -100,11 +100,7 @@ _Avoid_: Agent, controller, orchestrator
 
 **Provider**:
 The part that talks to one language model service: it keeps the conversation in the form that service needs and streams back what the model produces. The caller adds only user messages and tool answers; the provider records the model's items itself.
-_Avoid_: Backend
-
-**Client**:
-The type that speaks one model API (e.g. `ResponsesClient` for the Responses API) to the host an `Endpoint` names. It implements the provider trait.
-_Avoid_: Backend
+_Avoid_: Backend, client
 
 **API types**:
 The types that mirror the JSON format of one model service's API, field for field. They stay inside the module of that API (`api::responses`), which several providers can share; the rest of the program sees conversation items and model events.

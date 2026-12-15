@@ -71,6 +71,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_an_endpoint_that_is_not_http() {
+        let endpoint = endpoint("ftp://example.com", "key".to_owned());
+
+        assert_eq!(
+            endpoint.err(),
+            Some(EndpointError::NotHttpUrl("ftp://example.com".to_owned()))
+        );
+    }
+
+    #[test]
     fn rejects_an_endpoint_that_is_not_a_url() {
         let endpoint = endpoint("example.openai.azure.com", "key".to_owned());
 
