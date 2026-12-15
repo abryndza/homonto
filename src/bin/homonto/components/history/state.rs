@@ -828,7 +828,7 @@ mod tests {
             &[
                 "● edit README.md",
                 "› more",
-                "allow changing the readme",
+                "Allow changing the readme?",
                 "Yes (Enter)",
             ],
         );
@@ -843,7 +843,7 @@ mod tests {
 
         assert_eq!(
             small_screen(&mut history),
-            ["line 8", "line 9", "", "Yes (Enter)   No (Esc)"]
+            ["▌ line 9", "▌", "▌  Yes (Enter)    No (Esc)", "▌"]
         );
     }
 
@@ -852,12 +852,12 @@ mod tests {
         let mut history = history_after(messages(10));
         let _answer = ask(&mut history, "edit README.md", long_preview());
 
-        // The bar, the description, a blank line, ten lines, a blank line and the buttons.
-        history.scroll_up(15 - 4, SMALL);
+        // Two blank lines around the description, ten lines, and two around the buttons.
+        history.scroll_up(16 - 4, SMALL);
 
         assert_eq!(
             small_screen(&mut history),
-            [&"▔".repeat(30), "edit README.md", "", "line 0"]
+            ["▌", "▌ Edit README.md?", "▌", "▌ line 0"]
         );
     }
 
@@ -865,21 +865,18 @@ mod tests {
     fn only_the_question_has_a_background() {
         let mut history = history_after([started("a", "read a")]);
         let _answer = ask(&mut history, "edit README.md", Preview::None);
-        let wide = Rect::new(0, 0, 30, 6);
+        let wide = Rect::new(0, 0, 30, 7);
 
         let buffer = render_to_buffer(&mut history, wide);
 
-        // The tool call and its blank line, then the bar, the description, a blank line and the
-        // buttons.
-        let has_background: Vec<bool> = wide
+        // The tool call and its blank line, then the five rows of the question.
+        let has_background = wide
             .rows()
-            .map(|row| {
-                let colors: Vec<Color> = row.positions().map(|cell| buffer[cell].bg).collect();
-                assert!(colors.iter().all(|color| Some(color) == colors.first()));
-                colors.first() != Some(&Color::Reset)
-            })
-            .collect();
-        assert_eq!(has_background, [false, false, true, true, true, true]);
+            .map(|row| row.positions().all(|cell| buffer[cell].bg != Color::Reset));
+        assert_eq!(
+            has_background.collect::<Vec<_>>(),
+            [false, false, true, true, true, true, true]
+        );
     }
 
     #[test]

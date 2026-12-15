@@ -61,17 +61,15 @@ impl HistoryView<'_> {
     /// `area` is so narrow that the buttons wrap.
     pub(super) fn answer_at(&self, position: Position, area: Rect) -> Option<Answer> {
         self.question?;
-        if Question::BUTTONS_WIDTH > usize::from(area.width) || !area.contains(position) {
+        if !area.contains(position) {
             return None;
         }
 
         let height = self.height(area.width);
         let clicked_row = self.top_of(height, area) + usize::from(position.y - area.y);
-        // The buttons are the last row of the history.
-        if clicked_row + 1 != height.total() {
-            return None;
-        }
-        Question::button_at(usize::from(position.x - area.x))
+        // The question is the last part of the history.
+        let rows_below = height.total().checked_sub(clicked_row + 1)?;
+        Question::button_at(position.x - area.x, rows_below, area.width)
     }
 
     /// The first row of the history on screen.
@@ -97,16 +95,14 @@ impl HistoryView<'_> {
     }
 
     /// Rows of the whole history at `width`. All but the entries are wrapped on every call: the
-    /// header and the footer are a few lines, and a question with a preview of 500 lines takes
-    /// 2 ms. The entries' rows come from the layout.
+    /// header and the footer are a few lines, and a question with a diff of 1000 lines takes
+    /// 3 ms. The entries' rows come from the layout.
     fn height(&self, width: u16) -> Height {
         Height {
             header: self.header().line_count(width),
             entries: self.layout.total_height(),
             footer: self.footer(width).line_count(width),
-            question: self
-                .question
-                .map_or(0, |question| question.paragraph(width).line_count(width)),
+            question: self.question.map_or(0, |question| question.height(width)),
         }
     }
 
@@ -155,7 +151,7 @@ impl HistoryView<'_> {
         };
 
         if let Some(question) = self.question {
-            free.draw(height.question, || question.paragraph(area.width), buf);
+            free.draw(height.question, || question.paragraph(), buf);
         }
         free.draw(height.footer, || self.footer(area.width), buf);
         for (entry, &rows) in self.entries.iter().zip(self.layout.rows()).rev() {
@@ -315,20 +311,22 @@ mod tests {
 
     #[test]
     fn a_click_answers_only_on_a_button() {
-        // The buttons are the last row of the area. "Yes" takes its first 11 columns, then come
-        // 3 spaces and the 8 columns of "No".
+        // The buttons are the last row but one of the area. After a margin of 2 columns "Yes"
+        // takes 13, then come 2 spaces and the 10 columns of "No".
         let area = Rect::new(5, 2, 60, 4);
         let clicks = [
-            ("the start of Yes", (5, 5), Some(Answer::Approved)),
-            ("the end of Yes", (15, 5), Some(Answer::Approved)),
-            ("right of Yes", (16, 5), None),
-            ("left of No", (18, 5), None),
-            ("the start of No", (19, 5), Some(Answer::Refused)),
-            ("the end of No", (26, 5), Some(Answer::Refused)),
-            ("right of No", (27, 5), None),
-            ("above Yes", (5, 4), None),
-            ("left of the area", (4, 5), None),
-            ("below the area", (5, 6), None),
+            ("left of Yes", (6, 4), None),
+            ("the start of Yes", (7, 4), Some(Answer::Approved)),
+            ("the end of Yes", (19, 4), Some(Answer::Approved)),
+            ("right of Yes", (20, 4), None),
+            ("left of No", (21, 4), None),
+            ("the start of No", (22, 4), Some(Answer::Refused)),
+            ("the end of No", (31, 4), Some(Answer::Refused)),
+            ("right of No", (32, 4), None),
+            ("above Yes", (7, 3), None),
+            ("below Yes", (7, 5), None),
+            ("left of the area", (4, 4), None),
+            ("below the area", (7, 6), None),
         ];
 
         for (place, position, expected) in clicks {
@@ -338,18 +336,18 @@ mod tests {
 
     #[test]
     fn a_click_answers_when_the_buttons_just_fit_in_a_row() {
-        let area = Rect::new(0, 0, 22, 4);
+        let area = Rect::new(0, 0, 28, 4);
 
-        assert_eq!(answer_at(Position::new(0, 3), area), Some(Answer::Approved));
-        assert_eq!(answer_at(Position::new(21, 3), area), Some(Answer::Refused));
+        assert_eq!(answer_at(Position::new(2, 2), area), Some(Answer::Approved));
+        assert_eq!(answer_at(Position::new(26, 2), area), Some(Answer::Refused));
     }
 
     #[test]
     fn a_click_answers_nothing_when_the_buttons_do_not_fit_in_a_row() {
-        let area = Rect::new(0, 0, 21, 4);
+        let area = Rect::new(0, 0, 27, 4);
 
-        assert_eq!(answer_at(Position::new(0, 3), area), None);
-        assert_eq!(answer_at(Position::new(20, 3), area), None);
+        assert_eq!(answer_at(Position::new(2, 2), area), None);
+        assert_eq!(answer_at(Position::new(26, 2), area), None);
     }
 
     #[test]
