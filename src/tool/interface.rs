@@ -1,3 +1,6 @@
+use std::io;
+use std::path::Path;
+
 use async_trait::async_trait;
 
 /// One tool call with its arguments already parsed.
@@ -68,4 +71,10 @@ pub enum ToolError {
     /// The message goes to the model, so it says what the model can fix.
     #[error("{0}")]
     Failed(String),
+}
+
+impl ToolError {
+    pub(super) fn file(path: &Path, error: &io::Error) -> Self {
+        Self::Failed(format!("{}: {}", path.display(), error.kind()))
+    }
 }
