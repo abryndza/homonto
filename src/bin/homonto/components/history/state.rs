@@ -829,7 +829,7 @@ mod tests {
                 "● edit README.md",
                 "› more",
                 "allow changing the readme",
-                "[ Yes",
+                "Yes (Enter)",
             ],
         );
     }
@@ -843,7 +843,7 @@ mod tests {
 
         assert_eq!(
             small_screen(&mut history),
-            ["line 8", "line 9", "", "[ Yes  Enter ]   [ No  Esc ]"]
+            ["line 8", "line 9", "", "Yes (Enter)   No (Esc)"]
         );
     }
 

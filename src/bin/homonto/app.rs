@@ -356,7 +356,7 @@ mod tests {
         drop(answer);
         assert!(app.question_abandoned().now_or_never().is_some());
         app.close_question();
-        assert!(!render(&mut app).contains("[ Yes"));
+        assert!(!render(&mut app).contains("Yes (Enter)"));
     }
 
     /// Opens a question and draws it. Returns where its answer arrives, and when it was drawn.

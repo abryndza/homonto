@@ -12,9 +12,9 @@ use crate::terminal::Input;
 /// must not approve anything.
 const QUIET_BEFORE_ENTER: Duration = Duration::from_millis(500);
 
-const YES: &str = "[ Yes  Enter ]";
+const YES: &str = "Yes (Enter)";
 const GAP: &str = "   ";
-const NO: &str = "[ No  Esc ]";
+const NO: &str = "No (Esc)";
 
 /// A permission request on the screen, until it has an answer. Dropping it refuses the call.
 pub(super) struct Question {
@@ -144,7 +144,7 @@ mod tests {
                 "New:",
                 "three",
                 "",
-                "[ Yes  Enter ]   [ No  Esc ]",
+                "Yes (Enter)   No (Esc)",
             ]
         );
     }
@@ -156,10 +156,7 @@ mod tests {
         let question = Question::new(request);
 
         let lines: Vec<String> = question.lines().iter().map(Line::to_string).collect();
-        assert_eq!(
-            lines,
-            ["edit README.md", "", "[ Yes  Enter ]   [ No  Esc ]"]
-        );
+        assert_eq!(lines, ["edit README.md", "", "Yes (Enter)   No (Esc)"]);
     }
 
     #[test]
@@ -232,9 +229,9 @@ mod tests {
 
     #[test]
     fn each_button_answers_in_all_its_cells_and_nowhere_else() {
-        // "[ Yes  Enter ]" is columns 0 to 13, then 3 spaces, then "[ No  Esc ]" is 17 to 27.
+        // "Yes (Enter)" is columns 0 to 10, then 3 spaces, then "No (Esc)" is 14 to 21.
         let answers: Vec<Option<Answer>> =
-            [0, 13, 14, 16, 17, 27, 28].map(Question::button_at).into();
+            [0, 10, 11, 13, 14, 21, 22].map(Question::button_at).into();
 
         assert_eq!(
             answers,

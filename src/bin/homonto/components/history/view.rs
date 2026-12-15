@@ -311,17 +311,17 @@ mod tests {
 
     #[test]
     fn a_click_answers_only_on_a_button() {
-        // The buttons are the last row of the area. "Yes" takes its first 14 columns, then come
-        // 3 spaces and the 11 columns of "No".
+        // The buttons are the last row of the area. "Yes" takes its first 11 columns, then come
+        // 3 spaces and the 8 columns of "No".
         let area = Rect::new(5, 2, 60, 4);
         let clicks = [
             ("the start of Yes", (5, 5), Some(Answer::Approved)),
-            ("the end of Yes", (18, 5), Some(Answer::Approved)),
-            ("right of Yes", (19, 5), None),
-            ("left of No", (21, 5), None),
-            ("the start of No", (22, 5), Some(Answer::Refused)),
-            ("the end of No", (32, 5), Some(Answer::Refused)),
-            ("right of No", (33, 5), None),
+            ("the end of Yes", (15, 5), Some(Answer::Approved)),
+            ("right of Yes", (16, 5), None),
+            ("left of No", (18, 5), None),
+            ("the start of No", (19, 5), Some(Answer::Refused)),
+            ("the end of No", (26, 5), Some(Answer::Refused)),
+            ("right of No", (27, 5), None),
             ("above Yes", (5, 4), None),
             ("left of the area", (4, 5), None),
             ("below the area", (5, 6), None),
@@ -334,18 +334,18 @@ mod tests {
 
     #[test]
     fn a_click_answers_when_the_buttons_just_fit_in_a_row() {
-        let area = Rect::new(0, 0, 28, 4);
+        let area = Rect::new(0, 0, 22, 4);
 
         assert_eq!(answer_at(Position::new(0, 3), area), Some(Answer::Approved));
-        assert_eq!(answer_at(Position::new(27, 3), area), Some(Answer::Refused));
+        assert_eq!(answer_at(Position::new(21, 3), area), Some(Answer::Refused));
     }
 
     #[test]
     fn a_click_answers_nothing_when_the_buttons_do_not_fit_in_a_row() {
-        let area = Rect::new(0, 0, 27, 4);
+        let area = Rect::new(0, 0, 21, 4);
 
         assert_eq!(answer_at(Position::new(0, 3), area), None);
-        assert_eq!(answer_at(Position::new(26, 3), area), None);
+        assert_eq!(answer_at(Position::new(20, 3), area), None);
     }
 
     #[test]
