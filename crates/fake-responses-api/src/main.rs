@@ -1,4 +1,4 @@
-//! Runs the fake `OpenAI`-style (Azure) server until the process is stopped, e.g. with Ctrl+C.
+//! Runs the fake Responses API server until the process is stopped, e.g. with Ctrl+C.
 
 use std::{
     fs,
@@ -11,7 +11,9 @@ use clap::Parser;
 use fake_responses_api::{API_KEY, FakeResponsesApi, Record, Scenario};
 
 #[derive(Parser)]
-#[command(about = "A fake OpenAI-style (Azure) server for tests and manual runs of homonto")]
+#[command(
+    about = "A fake Responses API server (Azure and OpenAI) for tests and manual runs of homonto"
+)]
 struct Args {
     /// JSON file with the replies, one per request.
     #[arg(long)]

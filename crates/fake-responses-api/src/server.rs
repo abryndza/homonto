@@ -12,7 +12,10 @@ use axum::{
     Router,
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode, header::CONTENT_TYPE},
+    http::{
+        HeaderMap, StatusCode,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
     response::{IntoResponse, Response},
     routing::post,
 };
@@ -25,13 +28,16 @@ use crate::{
     scenario::{Reply, Scenario},
 };
 
-/// The only key the server accepts in the `api-key` header.
+/// The only key the server accepts: in the `api-key` header on Azure's path, as a bearer
+/// token on OpenAI's.
 pub const API_KEY: &str = "fake-key";
 
-const RESPONSES_PATH: &str = "/openai/v1/responses";
+const AZURE_RESPONSES_PATH: &str = "/openai/v1/responses";
+const OPENAI_RESPONSES_PATH: &str = "/v1/responses";
 
 /// The body Azure sends with a 401 for an invalid key (transcript 14 in
-/// `docs/api-transcripts.md`). A missing key wasn't recorded; it gets the same body.
+/// `docs/api-transcripts.md`). A missing key and OpenAI's 401 weren't recorded; they get the
+/// same body.
 const UNAUTHORIZED_BODY: &str = r#"{"error":{"code":"401","message":"Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource."}}"#;
 
 /// How long `Drop` waits for the server to close its port.
@@ -177,28 +183,55 @@ fn router(state: Arc<ServerState>) -> Router {
         // A long conversation passes axum's default 2 MB body limit; the fake records and
         // answers it like any other.
         .route(
-            RESPONSES_PATH,
-            post(responses).layer(DefaultBodyLimit::disable()),
+            AZURE_RESPONSES_PATH,
+            post(azure_responses).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            OPENAI_RESPONSES_PATH,
+            post(openai_responses).layer(DefaultBodyLimit::disable()),
         )
         .with_state(state)
 }
 
-async fn responses(
+async fn azure_responses(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     if headers.get("api-key").is_none_or(|key| key != API_KEY) {
-        return (
-            StatusCode::UNAUTHORIZED,
-            [(CONTENT_TYPE, "application/json")],
-            UNAUTHORIZED_BODY,
-        )
-            .into_response();
+        return unauthorized_response();
     }
+    responses(&state, &body)
+}
 
+async fn openai_responses(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let token = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "));
+    if token != Some(API_KEY) {
+        return unauthorized_response();
+    }
+    responses(&state, &body)
+}
+
+fn unauthorized_response() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(CONTENT_TYPE, "application/json")],
+        UNAUTHORIZED_BODY,
+    )
+        .into_response()
+}
+
+/// Records the request and answers it with the next reply of the scenario.
+fn responses(state: &ServerState, body: &[u8]) -> Response {
     let request = Request {
-        body: String::from_utf8_lossy(&body).into_owned(),
+        body: String::from_utf8_lossy(body).into_owned(),
     };
     match state.record {
         Record::InMemory => state.requests().push(request),

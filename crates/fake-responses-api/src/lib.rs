@@ -1,5 +1,5 @@
-//! A fake `OpenAI`-style (Azure) server on localhost, so tests and manual runs of homonto spend no
-//! tokens.
+//! A fake Responses API server on localhost, on Azure's path and on OpenAI's, so tests and
+//! manual runs of homonto spend no tokens.
 //!
 //! The server runs on a runtime of its own, so it works the same from a plain `#[test]`, a
 //! `#[tokio::test]` and the binary.
