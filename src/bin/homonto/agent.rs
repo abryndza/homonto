@@ -1,9 +1,10 @@
 //! The agent loop as the rest of the front end sees it: plain methods, no channels or tasks.
 
-use std::{env, io, path::Path};
+use std::{env, io, path::Path, sync::Arc};
 
 use homonto::{
-    agent::{AgentEvent, AgentLoop, Command},
+    agent::{AgentEvent, AgentLoop, Command, Permissions},
+    permission::ReadOnlyPolicy,
     provider::{ConfigError, ProviderKind, create_provider},
     tool::tools_factory,
 };
@@ -11,6 +12,9 @@ use tokio::sync::mpsc::{self, Sender, UnboundedReceiver};
 
 /// The agent loop takes commands also while a response streams, so they don't pile up.
 const COMMAND_CAPACITY: usize = 32;
+
+/// The user answers one request at a time, so the next ones wait in the tools that ask.
+const REQUEST_CAPACITY: usize = 1;
 
 /// A running agent loop. Dropping it ends the loop.
 pub(crate) struct Agent {
@@ -37,9 +41,17 @@ impl Agent {
             reason = "the agent loop must not wait for the front end; the model's pace bounds it"
         )]
         let (event_sender, events) = mpsc::unbounded_channel();
+        // The front end can't show a question yet. Without a receiver every request counts as
+        // refused, so nothing runs without the user's permission.
+        let (requests, _) = mpsc::channel(REQUEST_CAPACITY);
+        let permissions = Permissions {
+            policy: Arc::new(ReadOnlyPolicy),
+            requests,
+        };
         let agent_loop = AgentLoop::new(
             provider,
             tools_factory::create,
+            permissions,
             command_receiver,
             event_sender,
         );

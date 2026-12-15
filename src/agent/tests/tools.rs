@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::Notify;
 
-use super::support::{Agent, completed, describe, event, start, tool_call};
+use super::support::{
+    Agent, answer, call, completed, describe, event, last_conversation, start, tool_call, user,
+};
 use crate::agent::Command;
 use crate::agent::mock_provider::{Response, Step};
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
@@ -223,30 +225,4 @@ fn after_an_aborted_answer() -> [ConversationItem; 4] {
         answer("a", "aborted before the tool finished"),
         user("Next"),
     ]
-}
-
-fn last_conversation(agent: &Agent) -> Vec<ConversationItem> {
-    let request = agent.requests().pop().expect("no requests");
-    request.conversation
-}
-
-fn user(text: &str) -> ConversationItem {
-    ConversationItem::User {
-        text: text.to_owned(),
-    }
-}
-
-fn call(call_id: &str, name: &str, arguments: Value) -> ConversationItem {
-    ConversationItem::ToolCall {
-        call_id: call_id.to_owned(),
-        name: name.to_owned(),
-        arguments,
-    }
-}
-
-fn answer(call_id: &str, text: &str) -> ConversationItem {
-    ConversationItem::ToolAnswer {
-        call_id: call_id.to_owned(),
-        text: text.to_owned(),
-    }
 }

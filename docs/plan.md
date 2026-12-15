@@ -7,7 +7,7 @@ An agent harness for LLMs in Rust: a terminal chat in which the model uses tools
 - Terminal UI: chat, input, live response streaming, cancel.
 - Streaming over SSE, with our own parser.
 - Tools: `read`, `write`, `edit`, `glob`, `grep`, `bash`.
-- Permissions: reading is always allowed; writing and running commands need the user's accept. A refusal goes back to the model as a tool error and the turn goes on. The permission system can be extended with other modes later.
+- Permissions: reading is always allowed; writing and running commands need the user's accept. A refusal ends the turn like a cancel; the model gets it as a tool error together with the next message. The permission system can be extended with other modes later.
 - Static analysis of bash: a command made only of read-only commands from an allowlist runs without asking; any other command asks the user.
 - Concurrency-safe tool calls start while the response is still streaming and run in parallel; their answers keep the order of the tool calls.
 
@@ -16,7 +16,7 @@ An agent harness for LLMs in Rust: a terminal chat in which the model uses tools
 - A simple sandbox for bash (writes only in the working directory, no network).
 - Skills.
 - A config file: provider, permission mode, allow/deny rules.
-- In the permission dialog, "yes for the whole session" for the same command or file.
+- In the permission question, "yes for the whole session" for the same command or file.
 - A token and cost counter in the status bar.
 
 ## How the scope meets the grading criteria

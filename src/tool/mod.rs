@@ -4,4 +4,4 @@ mod interface;
 mod read;
 pub mod tools_factory;
 
-pub use interface::{PreparedExecution, ToolError, ToolExecution, ToolOutput, ToolResult};
+pub use interface::{PreparedExecution, Preview, ToolError, ToolExecution, ToolOutput, ToolResult};

@@ -2,8 +2,8 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use tokio::select;
 use tokio::sync::mpsc::{Receiver, UnboundedSender};
 
-use crate::agent::tools_orchestrator::{CreateTool, ToolsOrchestrator};
-use crate::agent::{AgentEvent, Command};
+use crate::agent::tools_orchestrator::{CreateTool, Finished, ToolsOrchestrator};
+use crate::agent::{AgentEvent, Command, Permissions};
 use crate::provider::{ConversationItem, Effort, Input, ModelEvent, Provider, ProviderError};
 
 pub(super) const MODEL: &str = "gpt-5-mini";
@@ -13,6 +13,7 @@ pub(super) const EFFORT: Effort = Effort::Medium;
 enum RequestEnd {
     /// The response is complete and every tool it called has finished.
     Completed,
+    /// By the user: with a cancel, or by refusing a tool call.
     Cancelled,
     Failed(ProviderError),
     FrontEndGone,
@@ -30,12 +31,13 @@ impl AgentLoop {
     pub fn new(
         provider: Box<dyn Provider>,
         create_tool: CreateTool,
+        permissions: Permissions,
         commands: Receiver<Command>,
         events: UnboundedSender<AgentEvent>,
     ) -> Self {
         Self {
             provider,
-            tools: ToolsOrchestrator::new(create_tool, events.clone()),
+            tools: ToolsOrchestrator::new(create_tool, permissions, events.clone()),
             commands,
             events,
         }
@@ -113,7 +115,10 @@ impl AgentLoop {
                     Some(Err(error)) => return RequestEnd::Failed(error),
                     None => return RequestEnd::Failed(ProviderError::StreamClosed),
                 },
-                Some(()) = tools.next_finished() => {} // the orchestrator has reported it
+                Some(finished) = tools.next_finished() => match finished {
+                    Finished::Answered => {} // the orchestrator has reported it
+                    Finished::Refused => return RequestEnd::Cancelled,
+                },
                 command = commands.recv() => match command {
                     Some(Command::UserMessage(text)) => enqueue(queue, events, text),
                     Some(Command::Cancel) => return RequestEnd::Cancelled,

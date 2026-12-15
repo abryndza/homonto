@@ -6,27 +6,46 @@ use async_trait::async_trait;
 use serde_json::Value;
 use tokio::time::sleep;
 
+use crate::permission::{Decision, Policy};
 use crate::tool::{PreparedExecution, ToolError, ToolExecution, ToolOutput, ToolResult};
 
-/// `wait` and `wait_alone` take the milliseconds to wait as their argument. Only `wait` is
-/// concurrency-safe. `broken` panics, and any other tool is unknown.
+/// `wait`, `wait_alone`, `ask`, `ask_alone` and `denied` take the milliseconds to wait as their
+/// argument. The ones with `_alone` are not concurrency-safe. `failing_prepare` can't be prepared,
+/// `broken` panics, and any other tool is unknown. `MockPolicy` decides about them by their names.
 pub(super) fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, ToolError> {
-    let milliseconds = || arguments.as_u64().expect("not a number of milliseconds");
+    let wait = |name, is_concurrency_safe| {
+        Box::new(Wait {
+            name,
+            milliseconds: arguments.as_u64().expect("not a number of milliseconds"),
+            is_concurrency_safe,
+        })
+    };
     match name {
-        "wait" => Ok(Box::new(Wait {
-            milliseconds: milliseconds(),
-            is_concurrency_safe: true,
-        })),
-        "wait_alone" => Ok(Box::new(Wait {
-            milliseconds: milliseconds(),
-            is_concurrency_safe: false,
-        })),
+        "wait" => Ok(wait("wait", true)),
+        "wait_alone" => Ok(wait("wait_alone", false)),
+        "ask" => Ok(wait("ask", true)),
+        "ask_alone" => Ok(wait("ask_alone", false)),
+        "denied" => Ok(wait("denied", true)),
+        "failing_prepare" => Ok(Box::new(FailingPrepare)),
         "broken" => Ok(Box::new(Broken)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
     }
 }
 
+pub(super) struct MockPolicy;
+
+impl Policy for MockPolicy {
+    fn evaluate(&self, call: &dyn PreparedExecution) -> Decision {
+        match call.name() {
+            "ask" | "ask_alone" => Decision::Ask,
+            "denied" => Decision::Deny,
+            _ => Decision::Allow,
+        }
+    }
+}
+
 struct Wait {
+    name: &'static str,
     milliseconds: u64,
     is_concurrency_safe: bool,
 }
@@ -48,6 +67,14 @@ impl ToolExecution for Wait {
 
 #[async_trait]
 impl PreparedExecution for Wait {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn is_read_only(&self) -> bool {
+        true
+    }
+
     async fn execute(self: Box<Self>) -> ToolResult {
         sleep(Duration::from_millis(self.milliseconds)).await;
         Ok(ToolOutput(format!("waited {}", self.milliseconds)))
@@ -73,7 +100,32 @@ impl ToolExecution for Broken {
 
 #[async_trait]
 impl PreparedExecution for Broken {
+    fn name(&self) -> &'static str {
+        "broken"
+    }
+
+    fn is_read_only(&self) -> bool {
+        true
+    }
+
     async fn execute(self: Box<Self>) -> ToolResult {
         panic!("a bug in the tool")
+    }
+}
+
+struct FailingPrepare;
+
+#[async_trait]
+impl ToolExecution for FailingPrepare {
+    fn describe(&self) -> String {
+        "failing_prepare".to_owned()
+    }
+
+    fn is_concurrency_safe(&self) -> bool {
+        true
+    }
+
+    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
+        Err(ToolError::Failed("nothing to prepare".to_owned()))
     }
 }
