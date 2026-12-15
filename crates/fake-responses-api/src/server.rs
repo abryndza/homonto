@@ -120,7 +120,8 @@ impl FakeResponsesApi {
         })
     }
 
-    /// The base URL, e.g. `http://127.0.0.1:54321`, to put in `AZURE_OPENAI_ENDPOINT`.
+    /// The base URL, e.g. `http://127.0.0.1:54321`: Azure's resource URL as it is (for
+    /// `AZURE_OPENAI_ENDPOINT`), OpenAI's base URL with `/v1` appended.
     pub fn url(&self) -> &str {
         &self.url
     }

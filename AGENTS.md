@@ -42,6 +42,8 @@ tui-test --session <name> screenshot -o shot.png         # read the PNG to see i
 tui-test --session <name> close
 ```
 
+The fake serves the Responses API on two paths: Azure's `/openai/v1/responses` with the key in the `api-key` header, and OpenAI's `/v1/responses` with `Authorization: Bearer fake-key`. The app itself starts only on Azure for now; the OpenAI path is used by the tests in `tests/responses/hosts.rs` through `provider::openai::endpoint`.
+
 - Give every session its own name.
 - Wait with `expect text` or `wait idle`, never with `sleep`: the screen changes a moment after the input.
 - If `tui-test` is missing, ask the user to install it; don't write a replacement.
