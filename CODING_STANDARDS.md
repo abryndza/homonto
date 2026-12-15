@@ -275,6 +275,10 @@ How to judge a diff against this file and grade the findings: `REVIEWING.md`.
   would panic instead of moving the panic: restructure so it can't happen (a
   type, `let [a, b] = … else`, `if let`) or return an error. Indexing or
   `unwrap_or_default()` on a value that must exist only hide the same bug.
+  The exception is a value that can't fail because the code fixes it, such as
+  a constant URL parsed at run time: there an error nobody can get is dead
+  code, so use `expect` with `#[expect(clippy::expect_used, reason = "...")]`
+  and a test that checks the value.
 - Give each branch of a `select!` and each kind of event its own named
   function. A `match` arm calls that function and does not hold another
   `match`. Clippy's `excessive_nesting` skips code inside `select!`, so the

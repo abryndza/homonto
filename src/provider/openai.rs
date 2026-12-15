@@ -19,10 +19,11 @@ pub fn endpoint(base_url: &str, api_key: String) -> Result<Endpoint, EndpointErr
 pub(crate) fn load() -> Result<Endpoint, LoadError> {
     let api_key = config::value(API_KEY_SETTING)?;
 
-    endpoint(BASE_URL, api_key).map_err(|source| LoadError::Endpoint {
-        name: "OpenAI base URL",
-        source,
-    })
+    #[expect(
+        clippy::expect_used,
+        reason = "BASE_URL is a fixed https URL, which a test checks"
+    )]
+    Ok(endpoint(BASE_URL, api_key).expect("BASE_URL is an https URL"))
 }
 
 #[cfg(test)]

@@ -24,7 +24,7 @@ pub(crate) fn load() -> Result<Endpoint, LoadError> {
     let api_key = config::value(API_KEY_SETTING)?;
 
     endpoint(&resource_url, api_key).map_err(|source| LoadError::Endpoint {
-        name: ENDPOINT_SETTING,
+        key: ENDPOINT_SETTING,
         source,
     })
 }
