@@ -28,7 +28,6 @@ pub(crate) fn load() -> Result<Endpoint, LoadError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::Auth;
 
     #[test]
     fn requests_go_to_the_responses_api_under_the_base_url() {

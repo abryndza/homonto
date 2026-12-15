@@ -9,8 +9,8 @@ use crate::config::ValueError;
 
 pub struct Endpoint {
     /// The full URL requests are posted to.
-    pub url: Url,
-    pub auth: Auth,
+    pub(crate) url: Url,
+    pub(crate) auth: Auth,
 }
 
 /// The URL as text, not as the fields `Url` prints by default.
@@ -26,7 +26,7 @@ impl fmt::Debug for Endpoint {
 
 /// How the key goes with each request.
 #[derive(PartialEq, Eq)]
-pub enum Auth {
+pub(crate) enum Auth {
     /// In a header of its own, e.g. Azure's `api-key`.
     Header { name: &'static str, key: String },
     /// As `Authorization: Bearer <key>`.
