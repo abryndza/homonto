@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::mem::take;
 use std::panic::resume_unwind;
+use std::sync::Arc;
 
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
@@ -20,7 +21,8 @@ pub type CreateTool = fn(&str, &Value) -> Result<Box<dyn ToolExecution>, ToolErr
 /// the calls of one response: `take_answers` ends them and makes room for the next response.
 pub(super) struct ToolsOrchestrator {
     create_tool: CreateTool,
-    permissions: Permissions,
+    /// Shared with the tasks of the tools.
+    permissions: Arc<Permissions>,
     events: UnboundedSender<AgentEvent>,
     /// In the order the model made them.
     calls: Vec<Call>,
@@ -54,7 +56,7 @@ impl ToolsOrchestrator {
     ) -> Self {
         Self {
             create_tool,
-            permissions,
+            permissions: Arc::new(permissions),
             events,
             calls: Vec::new(),
             running: JoinSet::new(),
@@ -133,7 +135,7 @@ impl ToolsOrchestrator {
         while let Some((index, execution)) = self.pop_ready() {
             self.runs_alone = !execution.is_concurrency_safe();
             self.report_start(index, execution.describe());
-            let permissions = self.permissions.clone();
+            let permissions = Arc::clone(&self.permissions);
             self.running
                 .spawn(async move { (index, run_tool(execution, &permissions).await) });
         }
@@ -196,7 +198,6 @@ async fn run_tool(execution: Box<dyn ToolExecution>, permissions: &Permissions) 
 #[cfg(test)]
 mod tests {
     use std::iter::from_fn;
-    use std::sync::Arc;
     use std::time::Duration;
 
     use serde_json::json;
@@ -506,7 +507,7 @@ mod tests {
         let (sender, events) = mpsc::unbounded_channel();
         let (request_sender, requests) = mpsc::channel(1);
         let permissions = Permissions {
-            policy: Arc::new(MockPolicy),
+            policy: Box::new(MockPolicy),
             requests: request_sender,
         };
         let tools = ToolsOrchestrator::new(mock_tools::create, permissions, sender);

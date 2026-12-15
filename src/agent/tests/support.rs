@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use serde_json::Value;
 use tokio::sync::mpsc::{self, Receiver, Sender, UnboundedReceiver};
 use tokio::sync::oneshot;
@@ -33,7 +31,7 @@ pub(super) fn start(responses: Vec<Response>) -> Agent {
     let (event_tx, events) = mpsc::unbounded_channel();
     let (request_tx, permission_requests) = mpsc::channel(1);
     let permissions = Permissions {
-        policy: Arc::new(MockPolicy),
+        policy: Box::new(MockPolicy),
         requests: request_tx,
     };
     let agent_loop = AgentLoop::new(

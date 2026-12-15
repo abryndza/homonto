@@ -1,6 +1,6 @@
 //! The agent loop as the rest of the front end sees it: plain methods, no channels or tasks.
 
-use std::{env, io, path::Path, sync::Arc};
+use std::{env, io, path::Path};
 
 use homonto::{
     agent::{AgentEvent, AgentLoop, Command, Permissions},
@@ -45,7 +45,7 @@ impl Agent {
         // refused, so nothing runs without the user's permission.
         let (requests, _) = mpsc::channel(REQUEST_CAPACITY);
         let permissions = Permissions {
-            policy: Arc::new(ReadOnlyPolicy),
+            policy: Box::new(ReadOnlyPolicy),
             requests,
         };
         let agent_loop = AgentLoop::new(

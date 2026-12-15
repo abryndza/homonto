@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use tokio::sync::mpsc::Sender;
 use tokio::sync::oneshot;
 
@@ -8,9 +6,8 @@ use crate::permission::Policy;
 use crate::tool::{Preview, ToolError};
 
 /// How the tools get permission to run: from the policy or, when it says so, from the user.
-#[derive(Clone)]
 pub struct Permissions {
-    pub policy: Arc<dyn Policy>,
+    pub policy: Box<dyn Policy>,
     /// Goes to the front end. When nobody receives a request, the call counts as refused.
     pub requests: Sender<PermissionRequest>,
 }
