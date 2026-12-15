@@ -48,11 +48,11 @@ cargo run
 
 ### Without Azure
 
-`fake-azure` is a local server that replays a recorded answer, whatever you
+`fake-responses-api` is a local server that replays a recorded answer, whatever you
 ask:
 
 ```sh
-cargo run -p fake-azure -- --scenario crates/fake-azure/scenarios/text-with-reasoning.json --loop --port 8080
+cargo run -p fake-responses-api -- --scenario crates/fake-responses-api/scenarios/text-with-reasoning.json --loop --port 8080
 ```
 
 Then, in a second terminal:

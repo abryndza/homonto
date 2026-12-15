@@ -1,7 +1,7 @@
 use std::{num::NonZeroUsize, time::Duration};
 
 use crate::support::{post, raw, start};
-use fake_azure::{Chunking, HeaderMap, HeaderValue, Reply, StatusCode, Step, header};
+use fake_responses_api::{Chunking, HeaderMap, HeaderValue, Reply, StatusCode, Step, header};
 
 #[tokio::test]
 async fn stream_reply_is_an_event_stream_of_its_steps() {

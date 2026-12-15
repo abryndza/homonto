@@ -1,7 +1,7 @@
 //! What every provider has to get right about tool calls: `arguments` is the JSON object the model
 //! meant, whatever form its API uses. A new provider needs the same four tests.
 
-use fake_azure::{FakeAzure, Reply, ResponseSteps, StatusCode};
+use fake_responses_api::{FakeResponsesApi, Reply, ResponseSteps, StatusCode};
 use homonto::provider::{ConversationItem, ModelEvent};
 use homonto::tool::{ToolError, tools_factory};
 use serde_json::{Value, json};
@@ -70,7 +70,7 @@ async fn the_next_request_sends_the_same_arguments_back() {
 
 /// The arguments the provider gives when the model calls `read` with `arguments`.
 async fn received(arguments: &str) -> Value {
-    let server: FakeAzure = start([call(arguments)]);
+    let server: FakeResponsesApi = start([call(arguments)]);
     let (events, error) = answer(&mut provider(&server), "Hi").await;
     assert!(error.is_none(), "{error:?}");
 
