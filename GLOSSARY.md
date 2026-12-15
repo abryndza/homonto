@@ -99,7 +99,7 @@ The rule that decides about each tool call before it runs: allow it, ask the use
 _Avoid_: Permission mode, rules
 
 **Permission request**:
-The question whether a tool call may run, sent to the front end when the policy says to ask. It has the description of the call, a preview and a way to answer it.
+The question whether a tool call may run, sent to the front end when the policy says to ask. It has the description of the call, a preview and a way to answer it. The user sees it as a question; it is the same thing.
 _Avoid_: Permission event, confirmation, prompt
 
 **Preview**:

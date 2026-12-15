@@ -50,6 +50,17 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    async fn a_prepared_read_has_the_name_the_model_uses() {
+        let prepared = create("read", &json!({"path": "src/main.rs"}))
+            .expect("read is a known tool")
+            .prepare()
+            .await
+            .expect("read needs no preparation");
+
+        assert_eq!(prepared.name(), "read");
+    }
+
     #[test]
     fn the_schema_of_read_describes_its_arguments() {
         let parameters = specs()

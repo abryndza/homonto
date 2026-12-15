@@ -36,7 +36,7 @@ pub(super) struct ToolsOrchestrator {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Finished {
     Answered,
-    /// The user refused it. The calls that waited won't start.
+    /// The user refused it. The caller ends the response, so no waiting call should start.
     Refused,
 }
 
@@ -92,7 +92,6 @@ impl ToolsOrchestrator {
         self.finish(index, result);
 
         if is_refused {
-            self.waiting.clear();
             return Some(Finished::Refused);
         }
         self.start_ready();
@@ -389,6 +388,15 @@ mod tests {
         tools.enqueue("a".to_owned(), "ask", &json!(10));
 
         drop(next_request(&mut requests).await);
+
+        assert_eq!(tools.next_finished().await, Some(Finished::Refused));
+    }
+
+    #[tokio::test]
+    async fn a_request_nobody_can_receive_is_a_refusal() {
+        let (mut tools, _events, requests) = asking_orchestrator();
+        drop(requests);
+        tools.enqueue("a".to_owned(), "ask", &json!(10));
 
         assert_eq!(tools.next_finished().await, Some(Finished::Refused));
     }
