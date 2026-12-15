@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use tokio::time::sleep;
 
-use crate::tool::{ToolError, ToolExecution, ToolOutput, ToolResult};
+use crate::tool::{PreparedExecution, ToolError, ToolExecution, ToolOutput, ToolResult};
 
 /// `wait` and `wait_alone` take the milliseconds to wait as their argument. Only `wait` is
 /// concurrency-safe. `broken` panics, and any other tool is unknown.
@@ -41,6 +41,13 @@ impl ToolExecution for Wait {
         self.is_concurrency_safe
     }
 
+    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
+        Ok(self)
+    }
+}
+
+#[async_trait]
+impl PreparedExecution for Wait {
     async fn execute(self: Box<Self>) -> ToolResult {
         sleep(Duration::from_millis(self.milliseconds)).await;
         Ok(ToolOutput(format!("waited {}", self.milliseconds)))
@@ -59,6 +66,13 @@ impl ToolExecution for Broken {
         true
     }
 
+    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
+        Ok(self)
+    }
+}
+
+#[async_trait]
+impl PreparedExecution for Broken {
     async fn execute(self: Box<Self>) -> ToolResult {
         panic!("a bug in the tool")
     }

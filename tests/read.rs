@@ -44,6 +44,8 @@ async fn the_rest_of_a_huge_file_is_not_read() {
 
 async fn read(path: &str) -> ToolResult {
     tools_factory::create("read", &json!({ "path": path }))?
+        .prepare()
+        .await?
         .execute()
         .await
 }

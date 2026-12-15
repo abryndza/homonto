@@ -113,7 +113,7 @@ impl ToolsOrchestrator {
             self.runs_alone = !execution.is_concurrency_safe();
             self.report_start(index, execution.describe());
             self.running
-                .spawn(async move { (index, execution.execute().await) });
+                .spawn(async move { (index, run_tool(execution).await) });
         }
     }
 
@@ -156,6 +156,11 @@ impl ToolsOrchestrator {
         // The front end may have gone away; the agent loop then ends on its next command.
         drop(self.events.send(event));
     }
+}
+
+async fn run_tool(execution: Box<dyn ToolExecution>) -> ToolResult {
+    let prepared = execution.prepare().await?;
+    prepared.execute().await
 }
 
 #[cfg(test)]

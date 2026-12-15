@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 
-/// One tool call with its arguments already parsed, ready to run.
+/// One tool call with its arguments already parsed.
 #[async_trait]
 pub trait ToolExecution: Send {
     /// What the call does, for the user, e.g. `read src/main.rs`. It is never shortened and may
@@ -11,8 +11,15 @@ pub trait ToolExecution: Send {
     /// other. Reading can; a call that changes something runs alone.
     fn is_concurrency_safe(&self) -> bool;
 
+    /// Loads and checks what the call needs, and changes nothing. `Err` is the answer to the call,
+    /// which then doesn't run.
+    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError>;
+}
+
+#[async_trait]
+pub trait PreparedExecution: Send {
     /// Consumes the call, so running it twice doesn't compile: a second run would repeat what the
-    /// tool does, e.g. a command. It is a `Box`, since a `dyn` value can't be moved without one.
+    /// tool does, e.g. a command.
     async fn execute(self: Box<Self>) -> ToolResult;
 }
 
