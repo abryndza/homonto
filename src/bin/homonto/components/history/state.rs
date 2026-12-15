@@ -1,22 +1,28 @@
 //! What the history holds and how it changes. How it looks is up to `HistoryView`.
 
-use std::time::Instant;
+use std::{future::pending, time::Instant};
 
-use homonto::{agent::AgentEvent, tool::ToolResult};
+use homonto::{
+    agent::{AgentEvent, PermissionRequest},
+    tool::ToolResult,
+};
 use ratatui::{
     buffer::Buffer,
     layout::{Position, Rect},
     widgets::Widget,
 };
 
-use crate::components::history::{
-    anchor::Anchor, banner::Banner, entry::Entry, layout::Layout, thinking::Thinking,
-    tool_call::ToolCall, view::HistoryView,
+use crate::{
+    components::history::{
+        anchor::Anchor, banner::Banner, entry::Entry, layout::Layout, question::Question,
+        thinking::Thinking, tool_call::ToolCall, view::HistoryView,
+    },
+    terminal::Input,
 };
 
 /// The banner, the conversation, what the model thinks about now, then the messages that wait to
-/// join the conversation. Built only from the
-/// agent loop's events, which say when a message waits and when it joins.
+/// join the conversation, then the open question. Built only from the agent loop's events, which
+/// say when a message waits and when it joins, and from its permission requests.
 #[derive(Default)]
 pub(crate) struct History {
     banner: Banner,
@@ -24,6 +30,7 @@ pub(crate) struct History {
     /// Set while the app waits for the model.
     thinking: Option<Thinking>,
     queued_messages: Vec<String>,
+    question: Option<Question>,
     /// After changing an entry in place, call `layout.forget_from` for it.
     layout: Layout,
     /// `None` keeps the newest row in view.
@@ -84,6 +91,36 @@ impl History {
         }
     }
 
+    /// Also scrolls down to the buttons.
+    pub(crate) fn open_question(&mut self, request: PermissionRequest) {
+        self.question = Some(Question::new(request));
+        self.anchor = None;
+    }
+
+    pub(crate) fn has_question(&self) -> bool {
+        self.question.is_some()
+    }
+
+    /// Finishes when nobody waits for the answer to the open question any more, never without a
+    /// question. Dropping the future loses nothing.
+    pub(crate) async fn question_abandoned(&mut self) {
+        match &mut self.question {
+            Some(question) => question.abandoned().await,
+            None => pending().await,
+        }
+    }
+
+    pub(crate) fn close_question(&mut self) {
+        self.question = None;
+    }
+
+    pub(crate) fn handle_question_input(&mut self, input: &Input, now: Instant) {
+        self.question = self
+            .question
+            .take()
+            .and_then(|question| question.handle(input, now));
+    }
+
     fn push_text(&mut self, chunk: String) {
         if let Some(Entry::AssistantMessage(text)) = self.entries.last_mut() {
             text.push_str(&chunk);
@@ -120,11 +157,19 @@ impl History {
         }
     }
 
-    /// `area` is where the history was last drawn. A click on the banner horse plays one of
-    /// its animations.
+    /// `area` is where the history was last drawn. A click on a button of the question answers
+    /// it, and one on the banner horse plays one of its animations.
     pub(crate) fn click(&mut self, position: Position, area: Rect, now: Instant) {
         self.layout.measure(&self.entries, area.width);
-        let horse = self.view().horse_area(area);
+        let view = self.view();
+        let horse = view.horse_area(area);
+        let answer = view.answer_at(position, area);
+
+        if let Some(answer) = answer
+            && let Some(question) = self.question.take()
+        {
+            question.answer(answer);
+        }
         if horse.is_some_and(|horse| horse.contains(position)) {
             self.banner.play_random(now);
         }
@@ -152,6 +197,9 @@ impl History {
         if let Some(thinking) = &mut self.thinking {
             thinking.advance(now);
         }
+        if let Some(question) = &mut self.question {
+            question.advance(now);
+        }
     }
 
     pub(crate) fn is_animating(&self) -> bool {
@@ -165,6 +213,7 @@ impl History {
             layout: &self.layout,
             thinking: self.thinking.as_ref(),
             queued_messages: &self.queued_messages,
+            question: self.question.as_ref(),
             anchor: self.anchor,
         }
     }
@@ -198,13 +247,15 @@ mod tests {
     use std::time::Duration;
 
     use homonto::{
+        agent::Answer,
         provider::ProviderError,
-        tool::{ToolError, ToolOutput},
+        tool::{Preview, ToolError, ToolOutput},
     };
     use ratatui::style::Color;
+    use tokio::sync::oneshot::Receiver;
 
     use super::*;
-    use crate::test_support::{render_to_buffer, render_to_text, rows};
+    use crate::test_support::{permission_request, render_to_buffer, render_to_text, rows};
 
     /// Not at the top left corner, so a click has to count from where the history is.
     const AREA: Rect = Rect::new(5, 2, 60, 12);
@@ -764,6 +815,95 @@ mod tests {
             small_screen(&mut history),
             ["› queued 2", "", "› queued 3", ""]
         );
+    }
+
+    #[test]
+    fn a_question_shows_below_the_queued_messages() {
+        let mut history = history_after([started("a", "edit README.md"), queued("more")]);
+
+        let _answer = ask(&mut history, Preview::None);
+
+        assert_in_order(
+            &mut history,
+            &["● edit README.md", "› more", "edit README.md", "[ Yes"],
+        );
+    }
+
+    #[test]
+    fn a_new_question_scrolls_to_its_buttons() {
+        let mut history = history_after(messages(10));
+        history.scroll_up(6, SMALL);
+
+        let _answer = ask(&mut history, long_preview());
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["line 8", "line 9", "", "[ Yes  Enter ]   [ No  Esc ]"]
+        );
+    }
+
+    #[test]
+    fn scrolling_up_shows_the_start_of_the_question() {
+        let mut history = history_after(messages(10));
+        let _answer = ask(&mut history, long_preview());
+
+        // The description, a blank line, ten lines, a blank line and the buttons.
+        history.scroll_up(14 - 4, SMALL);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["edit README.md", "", "line 0", "line 1"]
+        );
+    }
+
+    #[test]
+    fn clicking_a_button_answers() {
+        for (button, expected) in [("Yes", Answer::Approved), ("No", Answer::Refused)] {
+            let mut history = History::default();
+            let mut answer = ask(&mut history, long_preview());
+            let position = position_of(button, &mut history);
+
+            history.click(position, AREA, Instant::now());
+
+            assert_eq!(answer.try_recv(), Ok(expected));
+            assert!(!history.has_question());
+        }
+    }
+
+    #[test]
+    fn a_click_after_scrolling_hits_what_is_on_screen() {
+        let mut history = History::default();
+        let mut answer = ask(&mut history, long_preview());
+        let old_position = position_of("Yes", &mut history);
+
+        history.scroll_up(1, AREA);
+        history.click(old_position, AREA, Instant::now());
+
+        assert!(answer.try_recv().is_err());
+        assert!(history.has_question());
+    }
+
+    fn ask(history: &mut History, preview: Preview) -> Receiver<Answer> {
+        let (request, answer) = permission_request(preview);
+        history.open_question(request);
+        answer
+    }
+
+    /// "line 0", "line 1"… Longer than `SMALL`, and than `AREA` together with the banner.
+    fn long_preview() -> Preview {
+        let lines: Vec<String> = (0..10).map(|number| format!("line {number}")).collect();
+        Preview::Plain(lines.join("\n"))
+    }
+
+    /// Where `text` starts when the history is drawn in `AREA`.
+    fn position_of(text: &str, history: &mut History) -> Position {
+        let buffer = render_to_buffer(history, AREA);
+        AREA.positions()
+            .find(|&Position { x, y }| {
+                let cells = (x..AREA.right()).map(|column| buffer[(column, y)].symbol());
+                cells.collect::<String>().starts_with(text)
+            })
+            .expect("the text is not on screen")
     }
 
     /// Shows the last two messages of `messages`, each with the blank line after it.

@@ -1,9 +1,14 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use homonto::{
+    agent::{Answer, PermissionRequest},
+    tool::Preview,
+};
 use ratatui::{
     buffer::{Buffer, Cell},
     layout::Rect,
     widgets::Widget,
 };
+use tokio::sync::oneshot::{self, Receiver};
 
 pub(crate) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
@@ -34,6 +39,17 @@ pub(crate) fn type_text(mut handle_key: impl FnMut(KeyEvent), text: &str) {
     for character in text.chars() {
         handle_key(key(KeyCode::Char(character)));
     }
+}
+
+/// A request to edit a file, and where its answer arrives.
+pub(crate) fn permission_request(preview: Preview) -> (PermissionRequest, Receiver<Answer>) {
+    let (reply, answer) = oneshot::channel();
+    let request = PermissionRequest {
+        description: "edit README.md".to_owned(),
+        preview,
+        reply,
+    };
+    (request, answer)
 }
 
 /// The screen as text, row after row, with no line breaks.

@@ -4,7 +4,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use homonto::agent::PermissionRequest;
 use ratatui::layout::Rect;
+use tokio::sync::mpsc::Receiver;
 use tokio::time::{self, Interval, MissedTickBehavior};
 
 use crate::{
@@ -19,7 +21,11 @@ const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
 /// Runs until the user quits. Draws at most once per frame, and only after something changed
 /// or while an animation plays.
-pub(crate) async fn run(terminal: &mut Terminal, agent: &mut Agent) -> Result<(), Box<dyn Error>> {
+pub(crate) async fn run(
+    terminal: &mut Terminal,
+    agent: &mut Agent,
+    requests: &mut Receiver<PermissionRequest>,
+) -> Result<(), Box<dyn Error>> {
     let mut app = App::default();
     let mut frames = frame_interval();
     let mut dirty = true;
@@ -35,6 +41,15 @@ pub(crate) async fn run(terminal: &mut Terminal, agent: &mut Agent) -> Result<()
             }
             event = agent.next_event() => {
                 app.handle_agent_event(event?);
+                dirty = true;
+            }
+            // The next request waits in the channel, so there is one question at a time.
+            Some(request) = requests.recv(), if !app.has_question() => {
+                app.open_question(request);
+                dirty = true;
+            }
+            () = app.question_abandoned() => {
+                app.close_question();
                 dirty = true;
             }
             now = frames.tick(), if dirty || app.is_animating() => {

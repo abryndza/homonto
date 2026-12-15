@@ -3,12 +3,12 @@
 use std::{env, io, path::Path};
 
 use homonto::{
-    agent::{AgentEvent, AgentLoop, Command, Permissions},
+    agent::{AgentEvent, AgentLoop, Command, PermissionRequest, Permissions},
     permission::ReadOnlyPolicy,
     provider::{ConfigError, ProviderKind, create_provider},
     tool::tools_factory,
 };
-use tokio::sync::mpsc::{self, Sender, UnboundedReceiver};
+use tokio::sync::mpsc::{self, Receiver, Sender, UnboundedReceiver};
 
 /// The agent loop takes commands also while a response streams, so they don't pile up.
 const COMMAND_CAPACITY: usize = 32;
@@ -23,8 +23,9 @@ pub(crate) struct Agent {
 }
 
 impl Agent {
-    /// Call it inside the Tokio runtime: the agent loop runs in a task of its own.
-    pub(crate) fn start() -> Result<Self, AgentError> {
+    /// Call it inside the Tokio runtime: the agent loop runs in a task of its own. The permission
+    /// requests come on their own, so the caller can wait for one and for an event at once.
+    pub(crate) fn start() -> Result<(Self, Receiver<PermissionRequest>), AgentError> {
         let directory = env::current_dir().map_err(AgentError::WorkingDirectory)?;
         let client = reqwest::Client::new();
         let provider = create_provider(
@@ -41,12 +42,10 @@ impl Agent {
             reason = "the agent loop must not wait for the front end; the model's pace bounds it"
         )]
         let (event_sender, events) = mpsc::unbounded_channel();
-        // The front end can't show a question yet. Without a receiver every request counts as
-        // refused, so nothing runs without the user's permission.
-        let (requests, _) = mpsc::channel(REQUEST_CAPACITY);
+        let (request_sender, requests) = mpsc::channel(REQUEST_CAPACITY);
         let permissions = Permissions {
             policy: Box::new(ReadOnlyPolicy),
-            requests,
+            requests: request_sender,
         };
         let agent_loop = AgentLoop::new(
             provider,
@@ -57,7 +56,7 @@ impl Agent {
         );
         tokio::spawn(agent_loop.run());
 
-        Ok(Self { commands, events })
+        Ok((Self { commands, events }, requests))
     }
 
     /// Starts a turn, or queues the message if one is running.

@@ -1,6 +1,7 @@
+use homonto::agent::Answer;
 use ratatui::{
     buffer::Buffer,
-    layout::Rect,
+    layout::{Position, Rect},
     style::Stylize,
     text::Line,
     widgets::{Paragraph, Widget},
@@ -11,12 +12,14 @@ use crate::components::history::{
     banner::Banner,
     entry::{Entry, user_message_lines, wrapped},
     layout::Layout,
+    question::Question,
     thinking::Thinking,
 };
 
 /// Draws the history in an area and tells where its parts are there: the header (the
-/// banner), the entries, then the footer (what the model thinks about and the queued messages). Without an anchor the newest
-/// row is at the bottom; a history shorter than the area starts at its top.
+/// banner), the entries, then the footer (what the model thinks about, the queued messages and
+/// the open question). Without an anchor the newest row is at the bottom; a history shorter than
+/// the area starts at its top.
 pub(super) struct HistoryView<'a> {
     pub(super) banner: &'a Banner,
     pub(super) entries: &'a [Entry],
@@ -24,6 +27,7 @@ pub(super) struct HistoryView<'a> {
     pub(super) layout: &'a Layout,
     pub(super) thinking: Option<&'a Thinking>,
     pub(super) queued_messages: &'a [String],
+    pub(super) question: Option<&'a Question>,
     pub(super) anchor: Option<Anchor>,
 }
 
@@ -53,6 +57,23 @@ impl HistoryView<'_> {
         Some(on_screen.intersection(area))
     }
 
+    /// The answer of the button at `position` when the history is drawn in `area`. `None` when
+    /// `area` is so narrow that the buttons wrap.
+    pub(super) fn answer_at(&self, position: Position, area: Rect) -> Option<Answer> {
+        self.question?;
+        if Question::BUTTONS_WIDTH > usize::from(area.width) || !area.contains(position) {
+            return None;
+        }
+
+        let height = self.height(area.width);
+        let clicked_row = self.top_of(height, area) + usize::from(position.y - area.y);
+        // The buttons are the last row of the history.
+        if clicked_row + 1 != height.total() {
+            return None;
+        }
+        Question::button_at(usize::from(position.x - area.x))
+    }
+
     /// The first row of the history on screen.
     pub(super) fn top(&self, area: Rect) -> usize {
         self.top_of(self.height(area.width), area)
@@ -75,8 +96,9 @@ impl HistoryView<'_> {
         })
     }
 
-    /// Rows of the whole history at `width`. The header and the footer are a few lines, so
-    /// they are wrapped on every call; the entries' rows come from the layout.
+    /// Rows of the whole history at `width`. The header and the footer are wrapped on every call:
+    /// the header is a few lines, and a question with a preview of 500 lines takes 2 ms. The
+    /// entries' rows come from the layout.
     fn height(&self, width: u16) -> Height {
         Height {
             header: self.header().line_count(width),
@@ -95,8 +117,8 @@ impl HistoryView<'_> {
         wrapped(lines)
     }
 
-    /// What the model thinks about, then the messages that wait to join the conversation. Each
-    /// has a blank line after it.
+    /// What the model thinks about, then the messages that wait to join the conversation, each
+    /// with a blank line after it, then the question.
     fn footer(&self, width: u16) -> Paragraph<'_> {
         let mut lines = Vec::new();
         if let Some(thinking) = self.thinking {
@@ -109,6 +131,9 @@ impl HistoryView<'_> {
         for text in self.queued_messages {
             lines.extend(user_message_lines(text));
             lines.push(Line::default());
+        }
+        if let Some(question) = self.question {
+            lines.extend(question.lines());
         }
         wrapped(lines)
     }
@@ -293,6 +318,7 @@ mod tests {
             layout: &layout,
             thinking: None,
             queued_messages: &[],
+            question: None,
             anchor: None,
         };
 
@@ -324,6 +350,7 @@ mod tests {
             layout: &layout,
             thinking: None,
             queued_messages: &[],
+            question: None,
             anchor: None,
         })
     }
