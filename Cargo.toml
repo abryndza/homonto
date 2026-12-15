@@ -19,12 +19,12 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "fs", "io-util"] }
 
 [dev-dependencies]
-fake-api = { path = "crates/fake-api" }
+fake-responses-api = { path = "crates/fake-responses-api" }
 tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time", "test-util"] }
 tui-test-rs = "0.1.1"
 
 [workspace]
-members = ["crates/fake-api"]
+members = ["crates/fake-responses-api"]
 
 [lints]
 workspace = true

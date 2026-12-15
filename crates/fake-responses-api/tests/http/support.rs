@@ -1,27 +1,30 @@
 //! Requests to the fake server, as homonto sends them.
 
-use fake_api::{API_KEY, FakeApi, Reply, Scenario, Step};
+use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, Scenario, Step};
 
 #[expect(
     clippy::expect_used,
     reason = "a failed setup fails the test; clippy counts only the root package's tests/ as tests"
 )]
-pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeApi {
-    FakeApi::start(Scenario::new(replies)).expect("the fake server did not start")
+pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeResponsesApi {
+    FakeResponsesApi::start(Scenario::new(replies)).expect("the fake server did not start")
 }
 
-pub(crate) async fn post(server: &FakeApi) -> reqwest::Response {
+pub(crate) async fn post(server: &FakeResponsesApi) -> reqwest::Response {
     post_with_key(server, Some(API_KEY)).await
 }
 
 pub(crate) async fn post_body(
-    server: &FakeApi,
+    server: &FakeResponsesApi,
     body: impl Into<reqwest::Body>,
 ) -> reqwest::Response {
     send(server, Some(API_KEY), body).await
 }
 
-pub(crate) async fn post_with_key(server: &FakeApi, api_key: Option<&str>) -> reqwest::Response {
+pub(crate) async fn post_with_key(
+    server: &FakeResponsesApi,
+    api_key: Option<&str>,
+) -> reqwest::Response {
     send(server, api_key, "{}").await
 }
 
@@ -30,7 +33,7 @@ pub(crate) async fn post_with_key(server: &FakeApi, api_key: Option<&str>) -> re
     reason = "a failed setup fails the test; clippy counts only the root package's tests/ as tests"
 )]
 async fn send(
-    server: &FakeApi,
+    server: &FakeResponsesApi,
     api_key: Option<&str>,
     body: impl Into<reqwest::Body>,
 ) -> reqwest::Response {
@@ -48,7 +51,7 @@ pub(crate) fn raw(text: &str) -> Step {
 }
 
 /// The bodies of the requests the server recorded, in the order they came.
-pub(crate) fn recorded_bodies(server: &FakeApi) -> Vec<String> {
+pub(crate) fn recorded_bodies(server: &FakeResponsesApi) -> Vec<String> {
     server
         .requests()
         .into_iter()

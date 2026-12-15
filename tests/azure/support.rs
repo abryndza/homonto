@@ -1,6 +1,6 @@
 //! Helpers shared by the `AzureProvider` tests.
 
-use fake_api::{API_KEY, FakeApi, Reply, Scenario};
+use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, Scenario};
 use futures_util::StreamExt;
 use homonto::provider::{
     AzureConfig, AzureProvider, Effort, Input, ModelEvent, Provider, ProviderError,
@@ -9,15 +9,15 @@ use homonto::tool::tools_factory;
 
 pub(crate) const MODEL: &str = "gpt-5-mini";
 
-pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeApi {
-    FakeApi::start(Scenario::new(replies)).expect("the fake server did not start")
+pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeResponsesApi {
+    FakeResponsesApi::start(Scenario::new(replies)).expect("the fake server did not start")
 }
 
-pub(crate) fn provider(server: &FakeApi) -> AzureProvider {
+pub(crate) fn provider(server: &FakeResponsesApi) -> AzureProvider {
     provider_with_key(server, API_KEY)
 }
 
-pub(crate) fn provider_with_key(server: &FakeApi, api_key: &str) -> AzureProvider {
+pub(crate) fn provider_with_key(server: &FakeResponsesApi, api_key: &str) -> AzureProvider {
     let config = AzureConfig::new(server.url(), api_key.to_owned())
         .expect("the fake server has an http URL");
     AzureProvider::new(

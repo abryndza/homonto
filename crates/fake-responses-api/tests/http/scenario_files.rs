@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use fake_api::Scenario;
+use fake_responses_api::Scenario;
 
 #[test]
 #[expect(

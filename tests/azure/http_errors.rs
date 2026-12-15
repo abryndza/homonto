@@ -1,10 +1,10 @@
-//! `AzureProvider` against fake-api: how an HTTP error before the stream maps to a
+//! `AzureProvider` against fake-responses-api: how an HTTP error before the stream maps to a
 //! `ProviderError`.
 
 use std::time::Duration;
 
 use crate::support::{answer, provider, provider_with_key, start};
-use fake_api::{HeaderMap, HeaderValue, Reply, StatusCode, header};
+use fake_responses_api::{HeaderMap, HeaderValue, Reply, StatusCode, header};
 use homonto::provider::ProviderError;
 use serde_json::json;
 

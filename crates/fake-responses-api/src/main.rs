@@ -8,7 +8,7 @@ use std::{
 };
 
 use clap::Parser;
-use fake_api::{API_KEY, FakeApi, Record, Scenario};
+use fake_responses_api::{API_KEY, FakeResponsesApi, Record, Scenario};
 
 #[derive(Parser)]
 #[command(about = "A fake OpenAI-style (Azure) server for tests and manual runs of homonto")]
@@ -46,7 +46,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // If stderr is gone too, the exit code is all that is left.
-            writeln!(io::stderr(), "fake-api: {error}").ok();
+            writeln!(io::stderr(), "fake-responses-api: {error}").ok();
             ExitCode::FAILURE
         }
     }
@@ -62,7 +62,7 @@ fn run(args: &Args) -> Result<(), RunError> {
     } else {
         Record::InMemory
     };
-    let server = FakeApi::start_on(scenario, args.port, record)?;
+    let server = FakeResponsesApi::start_on(scenario, args.port, record)?;
 
     // On stderr, so stdout holds only the requests and `jq` can read it.
     let mut stderr = io::stderr().lock();

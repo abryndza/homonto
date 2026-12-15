@@ -1,5 +1,5 @@
 use crate::support::{post_body, post_with_key, raw, recorded_bodies, start};
-use fake_api::Reply;
+use fake_responses_api::Reply;
 
 #[tokio::test]
 async fn requests_are_recorded_in_order() {
