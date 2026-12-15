@@ -41,11 +41,14 @@ pub(crate) fn type_text(mut handle_key: impl FnMut(KeyEvent), text: &str) {
     }
 }
 
-/// A request to edit a file, and where its answer arrives.
-pub(crate) fn permission_request(preview: Preview) -> (PermissionRequest, Receiver<Answer>) {
+/// A request to do `description`, and where its answer arrives.
+pub(crate) fn permission_request(
+    description: &str,
+    preview: Preview,
+) -> (PermissionRequest, Receiver<Answer>) {
     let (reply, answer) = oneshot::channel();
     let request = PermissionRequest {
-        description: "edit README.md".to_owned(),
+        description: description.to_owned(),
         preview,
         reply,
     };

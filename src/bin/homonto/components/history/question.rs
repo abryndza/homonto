@@ -38,11 +38,7 @@ impl Question {
         let mut lines: Vec<Line> = self.request.description.lines().map(Line::from).collect();
         lines.push(Line::default());
 
-        let preview = preview_lines(&self.request.preview);
-        if !preview.is_empty() {
-            lines.extend(preview);
-            lines.push(Line::default());
-        }
+        push_preview(&mut lines, &self.request.preview);
 
         lines.push(Line::from(vec![YES.bold(), GAP.into(), NO.bold()]));
         lines
@@ -97,16 +93,21 @@ impl Question {
     }
 }
 
-fn preview_lines(preview: &Preview) -> Vec<Line<'_>> {
+/// Adds the preview and a blank line after it, or nothing when there is no preview.
+fn push_preview<'a>(lines: &mut Vec<Line<'a>>, preview: &'a Preview) {
+    let start = lines.len();
     match preview {
-        Preview::Diff { before, after } => [Line::from("Old:".dark_gray())]
-            .into_iter()
-            .chain(before.lines().map(Line::from))
-            .chain([Line::from("New:".dark_gray())])
-            .chain(after.lines().map(Line::from))
-            .collect(),
-        Preview::Plain(text) => text.lines().map(Line::from).collect(),
-        Preview::None => Vec::new(),
+        Preview::Diff { before, after } => {
+            lines.push(Line::from("Old:".dark_gray()));
+            lines.extend(before.lines().map(Line::from));
+            lines.push(Line::from("New:".dark_gray()));
+            lines.extend(after.lines().map(Line::from));
+        }
+        Preview::Plain(text) => lines.extend(text.lines().map(Line::from)),
+        Preview::None => {}
+    }
+    if lines.len() > start {
+        lines.push(Line::default());
     }
 }
 
@@ -121,10 +122,13 @@ mod tests {
 
     #[test]
     fn a_diff_shows_the_old_and_the_new_text() {
-        let (request, _answer) = permission_request(Preview::Diff {
-            before: "one\ntwo".to_owned(),
-            after: "three".to_owned(),
-        });
+        let (request, _answer) = permission_request(
+            "edit README.md",
+            Preview::Diff {
+                before: "one\ntwo".to_owned(),
+                after: "three".to_owned(),
+            },
+        );
 
         let question = Question::new(request);
 
@@ -142,6 +146,19 @@ mod tests {
                 "",
                 "[ Yes  Enter ]   [ No  Esc ]",
             ]
+        );
+    }
+
+    #[test]
+    fn without_a_preview_one_blank_line_separates_the_buttons() {
+        let (request, _answer) = permission_request("edit README.md", Preview::None);
+
+        let question = Question::new(request);
+
+        let lines: Vec<String> = question.lines().iter().map(Line::to_string).collect();
+        assert_eq!(
+            lines,
+            ["edit README.md", "", "[ Yes  Enter ]   [ No  Esc ]"]
         );
     }
 
@@ -172,14 +189,22 @@ mod tests {
 
         let question = question
             .handle(&letter, drawn + milliseconds(400))
-            .and_then(|question| question.handle(&Input::Submit, drawn + milliseconds(600)))
-            .expect("a letter and an early Enter are no answer");
-        assert!(answer.try_recv().is_err());
+            .and_then(|question| question.handle(&Input::Submit, drawn + milliseconds(800)));
 
-        // The early Enter started the wait over too.
-        let question = question.handle(&Input::Submit, drawn + milliseconds(1100));
-        assert!(question.is_none());
-        assert_eq!(answer.try_recv(), Ok(Answer::Approved));
+        assert!(question.is_some());
+        assert!(answer.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_early_enter_starts_the_wait_over() {
+        let (question, mut answer, drawn) = question_on_screen();
+
+        let question = question
+            .handle(&Input::Submit, drawn + milliseconds(300))
+            .and_then(|question| question.handle(&Input::Submit, drawn + milliseconds(700)));
+
+        assert!(question.is_some());
+        assert!(answer.try_recv().is_err());
     }
 
     #[test]
@@ -202,9 +227,29 @@ mod tests {
         assert!(question.abandoned().now_or_never().is_some());
     }
 
+    #[test]
+    fn each_button_answers_in_all_its_cells_and_nowhere_else() {
+        // "[ Yes  Enter ]" is columns 0 to 13, then 3 spaces, then "[ No  Esc ]" is 17 to 27.
+        let answers: Vec<Option<Answer>> =
+            [0, 13, 14, 16, 17, 27, 28].map(Question::button_at).into();
+
+        assert_eq!(
+            answers,
+            [
+                Some(Answer::Approved),
+                Some(Answer::Approved),
+                None,
+                None,
+                Some(Answer::Refused),
+                Some(Answer::Refused),
+                None,
+            ]
+        );
+    }
+
     /// The question, where its answer arrives, and when it was first drawn.
     fn question_on_screen() -> (Question, Receiver<Answer>, Instant) {
-        let (request, answer) = permission_request(Preview::None);
+        let (request, answer) = permission_request("edit README.md", Preview::None);
         let mut question = Question::new(request);
         let drawn = Instant::now();
         question.advance(drawn);

@@ -131,6 +131,7 @@ mod tests {
     use std::time::Duration;
 
     use crossterm::event::KeyCode;
+    use futures_util::FutureExt;
     use homonto::{agent::Answer, tool::Preview};
     use tokio::sync::oneshot::Receiver;
 
@@ -329,7 +330,7 @@ mod tests {
     #[test]
     fn letters_do_not_reach_the_chat_input_during_a_question() {
         let mut app = App::default();
-        let _question = ask(&mut app);
+        let (_answer, _) = ask(&mut app);
 
         type_hello(&mut app);
 
@@ -339,14 +340,28 @@ mod tests {
     #[test]
     fn interrupt_quits_during_a_question() {
         let mut app = App::default();
-        let _question = ask(&mut app);
+        let (_answer, _) = ask(&mut app);
 
         assert_eq!(handle(&mut app, Input::Interrupt), Some(Effect::Quit));
     }
 
+    #[test]
+    fn a_question_nobody_waits_for_is_closed() {
+        let mut app = App::default();
+        assert!(app.question_abandoned().now_or_never().is_none());
+
+        let (answer, _) = ask(&mut app);
+        assert!(app.question_abandoned().now_or_never().is_none());
+
+        drop(answer);
+        assert!(app.question_abandoned().now_or_never().is_some());
+        app.close_question();
+        assert!(!render(&mut app).contains("[ Yes"));
+    }
+
     /// Opens a question and draws it. Returns where its answer arrives, and when it was drawn.
     fn ask(app: &mut App) -> (Receiver<Answer>, Instant) {
-        let (request, answer) = permission_request(Preview::None);
+        let (request, answer) = permission_request("edit README.md", Preview::None);
         app.open_question(request);
         let drawn = Instant::now();
         app.advance_animations(drawn);

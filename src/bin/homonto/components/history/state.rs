@@ -821,11 +821,16 @@ mod tests {
     fn a_question_shows_below_the_queued_messages() {
         let mut history = history_after([started("a", "edit README.md"), queued("more")]);
 
-        let _answer = ask(&mut history, Preview::None);
+        let _answer = ask(&mut history, "allow changing the readme", Preview::None);
 
         assert_in_order(
             &mut history,
-            &["● edit README.md", "› more", "edit README.md", "[ Yes"],
+            &[
+                "● edit README.md",
+                "› more",
+                "allow changing the readme",
+                "[ Yes",
+            ],
         );
     }
 
@@ -834,7 +839,7 @@ mod tests {
         let mut history = history_after(messages(10));
         history.scroll_up(6, SMALL);
 
-        let _answer = ask(&mut history, long_preview());
+        let _answer = ask(&mut history, "edit README.md", long_preview());
 
         assert_eq!(
             small_screen(&mut history),
@@ -845,7 +850,7 @@ mod tests {
     #[test]
     fn scrolling_up_shows_the_start_of_the_question() {
         let mut history = history_after(messages(10));
-        let _answer = ask(&mut history, long_preview());
+        let _answer = ask(&mut history, "edit README.md", long_preview());
 
         // The description, a blank line, ten lines, a blank line and the buttons.
         history.scroll_up(14 - 4, SMALL);
@@ -860,7 +865,7 @@ mod tests {
     fn clicking_a_button_answers() {
         for (button, expected) in [("Yes", Answer::Approved), ("No", Answer::Refused)] {
             let mut history = History::default();
-            let mut answer = ask(&mut history, long_preview());
+            let mut answer = ask(&mut history, "edit README.md", long_preview());
             let position = position_of(button, &mut history);
 
             history.click(position, AREA, Instant::now());
@@ -873,7 +878,7 @@ mod tests {
     #[test]
     fn a_click_after_scrolling_hits_what_is_on_screen() {
         let mut history = History::default();
-        let mut answer = ask(&mut history, long_preview());
+        let mut answer = ask(&mut history, "edit README.md", long_preview());
         let old_position = position_of("Yes", &mut history);
 
         history.scroll_up(1, AREA);
@@ -883,8 +888,8 @@ mod tests {
         assert!(history.has_question());
     }
 
-    fn ask(history: &mut History, preview: Preview) -> Receiver<Answer> {
-        let (request, answer) = permission_request(preview);
+    fn ask(history: &mut History, description: &str, preview: Preview) -> Receiver<Answer> {
+        let (request, answer) = permission_request(description, preview);
         history.open_question(request);
         answer
     }

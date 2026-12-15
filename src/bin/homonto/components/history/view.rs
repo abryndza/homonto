@@ -234,8 +234,10 @@ impl BottomUp {
 
 #[cfg(test)]
 mod tests {
+    use homonto::tool::Preview;
+
     use super::*;
-    use crate::test_support::{render_to_text, rows};
+    use crate::test_support::{permission_request, render_to_text, rows};
 
     impl Widget for HistoryView<'_> {
         fn render(self, area: Rect, buf: &mut Buffer) {
@@ -308,6 +310,63 @@ mod tests {
     }
 
     #[test]
+    fn a_click_answers_only_on_a_button() {
+        // The buttons are the last row of the area, at y = 5. "Yes" is columns 0 to 13 of
+        // the history, "No" is 17 to 27, and the area starts at x = 5.
+        let area = Rect::new(5, 2, 60, 4);
+        let clicks = [
+            (5, 5),
+            (18, 5),
+            (19, 5),
+            (21, 5),
+            (22, 5),
+            (32, 5),
+            (33, 5),
+            (5, 4),
+            (22, 4),
+            (4, 5),
+            (5, 6),
+            (5, 1),
+        ];
+
+        let answers = clicks.map(|(x, y)| answer_at(Position::new(x, y), area));
+
+        assert_eq!(
+            answers,
+            [
+                Some(Answer::Approved),
+                Some(Answer::Approved),
+                None,
+                None,
+                Some(Answer::Refused),
+                Some(Answer::Refused),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_click_answers_when_the_buttons_just_fit_in_a_row() {
+        let area = Rect::new(0, 0, 28, 4);
+
+        assert_eq!(answer_at(Position::new(0, 3), area), Some(Answer::Approved));
+        assert_eq!(answer_at(Position::new(27, 3), area), Some(Answer::Refused));
+    }
+
+    #[test]
+    fn a_click_answers_nothing_when_the_buttons_do_not_fit_in_a_row() {
+        let area = Rect::new(0, 0, 27, 4);
+
+        assert_eq!(answer_at(Position::new(0, 3), area), None);
+        assert_eq!(answer_at(Position::new(26, 3), area), None);
+    }
+
+    #[test]
     fn answer_keeps_its_line_breaks() {
         let entries = [Entry::AssistantMessage("one\n\ntwo".to_owned())];
         let mut layout = Layout::default();
@@ -326,6 +385,23 @@ mod tests {
         let screen = render_to_text(view, 5, 4);
 
         assert_eq!(screen, "one       two       ");
+    }
+
+    fn answer_at(position: Position, area: Rect) -> Option<Answer> {
+        let (request, _answer) = permission_request("edit README.md", Preview::None);
+        let question = Question::new(request);
+        let mut layout = Layout::default();
+        layout.measure(&[], area.width);
+        HistoryView {
+            banner: &Banner::default(),
+            entries: &[],
+            layout: &layout,
+            thinking: None,
+            queued_messages: &[],
+            question: Some(&question),
+            anchor: None,
+        }
+        .answer_at(position, area)
     }
 
     fn render(messages: &[&str], width: u16, height: u16) -> String {
