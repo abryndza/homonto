@@ -1,6 +1,6 @@
 use std::{fs, path::PathBuf};
 
-use fake_azure::Scenario;
+use fake_api::Scenario;
 
 #[test]
 #[expect(

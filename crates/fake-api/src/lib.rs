@@ -1,4 +1,4 @@
-//! A fake Azure `OpenAI` server on localhost, so tests and manual runs of homonto spend no
+//! A fake `OpenAI`-style (Azure) server on localhost, so tests and manual runs of homonto spend no
 //! tokens.
 //!
 //! The server runs on a runtime of its own, so it works the same from a plain `#[test]`, a
@@ -15,4 +15,4 @@ pub use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 pub use request::Request;
 pub use responses::{ResponseSteps, USAGE, Usage};
 pub use scenario::{Chunking, Reply, Scenario, Step};
-pub use server::{API_KEY, FakeAzure, Record};
+pub use server::{API_KEY, FakeApi, Record};

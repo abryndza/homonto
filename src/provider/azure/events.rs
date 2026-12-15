@@ -71,7 +71,7 @@ fn output_text(part: ContentPart) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use fake_azure::{ResponseSteps, Step, USAGE};
+    use fake_api::{ResponseSteps, Step, USAGE};
     use serde_json::{Value, json};
 
     use super::*;

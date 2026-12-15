@@ -1,4 +1,4 @@
-//! Runs the fake Azure `OpenAI` server until the process is stopped, e.g. with Ctrl+C.
+//! Runs the fake `OpenAI`-style (Azure) server until the process is stopped, e.g. with Ctrl+C.
 
 use std::{
     fs,
@@ -8,10 +8,10 @@ use std::{
 };
 
 use clap::Parser;
-use fake_azure::{API_KEY, FakeAzure, Record, Scenario};
+use fake_api::{API_KEY, FakeApi, Record, Scenario};
 
 #[derive(Parser)]
-#[command(about = "A fake Azure OpenAI server for tests and manual runs of homonto")]
+#[command(about = "A fake OpenAI-style (Azure) server for tests and manual runs of homonto")]
 struct Args {
     /// JSON file with the replies, one per request.
     #[arg(long)]
@@ -46,7 +46,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // If stderr is gone too, the exit code is all that is left.
-            writeln!(io::stderr(), "fake-azure: {error}").ok();
+            writeln!(io::stderr(), "fake-api: {error}").ok();
             ExitCode::FAILURE
         }
     }
@@ -62,7 +62,7 @@ fn run(args: &Args) -> Result<(), RunError> {
     } else {
         Record::InMemory
     };
-    let server = FakeAzure::start_on(scenario, args.port, record)?;
+    let server = FakeApi::start_on(scenario, args.port, record)?;
 
     // On stderr, so stdout holds only the requests and `jq` can read it.
     let mut stderr = io::stderr().lock();

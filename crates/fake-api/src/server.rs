@@ -40,14 +40,14 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(1);
 /// Where the server records the requests that pass the key check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Record {
-    /// In a list that `FakeAzure::requests` copies; for tests.
+    /// In a list that `FakeApi::requests` copies; for tests.
     InMemory,
     /// On stdout, one JSON Lines line per request, as each comes; for the binary. Nothing
-    /// is kept, so `FakeAzure::requests` stays empty.
+    /// is kept, so `FakeApi::requests` stays empty.
     Stdout,
 }
 
-pub struct FakeAzure {
+pub struct FakeApi {
     url: String,
     state: Arc<ServerState>,
     // `Option`s only so `Drop` and `wait` can take them out.
@@ -57,7 +57,7 @@ pub struct FakeAzure {
     stopped: mpsc::Receiver<()>,
 }
 
-impl FakeAzure {
+impl FakeApi {
     /// Starts the server on a free port, recording requests in memory.
     pub fn start(scenario: Scenario) -> io::Result<Self> {
         Self::start_on(scenario, 0, Record::InMemory)
@@ -67,7 +67,7 @@ impl FakeAzure {
     pub fn start_on(scenario: Scenario, port: u16, record: Record) -> io::Result<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
-            .thread_name("fake-azure")
+            .thread_name("fake-api")
             .enable_io()
             .enable_time()
             .build()?;
@@ -135,7 +135,7 @@ impl FakeAzure {
     }
 }
 
-impl Drop for FakeAzure {
+impl Drop for FakeApi {
     fn drop(&mut self) {
         if let Some(shutdown) = self.shutdown.take() {
             // The server may have stopped already; then there is nothing to signal.
@@ -218,7 +218,7 @@ fn print(request: &Request) {
     // `Stdout` flushes at each newline, so a reader sees every request as it comes.
     if let Err(error) = writeln!(io::stdout().lock(), "{}", request.line()) {
         // The printed requests are only an aid, so the session goes on without them.
-        writeln!(io::stderr(), "fake-azure: cannot print a request: {error}").ok();
+        writeln!(io::stderr(), "fake-api: cannot print a request: {error}").ok();
     }
 }
 
@@ -261,7 +261,7 @@ fn body_stream(actions: Vec<Action>) -> impl Stream<Item = io::Result<Bytes>> {
 }
 
 fn exhausted_response(served: usize) -> Response {
-    let message = format!("fake-azure: scenario exhausted after {served} replies");
+    let message = format!("fake-api: scenario exhausted after {served} replies");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         [(CONTENT_TYPE, "text/plain; charset=utf-8")],

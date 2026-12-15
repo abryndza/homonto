@@ -1,7 +1,7 @@
 use std::net::TcpStream;
 
 use crate::support::{post, post_with_key, raw, start};
-use fake_azure::{API_KEY, FakeAzure, Record, Reply, Scenario};
+use fake_api::{API_KEY, FakeApi, Record, Reply, Scenario};
 use reqwest::StatusCode;
 
 #[tokio::test]
@@ -101,7 +101,7 @@ fn taken_port_is_an_error() {
         .parse::<u16>()
         .unwrap();
 
-    let result = FakeAzure::start_on(Scenario::new([]), port, Record::InMemory);
+    let result = FakeApi::start_on(Scenario::new([]), port, Record::InMemory);
 
     assert!(result.is_err());
 }

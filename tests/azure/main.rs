@@ -1,4 +1,4 @@
-//! `AzureProvider` against fake-azure.
+//! `AzureProvider` against fake-api.
 
 mod http_errors;
 mod stream;

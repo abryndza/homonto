@@ -31,7 +31,7 @@ Check a UI change in the running app, not only in unit tests. The [`tui-test`](h
 
 ```sh
 cargo build --workspace
-./target/debug/fake-azure --scenario crates/fake-azure/scenarios/text-with-reasoning.json --loop --port 8080   # in the background
+./target/debug/fake-api --scenario crates/fake-api/scenarios/text-with-reasoning.json --loop --port 8080   # in the background
 tui-test --session <name> run --cols 80 --rows 24 --env AZURE_OPENAI_ENDPOINT=http://127.0.0.1:8080 --env AZURE_OPENAI_KEY=fake-key ./target/debug/homonto
 tui-test --session <name> expect text "Type a message"   # wait for the first draw
 tui-test --session <name> type "Hello"

@@ -709,7 +709,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "fake-azure"
+name = "fake-api"
 version = "0.1.0"
 dependencies = [
  "async-stream",
@@ -957,7 +957,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "crossterm",
- "fake-azure",
+ "fake-api",
  "fastrand",
  "futures-util",
  "globset",
