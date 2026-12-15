@@ -1,14 +1,14 @@
 use serde_json::Value;
 
-use crate::provider::azure::api::{ContentPart, OutputItem, StreamEvent};
-use crate::provider::azure::conversation::AzureConversation;
-use crate::provider::azure::error::api_error;
+use crate::api::responses::api::{ContentPart, OutputItem, StreamEvent};
+use crate::api::responses::conversation::ResponsesConversation;
+use crate::api::responses::error::api_error;
 use crate::provider::{ConversationItem, ModelEvent, ProviderError};
 
 /// Maps the data of one SSE event to what the caller sees. Completed items go into the
 /// conversation before their event is returned. Events the caller doesn't need give `None`.
 pub(super) fn map_event(
-    conversation: &mut AzureConversation,
+    conversation: &mut ResponsesConversation,
     data: &str,
 ) -> Result<Option<ModelEvent>, ProviderError> {
     let event: StreamEvent =
@@ -37,7 +37,7 @@ pub(super) fn map_event(
 }
 
 /// Encrypted reasoning only goes back to the model, so it gives no event.
-fn record_item(conversation: &mut AzureConversation, item: OutputItem) -> Option<ModelEvent> {
+fn record_item(conversation: &mut ResponsesConversation, item: OutputItem) -> Option<ModelEvent> {
     let item = match item {
         OutputItem::Message { content } => ConversationItem::Assistant {
             text: content.into_iter().filter_map(output_text).collect(),
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn text_chunks_join_into_the_completed_message() {
-        let mut conversation = AzureConversation::from_history(&[]);
+        let mut conversation = ResponsesConversation::from_history(&[]);
 
         let events = map_steps(
             &mut conversation,
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn a_part_of_the_reasoning_summary_starts_and_streams_in_chunks() {
-        let mut conversation = AzureConversation::from_history(&[]);
+        let mut conversation = ResponsesConversation::from_history(&[]);
 
         let events = map_steps(
             &mut conversation,
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn reasoning_is_no_completed_item() {
-        let mut conversation = AzureConversation::from_history(&[]);
+        let mut conversation = ResponsesConversation::from_history(&[]);
 
         let events = map_steps(
             &mut conversation,
@@ -142,7 +142,7 @@ mod tests {
 
     #[test]
     fn a_tool_call_completes_as_a_tool_call() {
-        let mut conversation = AzureConversation::from_history(&[]);
+        let mut conversation = ResponsesConversation::from_history(&[]);
 
         let events = map_steps(
             &mut conversation,
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn completed_items_and_encrypted_reasoning_go_back_in_the_next_request() {
-        let mut conversation = AzureConversation::from_history(&[ConversationItem::User {
+        let mut conversation = ResponsesConversation::from_history(&[ConversationItem::User {
             text: "What is in src/main.rs?".to_owned(),
         }]);
 
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn the_response_completes_with_its_usage() {
-        let mut conversation = AzureConversation::from_history(&[]);
+        let mut conversation = ResponsesConversation::from_history(&[]);
 
         let events = map_steps(&mut conversation, ResponseSteps::new().text(["Hi"]).build());
 
@@ -253,8 +253,11 @@ mod tests {
             "response": {"incomplete_details": {"reason": "max_output_tokens"}},
         });
 
-        let error =
-            map_event(&mut AzureConversation::from_history(&[]), &data.to_string()).unwrap_err();
+        let error = map_event(
+            &mut ResponsesConversation::from_history(&[]),
+            &data.to_string(),
+        )
+        .unwrap_err();
 
         assert!(
             matches!(&error, ProviderError::Incomplete { reason } if reason == "max_output_tokens"),
@@ -265,7 +268,7 @@ mod tests {
     #[test]
     fn unreadable_data_is_an_invalid_response() {
         let error = map_event(
-            &mut AzureConversation::from_history(&[]),
+            &mut ResponsesConversation::from_history(&[]),
             r#"{"type": "response.output_text.delta""#,
         )
         .unwrap_err();
@@ -283,11 +286,15 @@ mod tests {
     fn failed_with(error: &Value) -> ProviderError {
         let data = json!({"type": "response.failed", "response": {"error": error}});
 
-        map_event(&mut AzureConversation::from_history(&[]), &data.to_string()).unwrap_err()
+        map_event(
+            &mut ResponsesConversation::from_history(&[]),
+            &data.to_string(),
+        )
+        .unwrap_err()
     }
 
     /// The events of a whole response, without the skipped ones.
-    fn map_steps(conversation: &mut AzureConversation, steps: Vec<Step>) -> Vec<ModelEvent> {
+    fn map_steps(conversation: &mut ResponsesConversation, steps: Vec<Step>) -> Vec<ModelEvent> {
         steps
             .into_iter()
             .filter_map(|step| {

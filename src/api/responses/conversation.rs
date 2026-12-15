@@ -1,14 +1,14 @@
 use serde_json::Value;
 
-use crate::provider::azure::api::{InputItem, Role, TypedItem};
+use crate::api::responses::api::{InputItem, Role, TypedItem};
 use crate::provider::{ConversationItem, Input};
 
 #[derive(Debug)]
-pub(super) struct AzureConversation {
+pub(super) struct ResponsesConversation {
     items: Vec<InputItem>,
 }
 
-impl AzureConversation {
+impl ResponsesConversation {
     pub(super) fn from_history(history: &[ConversationItem]) -> Self {
         Self {
             items: history.iter().map(input_item).collect(),
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn history_user_message_is_a_user_message() {
-        let conversation = AzureConversation::from_history(&[user("Read src/main.rs")]);
+        let conversation = ResponsesConversation::from_history(&[user("Read src/main.rs")]);
 
         assert_eq!(
             sent(&conversation),
@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn history_assistant_message_is_an_assistant_message() {
-        let conversation = AzureConversation::from_history(&[ConversationItem::Assistant {
+        let conversation = ResponsesConversation::from_history(&[ConversationItem::Assistant {
             text: "It prints nothing.".to_owned(),
         }]);
 
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn history_tool_call_is_a_function_call() {
-        let conversation = AzureConversation::from_history(&[ConversationItem::ToolCall {
+        let conversation = ResponsesConversation::from_history(&[ConversationItem::ToolCall {
             call_id: "call_1".to_owned(),
             name: "read".to_owned(),
             arguments: json!({"path": "src/main.rs"}),
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn history_tool_answer_is_a_function_call_output() {
-        let conversation = AzureConversation::from_history(&[ConversationItem::ToolAnswer {
+        let conversation = ResponsesConversation::from_history(&[ConversationItem::ToolAnswer {
             call_id: "call_1".to_owned(),
             text: "fn main() {}".to_owned(),
         }]);
@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn history_keeps_its_order() {
-        let conversation = AzureConversation::from_history(&[user("first"), user("second")]);
+        let conversation = ResponsesConversation::from_history(&[user("first"), user("second")]);
 
         assert_eq!(
             sent(&conversation),
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_pushed_user_message_comes_after_the_history() {
-        let mut conversation = AzureConversation::from_history(&[user("Hi")]);
+        let mut conversation = ResponsesConversation::from_history(&[user("Hi")]);
 
         conversation.push(Input::UserMessage("What is 17*23?".to_owned()));
 
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_pushed_tool_answer_is_a_function_call_output() {
-        let mut conversation = AzureConversation::from_history(&[]);
+        let mut conversation = ResponsesConversation::from_history(&[]);
 
         conversation.push(Input::ToolAnswer {
             call_id: "call_1".to_owned(),
@@ -181,7 +181,7 @@ mod tests {
         }
     }
 
-    fn sent(conversation: &AzureConversation) -> Value {
+    fn sent(conversation: &ResponsesConversation) -> Value {
         serde_json::to_value(conversation.items()).unwrap()
     }
 }

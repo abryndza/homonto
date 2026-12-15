@@ -6,12 +6,12 @@ use futures_util::StreamExt;
 use futures_util::stream;
 use tokio::time::timeout;
 
-use crate::provider::azure::AzureConfig;
-use crate::provider::azure::api::Tool;
-use crate::provider::azure::conversation::AzureConversation;
-use crate::provider::azure::error::{http_error, retry_after};
-use crate::provider::azure::events::map_event;
-use crate::provider::azure::request::request_body;
+use crate::api::responses::api::Tool;
+use crate::api::responses::conversation::ResponsesConversation;
+use crate::api::responses::error::{http_error, retry_after};
+use crate::api::responses::events::map_event;
+use crate::api::responses::request::request_body;
+use crate::provider::AzureConfig;
 use crate::provider::{
     ConversationItem, Effort, Input, ModelEvent, ModelEvents, Provider, ProviderError, ToolSpec,
 };
@@ -20,15 +20,15 @@ use crate::sse::SseParser;
 /// How long the model may send nothing before the response fails with `Timeout`.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
-pub struct AzureProvider {
+pub struct ResponsesClient {
     client: reqwest::Client,
     config: AzureConfig,
     system_prompt: String,
     tools: Vec<Tool>,
-    conversation: AzureConversation,
+    conversation: ResponsesConversation,
 }
 
-impl AzureProvider {
+impl ResponsesClient {
     /// `client` is shared by every provider, so they reuse its open connections.
     pub fn new(
         client: reqwest::Client,
@@ -42,13 +42,13 @@ impl AzureProvider {
             config,
             system_prompt,
             tools: tools.into_iter().map(Tool::from).collect(),
-            conversation: AzureConversation::from_history(history),
+            conversation: ResponsesConversation::from_history(history),
         }
     }
 }
 
 #[async_trait]
-impl Provider for AzureProvider {
+impl Provider for ResponsesClient {
     fn push(&mut self, input: Input) {
         self.conversation.push(input);
     }
@@ -92,7 +92,7 @@ impl Provider for AzureProvider {
 struct EventReader<'a> {
     response: reqwest::Response,
     parser: SseParser,
-    conversation: &'a mut AzureConversation,
+    conversation: &'a mut ResponsesConversation,
 }
 
 impl EventReader<'_> {

@@ -1,4 +1,4 @@
-//! `AzureProvider` against fake-responses-api: what the server answers goes in, the events of the
+//! `ResponsesClient` against fake-responses-api: what the server answers goes in, the events of the
 //! stream come out.
 
 use crate::support::{MODEL, answer, provider, start};

@@ -1,4 +1,4 @@
-//! `AzureProvider` against fake-responses-api.
+//! `ResponsesClient` against fake-responses-api.
 
 mod http_errors;
 mod stream;

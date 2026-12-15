@@ -3,8 +3,8 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 
+use crate::api::responses::api::{ApiError, ErrorBody, ErrorCode};
 use crate::provider::ProviderError;
-use crate::provider::azure::api::{ApiError, ErrorBody, ErrorCode};
 
 pub(super) fn http_error(
     status: StatusCode,

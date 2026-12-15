@@ -1,11 +1,11 @@
+use crate::api::responses::api::{Include, Reasoning, Request, Summary, Tool};
+use crate::api::responses::conversation::ResponsesConversation;
 use crate::provider::Effort;
-use crate::provider::azure::api::{Include, Reasoning, Request, Summary, Tool};
-use crate::provider::azure::conversation::AzureConversation;
 
 /// The body of the next request: the whole conversation, since nothing is stored on the
 /// server (`store: false`).
 pub(super) fn request_body<'a>(
-    conversation: &'a AzureConversation,
+    conversation: &'a ResponsesConversation,
     system_prompt: &'a str,
     tools: &'a [Tool],
     model: &'a str,
@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn the_body_streams_without_storing_and_asks_for_encrypted_reasoning() {
-        let conversation = AzureConversation::from_history(&[ConversationItem::User {
+        let conversation = ResponsesConversation::from_history(&[ConversationItem::User {
             text: "Hi".to_owned(),
         }]);
 
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn effort_is_sent_by_name() {
-        let conversation = AzureConversation::from_history(&[]);
+        let conversation = ResponsesConversation::from_history(&[]);
 
         let sent = [Effort::Low, Effort::Medium, Effort::High].map(|effort| {
             body(&conversation, &[], effort)
@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn a_tool_is_a_strict_function_with_its_schema() {
-        let conversation = AzureConversation::from_history(&[]);
+        let conversation = ResponsesConversation::from_history(&[]);
         let parameters = json!({
             "type": "object",
             "properties": {"path": {"type": "string"}},
@@ -100,7 +100,7 @@ mod tests {
         );
     }
 
-    fn body(conversation: &AzureConversation, tools: &[Tool], effort: Effort) -> Value {
+    fn body(conversation: &ResponsesConversation, tools: &[Tool], effort: Effort) -> Value {
         serde_json::to_value(request_body(
             conversation,
             "Be brief.",

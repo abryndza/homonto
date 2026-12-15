@@ -8,7 +8,7 @@ use serde_json::Value;
 /// Keeps the conversation in the form its model service needs, so each request adds only
 /// what is new since the last one. The conversation is append-only.
 ///
-/// Every provider needs the tests in `tests/azure/tool_calls.rs`: the compiler can't check that the
+/// Every provider needs the tests in `tests/responses/tool_calls.rs`: the compiler can't check that the
 /// arguments of a tool call were unpacked correctly.
 #[async_trait]
 pub trait Provider: Send {

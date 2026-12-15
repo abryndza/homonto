@@ -1,6 +1,7 @@
 use std::error::Error;
 
-use crate::provider::azure::{AzureConfig, AzureProvider};
+use crate::api::ResponsesClient;
+use crate::provider::AzureConfig;
 use crate::provider::{ConversationItem, Provider, ToolSpec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,7 +21,7 @@ pub fn create_provider(
     match kind {
         ProviderKind::Azure => {
             let config = AzureConfig::load().map_err(|source| ConfigError::new(kind, source))?;
-            Ok(Box::new(AzureProvider::new(
+            Ok(Box::new(ResponsesClient::new(
                 client.clone(),
                 config,
                 system_prompt,

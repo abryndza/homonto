@@ -1,4 +1,4 @@
-//! API types of the Azure Responses API: the request body and the streamed events.
+//! API types of the Responses API: the request body and the streamed events.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
