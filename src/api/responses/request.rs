@@ -1,6 +1,6 @@
 use crate::api::responses::api::{Include, Reasoning, Request, Summary, Tool};
 use crate::api::responses::conversation::ResponsesConversation;
-use crate::provider::Effort;
+use crate::model::Effort;
 
 /// The body of the next request: the whole conversation, since nothing is stored on the
 /// server (`store: false`).
@@ -34,7 +34,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::provider::{ConversationItem, ToolSpec};
+    use crate::model::{ConversationItem, ToolSpec};
 
     #[test]
     fn the_body_streams_without_storing_and_asks_for_encrypted_reasoning() {

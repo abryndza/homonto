@@ -1,4 +1,4 @@
-use crate::provider::{ProviderError, Usage};
+use crate::model::{ProviderError, Usage};
 use crate::tool::ToolResult;
 
 /// What the front end asks of the agent loop.

@@ -6,15 +6,14 @@ use futures_util::StreamExt;
 use futures_util::stream;
 use tokio::time::timeout;
 
+use crate::api::Endpoint;
 use crate::api::responses::api::Tool;
 use crate::api::responses::conversation::ResponsesConversation;
 use crate::api::responses::error::{http_error, retry_after};
 use crate::api::responses::events::map_event;
 use crate::api::responses::request::request_body;
-use crate::provider::Endpoint;
-use crate::provider::{
-    ConversationItem, Effort, Input, ModelEvent, ModelEvents, Provider, ProviderError, ToolSpec,
-};
+use crate::api::{ModelEvents, Provider};
+use crate::model::{ConversationItem, Effort, Input, ModelEvent, ProviderError, ToolSpec};
 use crate::sse::SseParser;
 
 /// How long the model may send nothing before the response fails with `Timeout`.

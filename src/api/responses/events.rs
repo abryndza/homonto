@@ -3,7 +3,7 @@ use serde_json::Value;
 use crate::api::responses::api::{ContentPart, OutputItem, StreamEvent};
 use crate::api::responses::conversation::ResponsesConversation;
 use crate::api::responses::error::api_error;
-use crate::provider::{ConversationItem, ModelEvent, ProviderError};
+use crate::model::{ConversationItem, ModelEvent, ProviderError};
 
 /// Maps the data of one SSE event to what the caller sees. Completed items go into the
 /// conversation before their event is returned. Events the caller doesn't need give `None`.
@@ -75,7 +75,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::provider::{ConversationItem, Usage};
+    use crate::model::{ConversationItem, Usage};
 
     #[test]
     fn text_chunks_join_into_the_completed_message() {

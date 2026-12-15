@@ -198,7 +198,7 @@ mod tests {
     use std::time::Duration;
 
     use homonto::{
-        provider::ProviderError,
+        model::ProviderError,
         tool::{ToolError, ToolOutput},
     };
     use ratatui::style::Color;

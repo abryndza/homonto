@@ -10,9 +10,8 @@ use futures_util::StreamExt;
 use futures_util::stream;
 use tokio::sync::Notify;
 
-use crate::provider::{
-    ConversationItem, Effort, Input, ModelEvent, ModelEvents, Provider, ProviderError,
-};
+use crate::api::{ModelEvents, Provider};
+use crate::model::{ConversationItem, Effort, Input, ModelEvent, ProviderError};
 
 /// One step of a scripted response.
 pub(super) enum Step {

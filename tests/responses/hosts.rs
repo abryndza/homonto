@@ -4,7 +4,9 @@
 
 use crate::support::{answer, client, start};
 use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, ResponseSteps};
-use homonto::provider::{ConversationItem, Endpoint, ModelEvent, ProviderError, openai};
+use homonto::api::Endpoint;
+use homonto::model::{ConversationItem, ModelEvent, ProviderError};
+use homonto::provider::openai;
 
 #[tokio::test]
 async fn openai_takes_the_key_as_a_bearer_token() {

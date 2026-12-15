@@ -1,7 +1,8 @@
 //! OpenAI: its own Responses API, with the key sent as a bearer token.
 
+use crate::api::{self, Auth, Endpoint, EndpointError};
 use crate::config;
-use crate::provider::endpoint::{self, Auth, Endpoint, EndpointError, LoadError};
+use crate::provider::load_error::LoadError;
 
 const API_KEY_SETTING: &str = "openai_api_key";
 
@@ -11,7 +12,7 @@ const RESPONSES_PATH: &str = "responses";
 /// `base_url` is the root of the API, e.g. `https://api.openai.com/v1`.
 pub fn endpoint(base_url: &str, api_key: String) -> Result<Endpoint, EndpointError> {
     Ok(Endpoint {
-        url: endpoint::join(base_url, RESPONSES_PATH)?,
+        url: api::join(base_url, RESPONSES_PATH)?,
         auth: Auth::Bearer(api_key),
     })
 }

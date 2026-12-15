@@ -6,7 +6,7 @@ use schemars::generate::SchemaSettings;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::provider::ToolSpec;
+use crate::model::ToolSpec;
 use crate::tool::read::Read;
 use crate::tool::{ToolError, ToolExecution};
 

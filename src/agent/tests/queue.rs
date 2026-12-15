@@ -5,7 +5,7 @@ use tokio::sync::Notify;
 use super::support::{completed, event, start, usage};
 use crate::agent::Command;
 use crate::agent::mock_provider::{Response, Step};
-use crate::provider::{ConversationItem, ModelEvent, ProviderError};
+use crate::model::{ConversationItem, ModelEvent, ProviderError};
 
 #[tokio::test]
 async fn a_message_sent_during_a_response_is_queued_and_the_response_goes_on() {

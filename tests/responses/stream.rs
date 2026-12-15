@@ -4,9 +4,8 @@
 use crate::support::{MODEL, answer, provider, start};
 use fake_responses_api::{FakeResponsesApi, Reply, ResponseSteps, Step};
 use futures_util::StreamExt;
-use homonto::provider::{
-    ConversationItem, Effort, Input, ModelEvent, Provider, ProviderError, Usage,
-};
+use homonto::api::Provider;
+use homonto::model::{ConversationItem, Effort, Input, ModelEvent, ProviderError, Usage};
 use serde_json::{Value, json};
 
 #[tokio::test]

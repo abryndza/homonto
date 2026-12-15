@@ -5,8 +5,6 @@ use std::fmt;
 
 use reqwest::{RequestBuilder, Url};
 
-use crate::config::ValueError;
-
 pub struct Endpoint {
     /// The full URL requests are posted to.
     pub(crate) url: Url,
@@ -79,21 +77,6 @@ pub(crate) fn join(base: &str, path: &str) -> Result<Url, EndpointError> {
 pub enum EndpointError {
     #[error("not an http(s) URL: {0}")]
     NotHttpUrl(String),
-}
-
-/// Why a provider could not build its endpoint from the configuration.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum LoadError {
-    #[error(transparent)]
-    Value(#[from] ValueError),
-
-    #[error("{key}: {source}")]
-    Endpoint {
-        /// The config key the URL was read from.
-        key: &'static str,
-        #[source]
-        source: EndpointError,
-    },
 }
 
 #[cfg(test)]

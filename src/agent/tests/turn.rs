@@ -2,7 +2,7 @@ use super::support::{completed, event, start, usage};
 use crate::agent::Command;
 use crate::agent::agent_loop::{EFFORT, MODEL};
 use crate::agent::mock_provider::{Response, Step};
-use crate::provider::{ConversationItem, ModelEvent, ProviderError};
+use crate::model::{ConversationItem, ModelEvent, ProviderError};
 
 #[tokio::test]
 async fn a_user_message_gets_the_answer_as_events() {

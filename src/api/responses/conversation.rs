@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use crate::api::responses::api::{InputItem, Role, TypedItem};
-use crate::provider::{ConversationItem, Input};
+use crate::model::{ConversationItem, Input};
 
 #[derive(Debug)]
 pub(super) struct ResponsesConversation {

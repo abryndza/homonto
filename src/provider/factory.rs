@@ -1,7 +1,8 @@
 use std::error::Error;
 
+use crate::api::Provider;
 use crate::api::ResponsesClient;
-use crate::provider::{ConversationItem, Provider, ToolSpec};
+use crate::model::{ConversationItem, ToolSpec};
 use crate::provider::{azure, openai};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

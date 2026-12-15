@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::support::{answer, provider, provider_with_key, start};
 use fake_responses_api::{HeaderMap, HeaderValue, Reply, StatusCode, header};
-use homonto::provider::ProviderError;
+use homonto::model::ProviderError;
 use serde_json::json;
 
 #[tokio::test]

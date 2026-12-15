@@ -2,7 +2,7 @@
 //! meant, whatever form its API uses. A new provider needs the same four tests.
 
 use fake_responses_api::{FakeResponsesApi, Reply, ResponseSteps, StatusCode};
-use homonto::provider::{ConversationItem, ModelEvent};
+use homonto::model::{ConversationItem, ModelEvent};
 use homonto::tool::{ToolError, tools_factory};
 use serde_json::{Value, json};
 

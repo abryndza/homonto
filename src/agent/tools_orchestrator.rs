@@ -7,7 +7,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinSet;
 
 use crate::agent::AgentEvent;
-use crate::provider::Input;
+use crate::model::Input;
 use crate::tool::{ToolError, ToolExecution, ToolResult};
 
 const ABORTED: &str = "aborted before the tool finished";

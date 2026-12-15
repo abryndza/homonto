@@ -6,7 +6,7 @@ use tokio::sync::Notify;
 use super::support::{Agent, completed, describe, event, start, tool_call};
 use crate::agent::Command;
 use crate::agent::mock_provider::{Response, Step};
-use crate::provider::{ConversationItem, ModelEvent, ProviderError};
+use crate::model::{ConversationItem, ModelEvent, ProviderError};
 
 #[tokio::test]
 async fn the_answers_go_to_the_model_in_the_next_request_of_the_turn() {

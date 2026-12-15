@@ -5,7 +5,7 @@ use tokio::sync::Notify;
 use super::support::{completed, describe, event, start, usage};
 use crate::agent::Command;
 use crate::agent::mock_provider::{Response, Step};
-use crate::provider::{ConversationItem, ModelEvent};
+use crate::model::{ConversationItem, ModelEvent};
 
 #[tokio::test]
 async fn escape_between_turns_sends_no_event() {

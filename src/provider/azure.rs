@@ -1,7 +1,8 @@
 //! Azure: the Responses API of one Azure resource, with its key in the `api-key` header.
 
+use crate::api::{self, Auth, Endpoint, EndpointError};
 use crate::config;
-use crate::provider::endpoint::{self, Auth, Endpoint, EndpointError, LoadError};
+use crate::provider::load_error::LoadError;
 
 const ENDPOINT_SETTING: &str = "azure_openai_endpoint";
 const API_KEY_SETTING: &str = "azure_openai_key";
@@ -11,7 +12,7 @@ const RESPONSES_PATH: &str = "openai/v1/responses";
 /// `resource_url` is the URL of the resource, e.g. `https://example.openai.azure.com`.
 pub fn endpoint(resource_url: &str, api_key: String) -> Result<Endpoint, EndpointError> {
     Ok(Endpoint {
-        url: endpoint::join(resource_url, RESPONSES_PATH)?,
+        url: api::join(resource_url, RESPONSES_PATH)?,
         auth: Auth::Header {
             name: "api-key",
             key: api_key,

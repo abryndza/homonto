@@ -4,7 +4,8 @@ use tokio::sync::mpsc::{Receiver, UnboundedSender};
 
 use crate::agent::tools_orchestrator::{CreateTool, ToolsOrchestrator};
 use crate::agent::{AgentEvent, Command};
-use crate::provider::{ConversationItem, Effort, Input, ModelEvent, Provider, ProviderError};
+use crate::api::Provider;
+use crate::model::{ConversationItem, Effort, Input, ModelEvent, ProviderError};
 
 pub(super) const MODEL: &str = "gpt-5-mini";
 pub(super) const EFFORT: Effort = Effort::Medium;

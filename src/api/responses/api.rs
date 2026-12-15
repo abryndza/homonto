@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::provider::{Effort, ToolSpec, Usage};
+use crate::model::{Effort, ToolSpec, Usage};
 
 #[derive(Debug, Serialize)]
 pub(super) struct Request<'a> {

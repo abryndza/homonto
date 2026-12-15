@@ -3,8 +3,9 @@
 use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, Scenario};
 use futures_util::StreamExt;
 use homonto::api::ResponsesClient;
+use homonto::api::{Endpoint, Provider};
+use homonto::model::{Effort, Input, ModelEvent, ProviderError};
 use homonto::provider::azure;
-use homonto::provider::{Effort, Endpoint, Input, ModelEvent, Provider, ProviderError};
 use homonto::tool::tools_factory;
 
 pub(crate) const MODEL: &str = "gpt-5-mini";
