@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use fake_azure::{API_KEY, FakeAzure, Reply, Request, ResponseSteps, Scenario};
+use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, Request, ResponseSteps, Scenario};
 use tui_test::{
     AutomaticRecording, AutomaticRecordingMode, Backend, KeyAction, OpenOptions, Operation,
     OperationResult, RunOptions, Session,
@@ -18,7 +18,7 @@ const TIMEOUT_MS: u64 = 5_000;
 
 pub(crate) struct Tui {
     session: Session,
-    server: FakeAzure,
+    server: FakeResponsesApi,
 }
 
 impl Tui {
@@ -30,7 +30,7 @@ impl Tui {
 
     /// Starts homonto and waits until it has drawn the chat input.
     pub(crate) fn start_with(cols: u16, rows: u16, scenario: Scenario) -> Self {
-        let server = FakeAzure::start(scenario).expect("the fake server did not start");
+        let server = FakeResponsesApi::start(scenario).expect("the fake server did not start");
         let session = Session::new(unique_session_name());
         let defaults = OpenOptions::default();
         session

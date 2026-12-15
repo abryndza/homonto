@@ -15,4 +15,4 @@ pub use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 pub use request::Request;
 pub use responses::{ResponseSteps, USAGE, Usage};
 pub use scenario::{Chunking, Reply, Scenario, Step};
-pub use server::{API_KEY, FakeAzure, Record};
+pub use server::{API_KEY, FakeResponsesApi, Record};

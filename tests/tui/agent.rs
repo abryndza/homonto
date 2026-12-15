@@ -2,7 +2,7 @@
 
 use std::{env, time::Duration};
 
-use fake_azure::{Reply, Request, ResponseSteps, Scenario, Step};
+use fake_responses_api::{Reply, Request, ResponseSteps, Scenario, Step};
 use serde_json::{Value, json};
 
 use crate::support::Tui;

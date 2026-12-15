@@ -1,8 +1,8 @@
-//! `AzureProvider` against fake-azure: what the server answers goes in, the events of the
+//! `AzureProvider` against fake-responses-api: what the server answers goes in, the events of the
 //! stream come out.
 
 use crate::support::{MODEL, answer, provider, start};
-use fake_azure::{FakeAzure, Reply, ResponseSteps, Step};
+use fake_responses_api::{FakeResponsesApi, Reply, ResponseSteps, Step};
 use futures_util::StreamExt;
 use homonto::provider::{
     ConversationItem, Effort, Input, ModelEvent, Provider, ProviderError, Usage,
@@ -140,7 +140,7 @@ async fn a_stream_dropped_halfway_keeps_the_items_completed_so_far() {
 }
 
 /// The `input` of the request the server got as the `index`th, from 0.
-fn sent_input(server: &FakeAzure, index: usize) -> Value {
+fn sent_input(server: &FakeResponsesApi, index: usize) -> Value {
     let request = server.requests().into_iter().nth(index).unwrap();
     request
         .json()
@@ -150,12 +150,12 @@ fn sent_input(server: &FakeAzure, index: usize) -> Value {
         .unwrap()
 }
 
-/// `fake_azure::USAGE` as the provider reports it.
+/// `fake_responses_api::USAGE` as the provider reports it.
 fn usage() -> Usage {
     Usage {
-        input_tokens: fake_azure::USAGE.input_tokens,
-        cached_input_tokens: fake_azure::USAGE.cached_input_tokens,
-        output_tokens: fake_azure::USAGE.output_tokens,
-        reasoning_tokens: fake_azure::USAGE.reasoning_tokens,
+        input_tokens: fake_responses_api::USAGE.input_tokens,
+        cached_input_tokens: fake_responses_api::USAGE.cached_input_tokens,
+        output_tokens: fake_responses_api::USAGE.output_tokens,
+        reasoning_tokens: fake_responses_api::USAGE.reasoning_tokens,
     }
 }
