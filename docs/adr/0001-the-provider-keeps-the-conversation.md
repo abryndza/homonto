@@ -1,5 +1,7 @@
 # The provider keeps the conversation
 
+> Since the provider was split from the API, "provider" in `GLOSSARY.md` means the company that runs a model service (Azure, OpenAI). The part this record calls the provider is now the **API**; the decision itself is unchanged.
+
 Only the provider reads the conversation: the front end builds its own view from events,
 and the agent loop reacts to events without reading the history back. So the provider
 keeps the conversation in the form its model service needs, and nothing else holds that

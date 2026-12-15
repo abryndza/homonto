@@ -11,11 +11,11 @@ The whole history of one run of the program: the system prompt and every convers
 _Avoid_: Chat, thread, session
 
 **Conversation item**:
-One piece of the conversation that any provider understands: a user message, an assistant message, a tool call, or the answer to a tool call. Encrypted reasoning is not one.
+One piece of the conversation in a form no API owns: a user message, an assistant message, a tool call, or the answer to a tool call. Encrypted reasoning is not one.
 _Avoid_: Item, message (tool calls are not messages)
 
 **Conversation log**:
-A copy of the conversation as conversation items, kept apart from the provider. A new provider is built from it when the provider changes, a session resumes or the conversation is compacted.
+A copy of the conversation as conversation items, kept apart from the API. The API is built anew from it when the provider changes, a session resumes or the conversation is compacted.
 _Avoid_: History, transcript
 
 **Turn**:
@@ -51,7 +51,7 @@ A short readable text from the model that sums up its encrypted reasoning. It co
 _Avoid_: Thoughts, thinking text
 
 **Encrypted reasoning**:
-The model's reasoning in a form only the model service that produced it can read. The provider sends it back with later requests, so the model keeps its line of thought; it never leaves the provider.
+The model's reasoning in a form only the model service that produced it can read. The API sends it back with later requests, so the model keeps its line of thought; it never leaves the API.
 _Avoid_: Reasoning item, thinking
 
 **Effort**:
@@ -95,15 +95,19 @@ _Avoid_: Block, group, wave
 ### Program parts
 
 **Agent loop**:
-The part of the program that runs turns: it talks to the provider, runs tools, keeps the queued messages and the conversation log, and reports to the front end.
+The part of the program that runs turns: it talks to the API, runs tools, keeps the queued messages and the conversation log, and reports to the front end.
 _Avoid_: Agent, controller, orchestrator
 
 **Provider**:
-The part that talks to one language model service: it keeps the conversation in the form that service needs and streams back what the model produces. The caller adds only user messages and tool answers; the provider records the model's items itself.
-_Avoid_: Backend, client
+The company that runs a model service, such as Azure or OpenAI. It sets where requests go and how the key is sent; what the requests say is set by the API.
+_Avoid_: Host, vendor, backend
+
+**API**:
+The format in which a model service takes a request and streams back the answer, such as the Responses API, together with the part of the program that speaks it. That part keeps the conversation in the form the API needs; the caller adds only user messages and tool answers. Several providers can serve one API.
+_Avoid_: Client, protocol, dialect
 
 **API types**:
-The types that mirror the JSON format of one model service's API, field for field. They stay inside the module of that API (`api::responses`), which several providers can share; the rest of the program sees conversation items and model events.
+The types that mirror the JSON format of one model service's API, field for field. They stay inside the part that speaks that API; the rest of the program sees conversation items and model events.
 _Avoid_: Wire types, DTO, payload
 
 **Config key**:
