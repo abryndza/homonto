@@ -26,6 +26,10 @@ impl Edit {
         around it. The user sees the change first and may refuse it.";
 
     fn replace_in(&self, text: &str) -> Result<String, ToolError> {
+        if self.old_text.is_empty() {
+            return Err(self.error("`old_text` is empty, give the text to replace"));
+        }
+
         // Searching from both ends also finds two places that overlap.
         let first = text.find(&self.old_text);
         let last = text.rfind(&self.old_text);
@@ -128,6 +132,21 @@ mod tests {
     #[test]
     fn an_edit_runs_alone() {
         assert!(!edit().is_concurrency_safe());
+    }
+
+    #[test]
+    fn an_empty_text_to_replace_is_an_error_also_in_an_empty_file() {
+        let edit = Edit {
+            old_text: String::new(),
+            ..edit()
+        };
+
+        for file in ["", "one"] {
+            let Err(ToolError::Failed(message)) = edit.replace_in(file) else {
+                panic!("an empty text was replaced in {file:?}");
+            };
+            assert!(message.contains("empty"), "{message}");
+        }
     }
 
     fn edit() -> Edit {

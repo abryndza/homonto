@@ -58,7 +58,8 @@ fn send_and_wait_for_question(tui: &Tui) {
     tui.wait_for("Yes (Enter)");
 }
 
-/// An Enter in the first 0.5 s after the question shows up answers nothing.
+/// Enter answers nothing until `QUIET_BEFORE_ENTER` (0.5 s) has passed, and nothing on the screen
+/// shows when that is.
 #[expect(
     clippy::disallowed_methods,
     reason = "these tests are synchronous, so there is no runtime to block"
