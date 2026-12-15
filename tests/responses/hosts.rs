@@ -4,7 +4,7 @@
 
 use crate::support::{answer, client, start};
 use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, ResponseSteps};
-use homonto::provider::{ConversationItem, ModelEvent, ProviderError, openai};
+use homonto::provider::{ConversationItem, Endpoint, ModelEvent, ProviderError, openai};
 
 #[tokio::test]
 async fn openai_takes_the_key_as_a_bearer_token() {
@@ -36,7 +36,7 @@ async fn openai_with_a_wrong_key_is_an_auth_error() {
 }
 
 /// The fake serves OpenAI's API under `/v1`, as `https://api.openai.com/v1` does.
-fn openai_endpoint(server: &FakeResponsesApi, api_key: &str) -> homonto::provider::Endpoint {
+fn openai_endpoint(server: &FakeResponsesApi, api_key: &str) -> Endpoint {
     openai::endpoint(&format!("{}/v1", server.url()), api_key.to_owned())
         .expect("the fake server has an http URL")
 }

@@ -87,9 +87,10 @@ pub(crate) enum LoadError {
     #[error(transparent)]
     Value(#[from] ValueError),
 
-    #[error("{key}: {source}")]
+    #[error("{name}: {source}")]
     Endpoint {
-        key: &'static str,
+        /// The setting or constant the URL came from.
+        name: &'static str,
         #[source]
         source: EndpointError,
     },
@@ -135,5 +136,13 @@ mod tests {
             "{printed}"
         );
         assert!(!printed.contains("secret"), "{printed}");
+    }
+
+    #[test]
+    fn join_rejects_a_url_that_is_not_http() {
+        assert_eq!(
+            join("ftp://example.com", "responses").err(),
+            Some(EndpointError::NotHttpUrl("ftp://example.com".to_owned()))
+        );
     }
 }

@@ -198,10 +198,8 @@ async fn azure_responses(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if headers.get("api-key").is_none_or(|key| key != API_KEY) {
-        return unauthorized_response();
-    }
-    responses(&state, &body)
+    let authorized = headers.get("api-key").is_some_and(|key| key == API_KEY);
+    responses_if(authorized, &state, &body)
 }
 
 async fn openai_responses(
@@ -213,10 +211,16 @@ async fn openai_responses(
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "));
-    if token != Some(API_KEY) {
-        return unauthorized_response();
+    responses_if(token == Some(API_KEY), &state, &body)
+}
+
+/// Answers the request when its key was right, else with a 401.
+fn responses_if(authorized: bool, state: &ServerState, body: &[u8]) -> Response {
+    if authorized {
+        responses(state, body)
+    } else {
+        unauthorized_response()
     }
-    responses(&state, &body)
 }
 
 fn unauthorized_response() -> Response {

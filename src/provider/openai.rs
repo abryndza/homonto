@@ -19,11 +19,10 @@ pub fn endpoint(base_url: &str, api_key: String) -> Result<Endpoint, EndpointErr
 pub(crate) fn load() -> Result<Endpoint, LoadError> {
     let api_key = config::value(API_KEY_SETTING)?;
 
-    #[expect(
-        clippy::expect_used,
-        reason = "BASE_URL is an https URL, which a test checks"
-    )]
-    Ok(endpoint(BASE_URL, api_key).expect("BASE_URL is an https URL"))
+    endpoint(BASE_URL, api_key).map_err(|source| LoadError::Endpoint {
+        name: "BASE_URL",
+        source,
+    })
 }
 
 #[cfg(test)]
@@ -52,12 +51,15 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_base_url_that_is_not_http() {
-        let endpoint = endpoint("ftp://example.com", "key".to_owned());
+    fn the_path_of_a_base_url_is_kept_with_or_without_a_trailing_slash() {
+        for base_url in ["https://host/proxy/v1", "https://host/proxy/v1/"] {
+            let endpoint = endpoint(base_url, "key".to_owned());
 
-        assert_eq!(
-            endpoint.err(),
-            Some(EndpointError::NotHttpUrl("ftp://example.com".to_owned()))
-        );
+            assert_eq!(
+                endpoint.map(|endpoint| endpoint.url.as_str().to_owned()),
+                Ok("https://host/proxy/v1/responses".to_owned()),
+                "{base_url}"
+            );
+        }
     }
 }

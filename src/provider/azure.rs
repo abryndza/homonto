@@ -24,7 +24,7 @@ pub(crate) fn load() -> Result<Endpoint, LoadError> {
     let api_key = config::value(API_KEY_SETTING)?;
 
     endpoint(&resource_url, api_key).map_err(|source| LoadError::Endpoint {
-        key: ENDPOINT_SETTING,
+        name: ENDPOINT_SETTING,
         source,
     })
 }
@@ -68,16 +68,6 @@ mod tests {
                 "{resource_url}"
             );
         }
-    }
-
-    #[test]
-    fn rejects_an_endpoint_that_is_not_http() {
-        let endpoint = endpoint("ftp://example.com", "key".to_owned());
-
-        assert_eq!(
-            endpoint.err(),
-            Some(EndpointError::NotHttpUrl("ftp://example.com".to_owned()))
-        );
     }
 
     #[test]
