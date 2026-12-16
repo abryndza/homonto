@@ -5,7 +5,8 @@ use async_trait::async_trait;
 use grep_printer::StandardBuilder;
 use grep_regex::RegexMatcher;
 use grep_searcher::{BinaryDetection, SearcherBuilder};
-use ignore::WalkBuilder;
+use ignore::overrides::OverrideBuilder;
+use ignore::{Walk, WalkBuilder};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio::task;
@@ -39,8 +40,7 @@ impl Grep {
             .build();
         let mut printer = StandardBuilder::new().build_no_color(Vec::new());
 
-        let root = self.path.clone().unwrap_or_else(|| PathBuf::from("."));
-        for entry in WalkBuilder::new(root).sort_by_file_name(Ord::cmp).build() {
+        for entry in self.files()? {
             let entry = entry.map_err(|error| ToolError::Failed(error.to_string()))?;
             if !entry.file_type().is_some_and(|kind| kind.is_file()) {
                 continue;
@@ -51,6 +51,21 @@ impl Grep {
                 .map_err(|error| ToolError::file(path, &error))?;
         }
         Ok(printer.into_inner().into_inner())
+    }
+
+    fn files(&self) -> Result<Walk, ToolError> {
+        let root = self.path.clone().unwrap_or_else(|| PathBuf::from("."));
+        let mut walk = WalkBuilder::new(&root);
+        walk.sort_by_file_name(Ord::cmp);
+        if let Some(glob) = &self.glob {
+            let invalid = |error: ignore::Error| ToolError::InvalidArguments(error.to_string());
+            let only_glob = OverrideBuilder::new(&root)
+                .add(glob)
+                .and_then(OverrideBuilder::build)
+                .map_err(invalid)?;
+            walk.overrides(only_glob);
+        }
+        Ok(walk.build())
     }
 }
 
