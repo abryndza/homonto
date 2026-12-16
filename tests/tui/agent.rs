@@ -31,7 +31,7 @@ fn answer_shows_below_the_message() {
 }
 
 #[test]
-fn error_from_the_model_service_shows_in_the_history() {
+fn error_from_the_model_service_shows_in_the_timeline() {
     let no_replies = Scenario::new([]);
     let tui = Tui::start_with(40, 12, no_replies);
 

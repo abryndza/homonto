@@ -14,7 +14,7 @@ use ratatui::{
     widgets::{Block, Borders, Padding, Paragraph},
 };
 
-use crate::{components::history::entry::wrapped, terminal::Input};
+use crate::{components::timeline::entry::wrapped, terminal::Input};
 
 /// The user may still be typing when the question appears, and an Enter meant for the chat input
 /// must not approve anything.

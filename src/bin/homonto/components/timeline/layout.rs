@@ -1,4 +1,4 @@
-use crate::components::history::entry::Entry;
+use crate::components::timeline::entry::Entry;
 
 /// How many rows each entry takes, at one width. Holds the first `rows.len()` entries;
 /// `measure` adds the rest.
