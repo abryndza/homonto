@@ -184,7 +184,7 @@ impl ToolsOrchestrator {
 }
 
 async fn run_tool(execution: Box<dyn ToolExecution>, permissions: &Permissions) -> ToolResult {
-    let description = execution.describe();
+    let description = execution.describe_in_question();
     let prepared = execution.prepare().await?;
 
     match permissions.policy.evaluate(&*prepared) {
