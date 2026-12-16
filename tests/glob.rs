@@ -59,21 +59,18 @@ async fn files_that_gitignore_ignores_are_skipped() {
 
 #[tokio::test]
 async fn files_that_gitignore_ignores_are_skipped_outside_a_git_repository() {
-    // The target folder lies inside this repository, so the folder must be somewhere else.
-    let root = folder_in(
-        &std::env::temp_dir().join("homonto_glob"),
-        "ignored_without_git",
-        &["kept.rs", "out/built.rs"],
-    )
-    .await;
+    // The target folder lies inside this repository, so the folder must be somewhere else. The
+    // name is random: the temp folder is shared with every user and every run.
+    let parent = std::env::temp_dir().join(format!("homonto_glob_{:016x}", fastrand::u64(..)));
+    let root = folder_in(&parent, "ignored_without_git", &["kept.rs", "out/built.rs"]).await;
     tokio::fs::write(root.join(".gitignore"), "out/\n")
         .await
         .unwrap();
 
-    assert_eq!(
-        glob("**/*.rs", &root).await,
-        Ok(ToolOutput(lines(&root, &["kept.rs"])))
-    );
+    let result = glob("**/*.rs", &root).await;
+    tokio::fs::remove_dir_all(&parent).await.unwrap();
+
+    assert_eq!(result, Ok(ToolOutput(lines(&root, &["kept.rs"]))));
 }
 
 #[tokio::test]
@@ -97,7 +94,7 @@ async fn more_than_100_matching_files_give_the_first_100_and_a_note() {
     let (_, first_100) = names.split_last().unwrap();
     let (paths, note) = output.rsplit_once('\n').unwrap();
     assert_eq!(format!("{paths}\n"), lines(&root, first_100));
-    assert_ne!(note, "");
+    assert_is_note(note);
 }
 
 #[tokio::test]
@@ -106,7 +103,7 @@ async fn no_matching_file_gives_a_note() {
 
     let ToolOutput(output) = glob("*.md", &root).await.unwrap();
 
-    assert_ne!(output, "");
+    assert_is_note(&output);
 }
 
 #[tokio::test]
@@ -159,7 +156,7 @@ async fn a_folder_that_cannot_be_read_gives_a_note() {
     let ToolOutput(output) = result.unwrap();
     let (paths, note) = output.rsplit_once('\n').unwrap();
     assert_eq!(format!("{paths}\n"), lines(&root, &["kept.rs"]));
-    assert!(note.starts_with('['), "{note}");
+    assert_is_note(note);
 }
 
 #[tokio::test]
@@ -205,6 +202,15 @@ fn lines(root: &Path, files: &[&str]) -> String {
         .iter()
         .map(|file| root.join(file).display().to_string() + "\n")
         .collect()
+}
+
+/// A note is the text in square brackets on a line of its own, which `Output` adds. The words in
+/// it are not the test's business.
+fn assert_is_note(line: &str) {
+    assert!(
+        line.starts_with('[') && line.ends_with(']'),
+        "not a note: {line}"
+    );
 }
 
 async fn assert_fails_naming(path: &Path) {

@@ -91,7 +91,7 @@ impl PreparedExecution for PreparedGlob {
         // dropped, since that closes the channel.
         let found = receiver
             .await
-            .map_err(|error| ToolError::Failed(format!("the search stopped: {error}")))??;
+            .map_err(|error| ToolError::Failed(format!("the search stopped: {error}")))?;
 
         output.push(found.paths.as_bytes());
         if found.is_cut {
@@ -117,11 +117,7 @@ struct Found {
 }
 
 /// Walks `root` until `MAX_FILES` files match or `is_stopped` says so.
-fn find(
-    root: &Path,
-    matcher: &GlobMatcher,
-    is_stopped: impl Fn() -> bool,
-) -> Result<Found, ToolError> {
+fn find(root: &Path, matcher: &GlobMatcher, is_stopped: impl Fn() -> bool) -> Found {
     let mut found = Found {
         paths: String::new(),
         is_cut: false,
@@ -141,7 +137,7 @@ fn find(
             found.unreadable += 1;
             continue;
         };
-        if !is_matching_file(&entry, root, matcher)? {
+        if !is_matching_file(&entry, root, matcher) {
             continue;
         }
 
@@ -155,26 +151,21 @@ fn find(
             .push_str(&without_dot_folder(entry.path()).to_string_lossy());
         found.paths.push('\n');
     }
-    Ok(found)
+    found
 }
 
-fn is_matching_file(
-    entry: &DirEntry,
-    root: &Path,
-    matcher: &GlobMatcher,
-) -> Result<bool, ToolError> {
+fn is_matching_file(entry: &DirEntry, root: &Path, matcher: &GlobMatcher) -> bool {
     if !entry.file_type().is_some_and(|kind| kind.is_file()) {
-        return Ok(false);
+        return false;
     }
 
-    // The walk starts at `root`, so every path it gives has it as a prefix.
-    let relative = entry.path().strip_prefix(root).map_err(|error| {
-        ToolError::Failed(format!(
-            "{}: outside the folder: {error}",
-            entry.path().display()
-        ))
-    })?;
-    Ok(matcher.is_match(relative))
+    // The walk starts at `root`, so every path it gives has it as a prefix and the fallback never
+    // runs. It is only there because the types can't say so.
+    let relative = entry
+        .path()
+        .strip_prefix(root)
+        .unwrap_or_else(|_| entry.path());
+    matcher.is_match(relative)
 }
 
 /// The path without the `./` of the working directory, which says nothing to the model.
