@@ -1,14 +1,14 @@
 use std::fmt::Write as _;
 use std::io;
 use std::panic::resume_unwind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use grep_printer::StandardBuilder;
 use grep_regex::RegexMatcher;
 use grep_searcher::{BinaryDetection, SearcherBuilder};
-use ignore::overrides::OverrideBuilder;
-use ignore::{Walk, WalkBuilder};
+use ignore::overrides::{Override, OverrideBuilder};
+use ignore::{DirEntry, WalkBuilder};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio::task;
@@ -40,8 +40,14 @@ impl Grep {
         were more.";
 
     fn search(&self) -> Result<Found, ToolError> {
+        let root = self.path.as_deref().unwrap_or(Path::new("."));
         let matcher = RegexMatcher::new(&self.pattern)
             .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
+        let only_glob = self
+            .glob
+            .as_deref()
+            .map(|glob| glob_filter(root, glob))
+            .transpose()?;
         let mut searcher = SearcherBuilder::new()
             .line_number(true)
             .binary_detection(BinaryDetection::quit(0))
@@ -51,9 +57,9 @@ impl Grep {
             .max_columns_preview(true)
             .build_no_color(Limited::default());
 
-        for entry in self.files()? {
+        for entry in WalkBuilder::new(root).sort_by_file_name(Ord::cmp).build() {
             let entry = entry.map_err(|error| ToolError::Failed(error.to_string()))?;
-            if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+            if !is_searched(&entry, only_glob.as_ref()) {
                 continue;
             }
             let path = entry.path();
@@ -66,21 +72,23 @@ impl Grep {
         }
         Ok(printer.into_inner().into_inner().into_found())
     }
+}
 
-    fn files(&self) -> Result<Walk, ToolError> {
-        let root = self.path.clone().unwrap_or_else(|| PathBuf::from("."));
-        let mut walk = WalkBuilder::new(&root);
-        walk.sort_by_file_name(Ord::cmp);
-        if let Some(glob) = &self.glob {
-            let invalid = |error: ignore::Error| ToolError::InvalidArguments(error.to_string());
-            let only_glob = OverrideBuilder::new(&root)
-                .add(glob)
-                .and_then(|builder| builder.build())
-                .map_err(invalid)?;
-            walk.overrides(only_glob);
-        }
-        Ok(walk.build())
-    }
+/// Matches the way a line of `.gitignore` does, so `*.rs` matches in subdirectories too. Used as a
+/// filter rather than as the walk's override, which would win over `.gitignore` and hidden files.
+fn glob_filter(root: &Path, glob: &str) -> Result<Override, ToolError> {
+    OverrideBuilder::new(root)
+        .add(glob)
+        .and_then(|builder| builder.build())
+        .map_err(|error| ToolError::InvalidArguments(error.to_string()))
+}
+
+/// The path the model gives is searched whatever the glob, as the walk does with ignored files.
+fn is_searched(entry: &DirEntry, only_glob: Option<&Override>) -> bool {
+    let is_file = entry.file_type().is_some_and(|kind| kind.is_file());
+    let matches_glob = entry.depth() == 0
+        || only_glob.is_none_or(|glob| glob.matched(entry.path(), false).is_whitelist());
+    is_file && matches_glob
 }
 
 #[async_trait]
