@@ -158,7 +158,7 @@ mod tests {
             (b"ab\ncd\n", b"ab\ncd\n", None),
             (b"ab\ncd\nef", b"ab\ncd\n", Some(3)),
             (b"a\nbcdef\n", b"a\n", Some(2)),
-            (b"ab\ncde", b"ab\n", Some(2)),
+            (b"ab\ncdef", b"ab\n", Some(2)),
             (b"abcd", b"abcd", None),
         ];
 
@@ -170,16 +170,16 @@ mod tests {
     #[test]
     fn a_first_line_over_the_byte_limit_is_cut_and_the_reader_goes_on_after_it() {
         let cases: [(&[u8], &[u8]); 4] = [
-            (b"abcdef\nx\n", b"abcd"),
-            (b"abcd\nx\n", b"abcd"),
+            (b"abcdefg\nx\n", b"abcde"),
+            (b"abcde\nx\n", b"abcde"),
             ("ąąąąą\nx\n".as_bytes(), "ąą".as_bytes()),
-            (b"\xff\xffabc\nx\n", b"\xff\xffa"),
+            (b"\xff\xffabc\nx\n", b"\xff\xffabc"),
         ];
 
         for (file, bytes) in cases {
-            assert_eq!(read(file, 1..99, 4), (bytes, Some(2)), "{file:?}");
+            assert_eq!(read(file, 1..99, 5), (bytes, Some(2)), "{file:?}");
         }
-        assert_eq!(read(b"x\nabcdef\n", 2..99, 4), (&b"abcd"[..], Some(3)));
+        assert_eq!(read(b"x\nabcdefg\n", 2..99, 5), (&b"abcde"[..], Some(3)));
     }
 
     #[test]
