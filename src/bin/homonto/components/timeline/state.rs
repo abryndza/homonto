@@ -934,6 +934,79 @@ mod tests {
         assert!(timeline.has_question());
     }
 
+
+    #[test]
+    fn measure_costs() {
+        use crate::framework::{Animation, Clock, Hits};
+        use ratatui::buffer::Buffer;
+        use std::hint::black_box;
+
+        struct Snort { started: Instant }
+        impl Animation for Snort {
+            type Frame = usize;
+            fn at(&self, now: Instant) -> Option<(usize, Instant)> {
+                let mut ends = self.started;
+                [120, 90, 90, 110, 110, 110].iter().enumerate().find_map(|(i, ms)| {
+                    ends += Duration::from_millis(*ms);
+                    (now < ends).then_some((i, ends))
+                })
+            }
+        }
+
+        let area = Rect::new(0, 0, 120, 40);
+        for diff_lines in [10, 1000] {
+            let mut timeline = Timeline::default();
+            for event in messages(50) { timeline.handle_agent_event(event); }
+            let before: String = (0..diff_lines).map(|i| format!("line {i} of the old file\n")).collect();
+            let after: String = (0..diff_lines).map(|i| format!("line {i} of the new file\n")).collect();
+            let _answer = ask(&mut timeline, "edit README.md", Preview::Diff { before, after });
+            let mut buf = Buffer::empty(area);
+            timeline.render(area, &mut buf);
+            let n = 200;
+            let start = Instant::now();
+            for _ in 0..n { timeline.click(black_box(Position::new(119, 0)), area, Instant::now()); }
+            let click = start.elapsed() / n;
+            let start = Instant::now();
+            for _ in 0..n { let mut buf = Buffer::empty(area); timeline.render(area, &mut buf); black_box(&buf); }
+            let render = start.elapsed() / n;
+            eprintln!("diff {diff_lines} lines: click today {click:?}, render {render:?}");
+        }
+
+        #[derive(Clone, Copy)]
+        enum Target { Horse, Yes, No }
+        let mut hits = Hits::default();
+        let n = 1_000_000u32;
+        let start = Instant::now();
+        for i in 0..n {
+            hits.clear();
+            hits.add(Rect::new(3, 1, 10, 4), Target::Horse);
+            hits.add(Rect::new(2, 30, 13, 1), Target::Yes);
+            hits.add(Rect::new(17, 30, 10, 1), Target::No);
+            black_box(&hits);
+            let _ = black_box(i);
+        }
+        let frame = start.elapsed() / n;
+        let start = Instant::now();
+        for i in 0..n {
+            let x = u16::try_from(i % 40).unwrap();
+            black_box(hits.at(black_box(Position::new(x, 30))).map(|t| matches!(t, Target::Yes)));
+        }
+        let click = start.elapsed() / n;
+        eprintln!("hits: clear + 3 adds per frame {frame:?}, click {click:?}");
+
+        let epoch = Instant::now();
+        let snort = Snort { started: epoch };
+        let start = Instant::now();
+        for i in 0..n {
+            let now = epoch + Duration::from_micros(u64::from(i % 600_000));
+            let mut clock = Clock::new(epoch, now);
+            black_box(clock.cycle(&["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"], Duration::from_millis(80)));
+            black_box(clock.frame(&snort));
+            black_box(clock.next_redraw());
+        }
+        eprintln!("clock: cycle + 6-frame animation + next_redraw {:?}", start.elapsed() / n);
+    }
+
     fn ask(timeline: &mut Timeline, description: &str, preview: Preview) -> Receiver<Answer> {
         let (request, answer) = permission_request(description, preview);
         timeline.open_question(request);
