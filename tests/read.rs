@@ -11,6 +11,14 @@ async fn an_existing_file_gives_its_text() {
 }
 
 #[tokio::test]
+async fn an_empty_file_gives_an_empty_text() {
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/empty.txt");
+    tokio::fs::write(path, "").await.unwrap();
+
+    assert_eq!(read(path).await, Ok(ToolOutput(String::new())));
+}
+
+#[tokio::test]
 async fn a_missing_file_is_a_tool_error_that_names_the_file() {
     let Err(ToolError::Failed(message)) = read("no/such/file.rs").await else {
         panic!("the read did not fail");
