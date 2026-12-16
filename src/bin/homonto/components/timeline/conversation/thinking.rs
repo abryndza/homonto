@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use ratatui::{style::Stylize, text::Line};
 
-use crate::{components::timeline::one_row::one_row, framework::Clock};
+use crate::{framework::Clock, ui::one_row};
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const FRAME_DURATION: Duration = Duration::from_millis(80);

@@ -1,10 +1,6 @@
-use ratatui::{
-    style::Stylize,
-    text::Line,
-    widgets::{Paragraph, Wrap},
-};
+use ratatui::{style::Stylize, text::Line, widgets::Paragraph};
 
-use crate::components::timeline::tool_call::ToolCall;
+use crate::{components::timeline::conversation::tool_call::ToolCall, ui::wrapped};
 
 /// One thing the timeline shows below the banner.
 pub(super) enum Entry {
@@ -31,11 +27,6 @@ impl Entry {
         lines.push(Line::default());
         wrapped(lines)
     }
-}
-
-/// Wraps between words and keeps the indent of each line.
-pub(super) fn wrapped(lines: Vec<Line<'_>>) -> Paragraph<'_> {
-    Paragraph::new(lines).wrap(Wrap { trim: false })
 }
 
 /// The message with a `›` before its first line.

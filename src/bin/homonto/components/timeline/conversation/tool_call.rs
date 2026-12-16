@@ -1,7 +1,7 @@
 use homonto::tool::ToolResult;
 use ratatui::{style::Stylize, text::Line};
 
-use crate::components::timeline::one_row::one_row;
+use crate::ui::one_row;
 
 const ABORTED: &str = " aborted";
 
