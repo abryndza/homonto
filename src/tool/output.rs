@@ -23,11 +23,14 @@ enum Saved {
     #[default]
     Nothing,
     File(SavedFile),
+    /// The call ended while the file was being created.
+    Interrupted,
     Failed(io::ErrorKind),
 }
 
 impl Output {
-    /// Never fails: when the text can't be saved, `finish` tells the model so.
+    /// Never fails: when the text can't be saved, `finish` tells the model so. The same when the
+    /// call runs out of time and this future is dropped before the text is in the file.
     pub async fn push(&mut self, text: &[u8]) {
         let rest = self.start.push(text);
         if !rest.is_empty() {
@@ -52,13 +55,15 @@ impl Output {
     /// The text so far goes to the file together with `rest`, the first time there is some.
     async fn save(&mut self, rest: &[u8]) {
         if matches!(self.saved, Saved::Nothing) {
+            // Stays when this future is dropped before the file is there.
+            self.saved = Saved::Interrupted;
             self.saved = match SavedFile::create().await {
-                Ok(mut file) => {
-                    file.append(self.start.bytes()).await;
-                    Saved::File(file)
-                }
+                Ok(file) => Saved::File(file),
                 Err(error) => Saved::Failed(error.kind()),
             };
+            if let Saved::File(file) = &mut self.saved {
+                file.append(self.start.bytes()).await;
+            }
         }
 
         if let Saved::File(file) = &mut self.saved {
@@ -70,6 +75,9 @@ impl Output {
         match take(&mut self.saved) {
             Saved::Nothing => Vec::new(),
             Saved::File(file) => file.finish().await,
+            Saved::Interrupted => {
+                vec!["cut: the full output was not saved, the call ended first".to_owned()]
+            }
             Saved::Failed(kind) => vec![format!("cut: the full output could not be saved: {kind}")],
         }
     }

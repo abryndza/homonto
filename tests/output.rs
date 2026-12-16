@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use futures_util::FutureExt;
 use tokio::fs;
 
 use homonto::tool::{Output, ToolOutput};
@@ -219,6 +220,38 @@ async fn a_file_of_exactly_50_megabytes_is_complete() {
     let path = saved_file(&shown);
     assert!(!shown.contains("not complete"), "{shown}");
     fs::remove_file(path).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_call_that_ends_while_the_file_is_created_still_says_the_text_was_cut() {
+    let text = "line\n".repeat(LINE_LIMIT + 1);
+    let mut output = Output::default();
+
+    // One poll starts creating the file, then the future is dropped, as a time limit does.
+    let pushed = output.push(text.as_bytes()).now_or_never();
+
+    assert!(pushed.is_none(), "the push was not interrupted");
+    let ToolOutput(shown) = output.finish().await;
+    assert!(
+        shown.ends_with("[cut: the full output was not saved, the call ended first]"),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn a_call_that_ends_during_a_write_says_the_file_is_not_complete() {
+    let mut output = Output::default();
+    output
+        .push("line\n".repeat(LINE_LIMIT + 1).as_bytes())
+        .await;
+
+    // More than the file takes in one write, so one poll can't end it.
+    let pushed = output.push(&vec![b'a'; 10 * 1024 * 1024]).now_or_never();
+
+    assert!(pushed.is_none(), "the push was not interrupted");
+    let ToolOutput(shown) = output.finish().await;
+    assert!(shown.contains("[the file is not complete"), "{shown}");
+    discard(&shown).await;
 }
 
 /// The path from the note about the cut. The file is removed when the test ends well, so the

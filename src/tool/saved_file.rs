@@ -19,6 +19,8 @@ pub(super) struct SavedFile {
 
 enum Incomplete {
     TooBig,
+    /// The call ended during a write.
+    Interrupted,
     WriteFailed(io::ErrorKind),
 }
 
@@ -56,13 +58,14 @@ impl SavedFile {
 
         let room = MAX_FILE_BYTES - self.written;
         let (fits, over) = bytes.split_at(bytes.len().min(room));
-        match self.file.write_all(fits).await {
-            Ok(()) => self.written += fits.len(),
-            Err(error) => self.incomplete = Some(Incomplete::WriteFailed(error.kind())),
-        }
-        if !over.is_empty() && self.incomplete.is_none() {
-            self.incomplete = Some(Incomplete::TooBig);
-        }
+        // Stays when this future is dropped before the write ends.
+        self.incomplete = Some(Incomplete::Interrupted);
+        self.incomplete = match self.file.write_all(fits).await {
+            Ok(()) if over.is_empty() => None,
+            Ok(()) => Some(Incomplete::TooBig),
+            Err(error) => Some(Incomplete::WriteFailed(error.kind())),
+        };
+        self.written += fits.len();
     }
 
     /// Flushes the file. Returns the notes about it for the model.
@@ -79,6 +82,9 @@ impl SavedFile {
         notes.extend(self.incomplete.map(|incomplete| match incomplete {
             Incomplete::TooBig => {
                 format!("the file is not complete: it holds only the first {MAX_MEGABYTES} MB")
+            }
+            Incomplete::Interrupted => {
+                "the file is not complete: the call ended before all of it was written".to_owned()
             }
             Incomplete::WriteFailed(kind) => format!("the file is not complete: {kind}"),
         }));
