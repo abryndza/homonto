@@ -1,3 +1,4 @@
+use std::io;
 use std::panic::resume_unwind;
 use std::path::PathBuf;
 
@@ -12,6 +13,8 @@ use serde::Deserialize;
 use tokio::task;
 
 use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
+
+const MAX_BYTES: usize = 64 * 1024;
 
 /// Searches the contents of files for a regex. The model sees the doc comments of the fields.
 #[derive(Deserialize, JsonSchema)]
@@ -28,17 +31,19 @@ pub(super) struct Grep {
 
 impl Grep {
     pub(super) const NAME: &str = "grep";
-    pub(super) const DESCRIPTION: &str = "Searches the contents of files for a regex. Gives each \
-        matching line as `path:line number:text`.";
+    pub(super) const DESCRIPTION: &str = "Searches the contents of files for a regex, skipping \
+        binary files and those that git ignores. Gives each matching line as \
+        `path:line number:text`, at most 64 KB of them; a note at the end says when there \
+        were more.";
 
-    fn search(&self) -> Result<Vec<u8>, ToolError> {
+    fn search(&self) -> Result<Found, ToolError> {
         let matcher = RegexMatcher::new(&self.pattern)
             .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
         let mut searcher = SearcherBuilder::new()
             .line_number(true)
             .binary_detection(BinaryDetection::quit(0))
             .build();
-        let mut printer = StandardBuilder::new().build_no_color(Vec::new());
+        let mut printer = StandardBuilder::new().build_no_color(Limited::default());
 
         for entry in self.files()? {
             let entry = entry.map_err(|error| ToolError::Failed(error.to_string()))?;
@@ -46,11 +51,13 @@ impl Grep {
                 continue;
             }
             let path = entry.path();
-            searcher
-                .search_path(&matcher, path, printer.sink_with_path(&matcher, path))
-                .map_err(|error| ToolError::file(path, &error))?;
+            let searched = searcher.search_path(&matcher, path, printer.sink_with_path(&matcher, path));
+            if printer.get_mut().get_ref().is_full {
+                break;
+            }
+            searched.map_err(|error| ToolError::file(path, &error))?;
         }
-        Ok(printer.into_inner().into_inner())
+        Ok(printer.into_inner().into_inner().into_found())
     }
 
     fn files(&self) -> Result<Walk, ToolError> {
@@ -98,7 +105,53 @@ impl PreparedExecution for Grep {
         let found = task::spawn_blocking(move || self.search())
             .await
             .unwrap_or_else(|error| resume_unwind(error.into_panic()))?;
-        output.push(&found);
+
+        output.push(&found.text);
+        if found.is_cut {
+            output.note("cut: there are more matches; narrow the pattern, the path or the glob".to_owned());
+        }
+        Ok(())
+    }
+}
+
+/// Whole lines of the results.
+struct Found {
+    text: Vec<u8>,
+    is_cut: bool,
+}
+
+/// Takes what the printer writes up to `MAX_BYTES`, then refuses it, which stops the search.
+#[derive(Default)]
+struct Limited {
+    bytes: Vec<u8>,
+    is_full: bool,
+}
+
+impl Limited {
+    fn into_found(mut self) -> Found {
+        // The printer writes a line in parts, so a full buffer can end inside one.
+        if self.is_full {
+            let whole = self.bytes.iter().rposition(|&byte| byte == b'\n').map_or(0, |end| end + 1);
+            self.bytes.truncate(whole);
+        }
+        Found {
+            text: self.bytes,
+            is_cut: self.is_full,
+        }
+    }
+}
+
+impl io::Write for Limited {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.bytes.len() + bytes.len() > MAX_BYTES {
+            self.is_full = true;
+            return Err(io::Error::other("the results are over the limit"));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
