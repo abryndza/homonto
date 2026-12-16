@@ -2,7 +2,6 @@ use std::collections::VecDeque;
 use std::mem::take;
 use std::panic::resume_unwind;
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
@@ -185,24 +184,20 @@ impl ToolsOrchestrator {
 }
 
 async fn run_tool(execution: Box<dyn ToolExecution>, permissions: &Permissions) -> ToolResult {
-    let limit = execution.timeout();
     let description = execution.describe();
-    let Ok(prepared) = timeout(limit, execution.prepare()).await else {
-        return Err(ToolError::timed_out(limit, Output::default()));
-    };
-    let prepared = prepared?;
+    let prepared = execution.prepare().await?;
 
-    // The user may take as long as they need, so the question is outside the time limit.
     match permissions.policy.evaluate(&*prepared) {
         Decision::Allow => {}
         Decision::Ask => permissions.ask(description, prepared.preview()).await?,
         Decision::Deny => return Err(ToolError::Denied),
     }
 
-    execute(prepared, limit).await
+    execute(prepared).await
 }
 
-async fn execute(prepared: Box<dyn PreparedExecution>, limit: Duration) -> ToolResult {
+async fn execute(prepared: Box<dyn PreparedExecution>) -> ToolResult {
+    let limit = prepared.timeout();
     let mut output = Output::default();
 
     match timeout(limit, prepared.execute(&mut output)).await {
@@ -505,20 +500,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn preparing_and_executing_have_a_time_limit_each() {
+    async fn a_call_that_runs_out_of_time_gives_what_the_tool_wrote_with_a_note() {
         let (mut tools, _events) = orchestrator();
+        tools.enqueue("a".to_owned(), "wait", &json!(61_000));
 
-        for (seconds, answer) in [
-            ([40, 40], "a: started, done"),
-            ([61, 0], "a: [timed out after 60 s]"),
-            ([0, 61], "a: started\n[timed out after 60 s]"),
-        ] {
-            tools.enqueue("a".to_owned(), "slow", &json!(seconds));
+        finish_all(&mut tools).await;
 
-            finish_all(&mut tools).await;
-
-            assert_eq!(answers(&mut tools), [answer]);
-        }
+        assert_eq!(answers(&mut tools), ["a: waited\n[timed out after 60 s]"]);
     }
 
     #[tokio::test]

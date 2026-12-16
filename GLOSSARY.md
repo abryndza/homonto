@@ -81,7 +81,7 @@ A line in square brackets at the end of a tool output, for example `[cut: …]`.
 _Avoid_: Footer, notice
 
 **Time limit**:
-How long a tool call may take: 60 s for preparing it and, separately, 60 s for executing it. Waiting for the user's answer is not counted. A call that runs out of time ends with a tool error, and the model still gets what the tool wrote so far, with a note.
+How long a tool call may execute: 60 s. Preparing the call and waiting for the user's answer are not counted. A call that runs out of time ends with a tool error, and the model still gets what the tool wrote so far, with a note.
 _Avoid_: Deadline
 
 **Tool error**:
