@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn the_range_decides_where_the_bytes_start_and_end() {
         let file = b"1\n2\n3\n";
-        let cases: [(&[u8], Range<usize>, &[u8], Option<usize>); 8] = [
+        let cases: [Case; 8] = [
             (file, 1..4, b"1\n2\n3\n", None),
             (file, 1..3, b"1\n2\n", Some(3)),
             (file, 2..3, b"2\n", Some(3)),
@@ -187,7 +187,12 @@ mod tests {
         assert_eq!(read(b"a\xff\n\xfe", 1..99, 99), (&b"a\xff\n\xfe"[..], None));
     }
 
-    fn read(file: &[u8], lines: Range<usize>, max_bytes: usize) -> (&[u8], Option<usize>) {
+    /// The bytes and, for a `Cut`, its `next_line`.
+    type Read<'a> = (&'a [u8], Option<usize>);
+    /// A file, a range, and the bytes and `next_line` expected.
+    type Case<'a> = (&'a [u8], Range<usize>, &'a [u8], Option<usize>);
+
+    fn read(file: &[u8], lines: Range<usize>, max_bytes: usize) -> Read<'_> {
         match read_range(file, lines, max_bytes).unwrap() {
             Lines::ToEnd(bytes) => (bytes.leak(), None),
             Lines::Cut { bytes, next_line } => (bytes.leak(), Some(next_line)),
