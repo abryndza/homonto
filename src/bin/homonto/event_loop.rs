@@ -1,17 +1,18 @@
 use std::{
     error::Error,
+    future::pending,
     io,
     time::{Duration, Instant},
 };
 
 use homonto::agent::PermissionRequest;
-use ratatui::layout::Rect;
 use tokio::sync::mpsc::Receiver;
-use tokio::time::{self, Interval, MissedTickBehavior};
+use tokio::time;
 
 use crate::{
     agent::Agent,
     app::{App, Effect},
+    framework::Clock,
     terminal::{Input, Terminal},
 };
 
@@ -20,42 +21,37 @@ use crate::{
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
 /// Runs until the user quits. Draws at most once per frame, and only after something changed
-/// or while an animation plays.
+/// or when an animation moves.
 pub(crate) async fn run(
     terminal: &mut Terminal,
     agent: &mut Agent,
     requests: &mut Receiver<PermissionRequest>,
 ) -> Result<(), Box<dyn Error>> {
     let mut app = App::default();
-    let mut frames = frame_interval();
-    let mut dirty = true;
-    let mut screen = Rect::default();
+    let mut frames = Frames::new(Instant::now());
 
     loop {
         tokio::select! {
             input = terminal.next_input() => {
-                if on_input(terminal, agent, &mut app, input, screen).await? == Flow::Quit {
+                if on_input(terminal, agent, &mut app, input).await? == Flow::Quit {
                     return Ok(());
                 }
-                dirty = true;
+                frames.changed();
             }
             event = agent.next_event() => {
                 app.handle_agent_event(event?);
-                dirty = true;
+                frames.changed();
             }
             // The next request waits in the channel, so there is one question at a time.
             Some(request) = requests.recv(), if !app.has_question() => {
                 app.open_question(request);
-                dirty = true;
+                frames.changed();
             }
             () = app.question_abandoned() => {
                 app.close_question();
-                dirty = true;
+                frames.changed();
             }
-            now = frames.tick(), if dirty || app.is_animating() => {
-                screen = on_frame(terminal, &mut app, now.into_std())?;
-                dirty = false;
-            }
+            () = frames.due() => on_frame(terminal, &mut app, &mut frames)?,
         }
     }
 }
@@ -65,27 +61,61 @@ async fn on_input(
     agent: &Agent,
     app: &mut App,
     input: Option<io::Result<Input>>,
-    screen: Rect,
 ) -> Result<Flow, Box<dyn Error>> {
     let Some(input) = input else {
         return Ok(Flow::Quit); // the terminal is gone
     };
-    let effect = app.handle(input?, screen, Instant::now());
+    let effect = app.handle(input?, Instant::now());
     apply(terminal, agent, effect).await
 }
 
-/// Returns the area the app was drawn in.
-fn on_frame(terminal: &mut Terminal, app: &mut App, now: Instant) -> io::Result<Rect> {
-    app.advance_animations(now);
-    terminal.draw(&mut *app)
+fn on_frame(terminal: &mut Terminal, app: &mut App, frames: &mut Frames) -> io::Result<()> {
+    let now = Instant::now();
+    let mut clock = Clock::new(frames.epoch, now);
+    terminal.draw(|area, buf| app.draw(area, buf, &mut clock))?;
+    frames.drawn(now, clock.next_redraw());
+    Ok(())
 }
 
-/// After a pause the first tick fires at once, then `Delay` keeps the next ones a frame
-/// apart instead of catching up with a burst.
-fn frame_interval() -> Interval {
-    let mut frames = time::interval(FRAME_INTERVAL);
-    frames.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    frames
+/// When the screen is drawn next.
+struct Frames {
+    /// Animations that loop count their frames from here.
+    epoch: Instant,
+    last_drawn: Instant,
+    /// `None` while nothing has to be drawn.
+    next: Option<Instant>,
+}
+
+impl Frames {
+    /// The first frame is drawn at once.
+    fn new(now: Instant) -> Self {
+        Self {
+            epoch: now,
+            last_drawn: now,
+            next: Some(now),
+        }
+    }
+
+    /// Something changed, so it is drawn in the next frame. A burst of changes costs one draw.
+    fn changed(&mut self) {
+        let next_frame = self.last_drawn + FRAME_INTERVAL;
+        self.next = Some(self.next.map_or(next_frame, |next| next.min(next_frame)));
+    }
+
+    /// `next_redraw` is when what was just drawn moves on its own, as the clock of the frame
+    /// says.
+    fn drawn(&mut self, now: Instant, next_redraw: Option<Instant>) {
+        self.last_drawn = now;
+        self.next = next_redraw;
+    }
+
+    /// Finishes when it is time to draw; never while nothing has to be drawn.
+    async fn due(&self) {
+        match self.next {
+            Some(at) => time::sleep_until(at.into()).await,
+            None => pending().await,
+        }
+    }
 }
 
 #[derive(PartialEq, Eq)]

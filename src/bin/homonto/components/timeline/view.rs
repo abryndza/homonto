@@ -1,19 +1,21 @@
-use homonto::agent::Answer;
 use ratatui::{
     buffer::Buffer,
-    layout::{Position, Rect},
+    layout::Rect,
     style::Stylize,
     text::Line,
     widgets::{Paragraph, Widget},
 };
 
-use crate::components::timeline::{
-    anchor::{Anchor, HeaderRows},
-    banner::Banner,
-    entry::{Entry, user_message_lines, wrapped},
-    layout::Layout,
-    question::Question,
-    thinking::Thinking,
+use crate::{
+    components::timeline::{
+        anchor::{Anchor, HeaderRows},
+        banner::Banner,
+        entry::{Entry, user_message_lines, wrapped},
+        layout::Layout,
+        question::Question,
+        thinking::Thinking,
+    },
+    framework::{Clock, Part},
 };
 
 /// Draws the timeline in an area and tells where its parts are there: the header (the
@@ -32,46 +34,6 @@ pub(super) struct TimelineView<'a> {
 }
 
 impl TimelineView<'_> {
-    /// Where the banner horse is on screen when the timeline is drawn in `area`. `None` once
-    /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
-    pub(super) fn horse_area(&self, area: Rect) -> Option<Rect> {
-        let banner_width = self.banner.lines().iter().map(Line::width).max();
-        if banner_width > Some(usize::from(area.width)) {
-            return None;
-        }
-
-        let rows_above_screen = u16::try_from(self.top(area)).unwrap_or(u16::MAX);
-        let horse = Banner::HORSE_AREA;
-        let hidden_rows = rows_above_screen.saturating_sub(horse.y);
-        let visible_rows = horse.height.saturating_sub(hidden_rows);
-        if visible_rows == 0 {
-            return None;
-        }
-
-        let on_screen = Rect::new(
-            area.x + horse.x,
-            area.y + horse.y.saturating_sub(rows_above_screen),
-            horse.width,
-            visible_rows,
-        );
-        Some(on_screen.intersection(area))
-    }
-
-    /// The answer of the button at `position` when the timeline is drawn in `area`. `None` when
-    /// `area` is so narrow that the buttons wrap.
-    pub(super) fn answer_at(&self, position: Position, area: Rect) -> Option<Answer> {
-        self.question?;
-        if !area.contains(position) {
-            return None;
-        }
-
-        let height = self.height(area.width);
-        let clicked_row = self.top_of(height, area) + usize::from(position.y - area.y);
-        // The question is the last part of the timeline.
-        let rows_below = height.total().checked_sub(clicked_row + 1)?;
-        Question::button_at(position.x - area.x, rows_below, area.width)
-    }
-
     /// The first row of the timeline on screen.
     pub(super) fn top(&self, area: Rect) -> usize {
         self.top_of(self.height(area.width), area)
@@ -99,16 +61,17 @@ impl TimelineView<'_> {
     /// 3 ms. The entries' rows come from the layout.
     fn height(&self, width: u16) -> Height {
         Height {
-            header: self.header().line_count(width),
+            header: self.header(None).line_count(width),
             entries: self.layout.total_height(),
-            footer: self.footer(width).line_count(width),
+            footer: self.footer(width, None).line_count(width),
             question: self.question.map_or(0, |question| question.height(width)),
         }
     }
 
-    /// The banner, a blank line, and a hint while there are no entries.
-    fn header(&self) -> Paragraph<'_> {
-        let mut lines = self.banner.lines();
+    /// The banner, a blank line, and a hint while there are no entries. Without a clock the
+    /// horse stands still, in as many rows.
+    fn header(&self, clock: Option<&mut Clock>) -> Paragraph<'_> {
+        let mut lines = self.banner.lines(clock);
         lines.push(Line::default());
         if self.entries.is_empty() {
             lines.push(Line::from("No messages yet".dark_gray()));
@@ -117,11 +80,11 @@ impl TimelineView<'_> {
     }
 
     /// What the model thinks about, then the messages that wait to join the conversation. Each
-    /// has a blank line after it.
-    fn footer(&self, width: u16) -> Paragraph<'_> {
+    /// has a blank line after it. Without a clock the spinner stands still, in as many rows.
+    fn footer(&self, width: u16, clock: Option<&mut Clock>) -> Paragraph<'_> {
         let mut lines = Vec::new();
         if let Some(thinking) = self.thinking {
-            lines.push(thinking.line(width));
+            lines.push(thinking.line(width, clock));
             lines.push(Line::default());
         }
         if !self.queued_messages.is_empty() {
@@ -136,9 +99,9 @@ impl TimelineView<'_> {
 
     /// Draws from the bottom up: the question, the footer, then the entries, newest first, until
     /// the area is full, then the end of the header in the rows left over. The rows below the
-    /// screen are skipped. Only the entries on screen are wrapped. Returns whether the newest row
-    /// is in view.
-    pub(super) fn draw(self, area: Rect, buf: &mut Buffer) -> bool {
+    /// screen are skipped. Only the entries on screen are wrapped, and only what is on screen asks
+    /// `clock` to draw again.
+    pub(super) fn draw(self, area: Rect, buf: &mut Buffer, clock: &mut Clock) -> Drawn {
         let height = self.height(area.width);
         let top = self.top_of(height, area);
         let used = fit(height.total(), area.height);
@@ -150,20 +113,38 @@ impl TimelineView<'_> {
             rows_below: height.last_top(area) - top,
         };
 
-        if let Some(question) = self.question {
-            free.draw(height.question, || question.paragraph(), buf);
-        }
-        free.draw(height.footer, || self.footer(area.width), buf);
+        let question = self.question.and_then(|question| {
+            let part = free.draw(height.question, || question.paragraph(), buf)?;
+            Some((part, height.question))
+        });
+        free.draw(
+            height.footer,
+            || self.footer(area.width, Some(&mut *clock)),
+            buf,
+        );
         for (entry, &rows) in self.entries.iter().zip(self.layout.rows()).rev() {
             if free.is_full() {
                 break;
             }
             free.draw(rows, || entry.paragraph(area.width), buf);
         }
-        free.draw(height.header, || self.header(), buf);
+        let header = free.draw(height.header, || self.header(Some(clock)), buf);
 
-        top == height.last_top(area)
+        Drawn {
+            newest_in_view: top == height.last_top(area),
+            header,
+            question,
+        }
     }
+}
+
+/// What a frame of the timeline showed, for the clicks until the next one.
+pub(super) struct Drawn {
+    pub(super) newest_in_view: bool,
+    /// Where the banner and the hint above the entries are, if any of them shows.
+    pub(super) header: Option<Part>,
+    /// Where the question is, if any of it shows, and how many rows it has.
+    pub(super) question: Option<(Part, usize)>,
 }
 
 /// `rows` limited to `max`, which also takes care of a count too big for a `u16`.
@@ -205,43 +186,49 @@ impl BottomUp {
 
     /// Draws the last rows of a paragraph, which wraps to `rows` rows, at the bottom of the
     /// free area. The rows that don't fit are the first ones. A paragraph below the screen
-    /// is not built.
+    /// is not built. Returns where the paragraph shows, `None` when none of it does.
     fn draw<'a>(
         &mut self,
         rows: usize,
         paragraph: impl FnOnce() -> Paragraph<'a>,
         buf: &mut Buffer,
-    ) {
+    ) -> Option<Part> {
         if rows <= self.rows_below {
             self.rows_below -= rows;
-            return;
+            return None;
         }
 
         let rows = rows - self.rows_below;
         self.rows_below = 0;
         let shown = fit(rows, self.area.height);
         self.area.height -= shown;
-        let part = Rect {
-            y: self.area.bottom(),
-            height: shown,
-            ..self.area
+        let part = Part {
+            area: Rect {
+                y: self.area.bottom(),
+                height: shown,
+                ..self.area
+            },
+            // `scroll` takes a `u16`; with more hidden rows than that, rows from the middle show.
+            hidden_rows: u16::try_from(rows - usize::from(shown)).unwrap_or(u16::MAX),
         };
-        // `scroll` takes a `u16`; with more hidden rows than that, rows from the middle show.
-        let hidden_rows = u16::try_from(rows - usize::from(shown)).unwrap_or(u16::MAX);
-        paragraph().scroll((hidden_rows, 0)).render(part, buf);
+        paragraph()
+            .scroll((part.hidden_rows, 0))
+            .render(part.area, buf);
+        (shown > 0).then_some(part)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use homonto::tool::Preview;
+    use std::time::Instant;
 
     use super::*;
-    use crate::test_support::{permission_request, render_to_text, rows};
+    use crate::test_support::{render_to_text, rows};
 
     impl Widget for TimelineView<'_> {
         fn render(self, area: Rect, buf: &mut Buffer) {
-            self.draw(area, buf);
+            let now = Instant::now();
+            self.draw(area, buf, &mut Clock::new(now, now));
         }
     }
 
@@ -262,20 +249,6 @@ mod tests {
         let banner = screen.find("homonto v").expect("no banner");
         let message = screen.find("› Hello").expect("no message");
         assert!(banner < message);
-    }
-
-    #[test]
-    fn finds_the_horse_while_the_banner_is_in_view() {
-        let horse = horse_area(&[], Rect::new(0, 2, 60, 12));
-
-        assert_eq!(horse, Some(Rect::new(3, 3, 10, 4)));
-    }
-
-    #[test]
-    fn the_horse_scrolls_away_with_the_timeline() {
-        let horse = horse_area(&["first", "second", "third"], Rect::new(0, 0, 60, 6));
-
-        assert_eq!(horse, None);
     }
 
     #[test]
@@ -310,47 +283,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_answers_only_on_a_button() {
-        // The buttons are the last row but one of the area. After a margin of 2 columns "Yes"
-        // takes 13, then come 2 spaces and the 10 columns of "No".
-        let area = Rect::new(5, 2, 60, 4);
-        let clicks = [
-            ("left of Yes", (6, 4), None),
-            ("the start of Yes", (7, 4), Some(Answer::Approved)),
-            ("the end of Yes", (19, 4), Some(Answer::Approved)),
-            ("right of Yes", (20, 4), None),
-            ("left of No", (21, 4), None),
-            ("the start of No", (22, 4), Some(Answer::Refused)),
-            ("the end of No", (31, 4), Some(Answer::Refused)),
-            ("right of No", (32, 4), None),
-            ("above Yes", (7, 3), None),
-            ("below Yes", (7, 5), None),
-            ("left of the area", (4, 4), None),
-            ("below the area", (7, 6), None),
-        ];
-
-        for (place, position, expected) in clicks {
-            assert_eq!(answer_at(position.into(), area), expected, "{place}");
-        }
-    }
-
-    #[test]
-    fn a_click_answers_when_the_buttons_just_fit_in_a_row() {
-        let area = Rect::new(0, 0, 28, 4);
-
-        assert_eq!(answer_at(Position::new(2, 2), area), Some(Answer::Approved));
-        assert_eq!(answer_at(Position::new(26, 2), area), Some(Answer::Refused));
-    }
-
-    #[test]
-    fn a_click_answers_nothing_when_the_buttons_do_not_fit_in_a_row() {
-        let area = Rect::new(0, 0, 27, 4);
-
-        assert_eq!(answer_at(Position::new(2, 2), area), None);
-        assert_eq!(answer_at(Position::new(26, 2), area), None);
-    }
-
-    #[test]
     fn answer_keeps_its_line_breaks() {
         let entries = [Entry::AssistantMessage("one\n\ntwo".to_owned())];
         let mut layout = Layout::default();
@@ -371,29 +303,8 @@ mod tests {
         assert_eq!(screen, "one       two       ");
     }
 
-    fn answer_at(position: Position, area: Rect) -> Option<Answer> {
-        let (request, _answer) = permission_request("edit README.md", Preview::None);
-        let question = Question::new(request);
-        let mut layout = Layout::default();
-        layout.measure(&[], area.width);
-        TimelineView {
-            banner: &Banner::default(),
-            entries: &[],
-            layout: &layout,
-            thinking: None,
-            queued_messages: &[],
-            question: Some(&question),
-            anchor: None,
-        }
-        .answer_at(position, area)
-    }
-
     fn render(messages: &[&str], width: u16, height: u16) -> String {
         with_view(messages, width, |view| render_to_text(view, width, height))
-    }
-
-    fn horse_area(messages: &[&str], area: Rect) -> Option<Rect> {
-        with_view(messages, area.width, |view| view.horse_area(area))
     }
 
     /// The view of `messages`, measured at `width`.

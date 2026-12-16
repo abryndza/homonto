@@ -1,8 +1,8 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ratatui::{style::Stylize, text::Line};
 
-use crate::components::timeline::one_row::one_row;
+use crate::{components::timeline::one_row::one_row, framework::Clock};
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const FRAME_DURATION: Duration = Duration::from_millis(80);
@@ -15,9 +15,6 @@ pub(super) struct Thinking {
     title: Option<String>,
     /// The text of the newest part so far.
     part: String,
-    /// When the first frame was drawn.
-    started: Option<Instant>,
-    elapsed: Duration,
 }
 
 impl Thinking {
@@ -33,14 +30,12 @@ impl Thinking {
         }
     }
 
-    pub(super) fn advance(&mut self, now: Instant) {
-        let started = *self.started.get_or_insert(now);
-        self.elapsed = now.duration_since(started);
-    }
-
-    /// One row of `width` columns.
-    pub(super) fn line(&self, width: u16) -> Line<'_> {
-        let spinner = self.spinner();
+    /// One row of `width` columns, with the spinner at the time of `clock`, which then draws
+    /// again when the spinner turns. Without a clock the spinner stands still.
+    pub(super) fn line(&self, width: u16, clock: Option<&mut Clock>) -> Line<'_> {
+        let spinner = clock
+            .and_then(|clock| clock.cycle(&SPINNER, FRAME_DURATION))
+            .unwrap_or(&SPINNER[0]);
         let title = self.title.as_deref().unwrap_or("Thinking…");
         let free = usize::from(width).saturating_sub("⠋ ".chars().count());
         Line::from(vec![
@@ -48,15 +43,6 @@ impl Thinking {
             " ".into(),
             one_row(title, free).dark_gray(),
         ])
-    }
-
-    fn spinner(&self) -> &'static str {
-        let frames = self.elapsed.as_millis() / FRAME_DURATION.as_millis();
-        let frames = usize::try_from(frames).unwrap_or_default();
-        SPINNER
-            .get(frames % SPINNER.len())
-            .copied()
-            .unwrap_or_default()
     }
 }
 
@@ -68,6 +54,8 @@ fn title(part: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     #[test]
@@ -126,21 +114,33 @@ mod tests {
 
     #[test]
     fn the_spinner_turns_and_starts_over() {
-        let mut thinking = Thinking::default();
-        let now = Instant::now();
-        let mut spinner_at = |millis| {
-            thinking.advance(now + Duration::from_millis(millis));
-            thinking.spinner()
+        let thinking = Thinking::default();
+        let epoch = Instant::now();
+        let spinner_at = |millis| {
+            let mut clock = Clock::new(epoch, epoch + Duration::from_millis(millis));
+            let line = thinking.line(30, Some(&mut clock)).to_string();
+            line.chars().next()
         };
 
-        assert_eq!(spinner_at(0), "⠋");
-        assert_eq!(spinner_at(79), "⠋");
-        assert_eq!(spinner_at(80), "⠙");
-        assert_eq!(spinner_at(799), "⠏");
-        assert_eq!(spinner_at(800), "⠋");
+        assert_eq!(spinner_at(0), Some('⠋'));
+        assert_eq!(spinner_at(79), Some('⠋'));
+        assert_eq!(spinner_at(80), Some('⠙'));
+        assert_eq!(spinner_at(799), Some('⠏'));
+        assert_eq!(spinner_at(800), Some('⠋'));
+    }
+
+    #[test]
+    fn the_spinner_draws_again_when_it_turns() {
+        let thinking = Thinking::default();
+        let epoch = Instant::now();
+        let mut clock = Clock::new(epoch, epoch + Duration::from_millis(100));
+
+        thinking.line(30, Some(&mut clock));
+
+        assert_eq!(clock.next_redraw(), Some(epoch + Duration::from_millis(160)));
     }
 
     fn text(thinking: &Thinking, width: u16) -> String {
-        thinking.line(width).to_string()
+        thinking.line(width, None).to_string()
     }
 }
