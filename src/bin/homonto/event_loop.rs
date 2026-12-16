@@ -141,7 +141,27 @@ async fn apply(
 
 #[cfg(test)]
 mod tests {
+    use futures_util::FutureExt;
+
     use super::*;
+
+    #[test]
+    fn nothing_is_due_while_nothing_has_to_be_drawn() {
+        let now = Instant::now();
+        let mut frames = Frames::new(now);
+        frames.drawn(now, None);
+
+        assert!(frames.due().now_or_never().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_frame_is_due_once_its_time_has_come() {
+        let frames = Frames::new(Instant::now());
+
+        let due = time::timeout(Duration::from_secs(5), frames.due()).await;
+
+        assert!(due.is_ok());
+    }
 
     #[test]
     fn the_first_frame_is_drawn_at_once() {
