@@ -173,11 +173,11 @@ fn push_preview<'a>(lines: &mut Vec<Line<'a>>, preview: &'a Preview) {
 mod tests {
     use crossterm::event::KeyCode;
     use futures_util::FutureExt;
-    use ratatui::{buffer::Cell, layout::Rect};
+    use ratatui::layout::Rect;
     use tokio::sync::oneshot::Receiver;
 
     use super::*;
-    use crate::test_support::{key, permission_request, render_to_buffer, render_to_text, rows};
+    use crate::test_support::{key, permission_request, render_to_text, rows};
 
     #[test]
     fn a_diff_shows_the_old_and_the_new_text() {
