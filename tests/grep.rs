@@ -1,5 +1,7 @@
 //! The `grep` tool on real files.
 
+use std::path::Path;
+
 use homonto::tool::{Output, ToolError, ToolOutput, ToolResult, tools_factory};
 use serde_json::{Value, json};
 use tokio::fs;
@@ -47,6 +49,7 @@ async fn files_that_git_ignores_are_not_searched() {
     let root = directory(
         "gitignore",
         &[
+            GIT_REPOSITORY,
             (".gitignore", "ignored.txt\n"),
             ("ignored.txt", "match\n"),
             ("kept.txt", "match\n"),
@@ -65,6 +68,7 @@ async fn a_glob_does_not_bring_back_ignored_or_hidden_files() {
     let root = directory(
         "glob_and_gitignore",
         &[
+            GIT_REPOSITORY,
             (".gitignore", "ignored.txt\n"),
             (".hidden.txt", "match\n"),
             ("ignored.txt", "match\n"),
@@ -188,7 +192,10 @@ async fn many_matches_give_whole_lines_up_to_the_limit_and_say_they_were_cut() {
     let (found, note) = output.rsplit_once('\n').unwrap();
     assert!(note.starts_with("[cut"), "{note}");
     assert!(found.len() < 10_000 * format!("{root}/a.txt:1:match").len());
-    assert!(!found.is_empty());
+    assert!(
+        found.starts_with(&format!("{root}/a.txt:1:match\n")),
+        "{found}"
+    );
     for (number, line) in (1..).zip(found.lines()) {
         assert_eq!(line, format!("{root}/a.txt:{number}:match"));
     }
@@ -240,16 +247,20 @@ async fn without_a_path_the_working_directory_is_searched() {
     assert!(output.contains("tests/grep.rs:"), "{output}");
 }
 
-/// A fresh directory with `files` in it, named after the test. The files sit right in it, or in
-/// `sub`.
+/// Makes the directory a git repository, which `.gitignore` applies only in. Tests can run outside
+/// this repository: `cargo mutants` copies the code without `.git`.
+const GIT_REPOSITORY: (&str, &str) = (".git/HEAD", "ref: refs/heads/main\n");
+
+/// A fresh directory with `files` in it, named after the test.
 async fn directory(test: &str, files: &[(&str, &str)]) -> String {
     let root = format!("{}/grep/{test}", env!("CARGO_TARGET_TMPDIR"));
     if fs::try_exists(&root).await.unwrap() {
         fs::remove_dir_all(&root).await.unwrap();
     }
-    fs::create_dir_all(format!("{root}/sub")).await.unwrap();
     for (name, text) in files {
-        fs::write(format!("{root}/{name}"), text).await.unwrap();
+        let path = Path::new(&root).join(name);
+        fs::create_dir_all(path.parent().unwrap()).await.unwrap();
+        fs::write(path, text).await.unwrap();
     }
     root
 }
