@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use std::fmt::{Display, Write as _};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,7 +30,8 @@ pub(super) struct Grep {
     /// A file or a directory, absolute or relative to the working directory. Without it, the
     /// working directory.
     path: Option<PathBuf>,
-    /// Searches only the files whose path matches this glob, e.g. `*.rs`.
+    /// Searches only the files whose path matches this glob, e.g. `*.rs`. With `!` in front, e.g.
+    /// `!*.md`, searches all files but those.
     glob: Option<String>,
 }
 
@@ -39,7 +40,9 @@ impl Grep {
     pub(super) const DESCRIPTION: &str = "Searches the contents of files for a regex. Skips \
         binary files, hidden ones (whose name starts with a dot, e.g. `.github/`) and those that \
         git or an `.ignore` file ignores. Gives each matching line as `path:line number:text`, \
-        at most 64 KB of them; a note at the end says when there were more.";
+        at most 64 KB of them; a note at the end says when there were more. A file counts as \
+        binary once a NUL byte is read in it, so one can still give lines if the limit is \
+        reached before its first NUL.";
 
     fn search(&self, stop: &AtomicBool) -> Result<Found, ToolError> {
         let root = self.path.as_deref().unwrap_or_else(|| Path::new("."));
@@ -58,39 +61,70 @@ impl Grep {
             .max_columns(Some(MAX_LINE_BYTES))
             .max_columns_preview(true)
             .build_no_color(Limited::default());
-        let mut unreadable = Unreadable::default();
+        let mut warnings = Warnings::default();
 
         for entry in WalkBuilder::new(root).sort_by_file_name(Ord::cmp).build() {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let entry = match entry {
-                // The path the model gave can't be read, so there is nothing to search.
-                Err(error) if error.depth() == Some(0) => {
-                    return Err(ToolError::Failed(error.to_string()));
-                }
-                Err(error) => {
-                    unreadable.add(error.to_string());
-                    continue;
-                }
-                Ok(entry) => entry,
-            };
-            if !is_searched(&entry, only_glob.as_ref()) {
+            let Some(entry) = file_to_search(entry, only_glob.as_ref(), &mut warnings)? else {
                 continue;
-            }
+            };
+
             let path = entry.path();
             let searched = search_file(&mut searcher, &matcher, &mut printer, path);
             if printer.get_mut().get_ref().is_full {
                 break;
             }
-            match searched {
-                Err(error) if entry.depth() == 0 => return Err(ToolError::file(path, &error)),
-                Err(error) => unreadable.add(format!("{}: {error}", path.display())),
-                Ok(()) => {}
+            if let Err(error) = searched {
+                let error = format_args!("{}: {error}", path.display());
+                fail_or_warn(Some(entry.depth()), error, &mut warnings)?;
             }
         }
-        Ok(printer.into_inner().into_inner().into_found(unreadable))
+        Ok(printer.into_inner().into_inner().into_found(warnings))
     }
+}
+
+/// The entry of the walk if it is a file to search. The path the model gave is searched whatever
+/// the glob, as the walk does with ignored files.
+fn file_to_search(
+    entry: Result<DirEntry, ignore::Error>,
+    only_glob: Option<&Override>,
+    warnings: &mut Warnings,
+) -> Result<Option<DirEntry>, ToolError> {
+    let entry = match entry {
+        Ok(entry) => entry,
+        Err(error) => return fail_or_warn(error.depth(), error, warnings).map(|()| None),
+    };
+    // A directory's ignore file that has a bad line or can't be read: the walk goes on without
+    // those rules and only attaches the error to the directory.
+    if let Some(error) = entry.error() {
+        warnings.add(error);
+    }
+
+    let is_file = entry.file_type().is_some_and(|kind| kind.is_file());
+    let matches_glob = is_given_path(Some(entry.depth()))
+        || only_glob.is_none_or(|glob| !glob.matched(entry.path(), false).is_ignore());
+    Ok((is_file && matches_glob).then_some(entry))
+}
+
+/// An error on the path the model gave fails the search, as there is nothing else to search. Any
+/// other error is a warning, and the search goes on.
+fn fail_or_warn(
+    depth: Option<usize>,
+    error: impl Display,
+    warnings: &mut Warnings,
+) -> Result<(), ToolError> {
+    if is_given_path(depth) {
+        return Err(ToolError::Failed(error.to_string()));
+    }
+    warnings.add(error);
+    Ok(())
+}
+
+/// The walk starts at the path the model gave, at depth 0. An error above it has no depth.
+fn is_given_path(depth: Option<usize>) -> bool {
+    depth == Some(0)
 }
 
 /// Drops all that a binary file printed. It can match before its first NUL byte, and then the
@@ -119,14 +153,6 @@ fn glob_filter(root: &Path, glob: &str) -> Result<Override, ToolError> {
         .add(glob)
         .and_then(|builder| builder.build())
         .map_err(|error| ToolError::InvalidArguments(error.to_string()))
-}
-
-/// The path the model gives is searched whatever the glob, as the walk does with ignored files.
-fn is_searched(entry: &DirEntry, only_glob: Option<&Override>) -> bool {
-    let is_file = entry.file_type().is_some_and(|kind| kind.is_file());
-    let matches_glob = entry.depth() == 0
-        || only_glob.is_none_or(|glob| glob.matched(entry.path(), false).is_whitelist());
-    is_file && matches_glob
 }
 
 #[async_trait]
@@ -176,13 +202,13 @@ impl PreparedExecution for Grep {
         if found.text.is_empty() {
             output.note("no matches".to_owned());
         }
+        if let Some(note) = found.warnings.note() {
+            output.note(note);
+        }
         if found.is_cut {
             output.note(
                 "cut: there are more matches; narrow the pattern, the path or the glob".to_owned(),
             );
-        }
-        if let Some(note) = found.unreadable.note() {
-            output.note(note);
         }
         Ok(())
     }
@@ -202,20 +228,21 @@ impl Drop for StopOnDrop {
 struct Found {
     text: Vec<u8>,
     is_cut: bool,
-    unreadable: Unreadable,
+    warnings: Warnings,
 }
 
-/// The paths the search went past because they could not be read.
+/// The errors the search went on past: a path it could not read, or an ignore file it could not
+/// use in full.
 #[derive(Default)]
-struct Unreadable {
+struct Warnings {
     count: usize,
     first: Option<String>,
 }
 
-impl Unreadable {
-    fn add(&mut self, why: String) {
+impl Warnings {
+    fn add(&mut self, error: impl Display) {
         self.count += 1;
-        self.first.get_or_insert(why);
+        self.first.get_or_insert_with(|| error.to_string());
     }
 
     fn note(&self) -> Option<String> {
@@ -224,7 +251,7 @@ impl Unreadable {
             1 => String::new(),
             count => format!(" and {} more", count - 1),
         };
-        Some(format!("skipped what could not be read: {first}{more}"))
+        Some(format!("the search went on past errors: {first}{more}"))
     }
 }
 
@@ -242,7 +269,7 @@ impl Limited {
         self.is_full = false;
     }
 
-    fn into_found(mut self, unreadable: Unreadable) -> Found {
+    fn into_found(mut self, warnings: Warnings) -> Found {
         // The printer writes a line in parts, so a full buffer can end inside one.
         if self.is_full {
             let whole = self
@@ -255,7 +282,7 @@ impl Limited {
         Found {
             text: self.bytes,
             is_cut: self.is_full,
-            unreadable,
+            warnings,
         }
     }
 }

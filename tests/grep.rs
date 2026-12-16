@@ -79,6 +79,15 @@ async fn a_glob_does_not_bring_back_ignored_or_hidden_files() {
 }
 
 #[tokio::test]
+async fn a_glob_with_an_exclamation_mark_leaves_out_the_files_it_matches() {
+    let root = directory("negated_glob", &[("a.rs", "fn a\n"), ("b.txt", "fn b\n")]).await;
+
+    let output = run(json!({ "pattern": "fn", "path": root, "glob": "!*.txt" })).await;
+
+    assert_eq!(output, Ok(ToolOutput(format!("{root}/a.rs:1:fn a\n"))));
+}
+
+#[tokio::test]
 async fn a_pattern_that_is_not_a_regex_is_an_error() {
     let root = directory("invalid_regex", &[("a.txt", "text\n")]).await;
 
@@ -115,6 +124,21 @@ async fn a_broken_ignore_file_above_the_path_is_skipped_with_a_note() {
 }
 
 #[tokio::test]
+async fn a_broken_ignore_file_in_the_searched_directory_is_noted() {
+    let root = directory(
+        "broken_ignore_file_inside",
+        &[(".gitignore", "[z-a]\n"), ("a.txt", "match\n")],
+    )
+    .await;
+
+    let ToolOutput(output) = grep("match", &root).await.unwrap();
+
+    let (found, note) = output.split_once("\n[").unwrap();
+    assert_eq!(found, format!("{root}/a.txt:1:match"));
+    assert!(note.contains(&format!("{root}/.gitignore")), "{note}");
+}
+
+#[tokio::test]
 async fn a_file_that_cannot_be_read_is_skipped_with_a_note() {
     // Reading a process's own memory from its start fails: nothing is mapped at address 0.
     let arguments = json!({ "pattern": "match", "path": "/proc/self", "glob": "mem" });
@@ -127,11 +151,11 @@ async fn a_file_that_cannot_be_read_is_skipped_with_a_note() {
 
 #[tokio::test]
 async fn a_binary_file_gives_no_lines() {
-    let root = directory("binary", &[("a.bin", "match\0\n")]).await;
+    let root = directory("binary", &[("a.bin", "match\0\n"), ("b.txt", "match\n")]).await;
 
     assert_eq!(
         grep("match", &root).await,
-        Ok(ToolOutput("[no matches]".to_owned()))
+        Ok(ToolOutput(format!("{root}/b.txt:1:match\n")))
     );
 }
 
@@ -168,6 +192,24 @@ async fn many_matches_give_whole_lines_up_to_the_limit_and_say_they_were_cut() {
     for (number, line) in (1..).zip(found.lines()) {
         assert_eq!(line, format!("{root}/a.txt:{number}:match"));
     }
+}
+
+#[tokio::test]
+async fn the_note_that_the_results_were_cut_comes_last() {
+    let root = directory(
+        "cut_note_last",
+        &[
+            (".gitignore", "[z-a]\n"),
+            ("sub/a.txt", &"match\n".repeat(10_000)),
+        ],
+    )
+    .await;
+
+    let ToolOutput(output) = grep("match", &format!("{root}/sub")).await.unwrap();
+
+    let (_, last) = output.rsplit_once('\n').unwrap();
+    assert!(last.starts_with("[cut"), "{last}");
+    assert!(output.contains(&format!("{root}/.gitignore")), "{output}");
 }
 
 #[tokio::test]
