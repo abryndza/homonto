@@ -31,7 +31,9 @@ async fn a_long_output_gives_its_beginning_and_goes_whole_to_a_file() {
 
     let (beginning, notes) = output.split_once('[').unwrap();
     assert_eq!(beginning, numbers(2000));
-    assert!(notes.ends_with("\n[exit status: 1]"), "{notes}");
+    let path = path_in(notes);
+    let expected = format!("cut: the full output is in {path}]\n[exit status: 1]");
+    assert_eq!(notes, expected);
     assert_eq!(take_file(notes).await, numbers(5000).as_bytes());
 }
 

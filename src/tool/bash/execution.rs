@@ -79,14 +79,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_user_sees_the_whole_command() {
+        assert_eq!(bash(None).describe(), "bash cargo test | tail");
+    }
+
+    #[test]
+    fn a_command_runs_alone() {
+        assert!(!bash(None).is_concurrency_safe());
+    }
+
+    #[test]
+    fn a_command_is_never_taken_for_read_only() {
+        let bash = bash(None);
+
+        assert_eq!(bash.name(), "bash");
+        assert!(!bash.is_read_only());
+    }
+
+    #[test]
     fn the_model_picks_the_time_limit_up_to_ten_minutes() {
         for (asked, seconds) in [(None, 120), (Some(5), 5), (Some(3600), 600)] {
-            let bash = Bash {
-                command: "true".to_owned(),
-                timeout_seconds: asked.and_then(NonZeroU64::new),
-            };
+            assert_eq!(bash(asked).timeout(), Duration::from_secs(seconds));
+        }
+    }
 
-            assert_eq!(bash.timeout(), Duration::from_secs(seconds));
+    fn bash(timeout_seconds: Option<u64>) -> Bash {
+        Bash {
+            command: "cargo test | tail".to_owned(),
+            timeout_seconds: timeout_seconds.and_then(NonZeroU64::new),
         }
     }
 }
