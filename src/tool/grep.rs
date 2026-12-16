@@ -160,3 +160,36 @@ impl io::Write for Limited {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_description_names_the_pattern_and_what_is_searched() {
+        assert_eq!(grep(None, None).describe(), "grep fn main");
+        assert_eq!(
+            grep(Some("src"), Some("*.rs")).describe(),
+            "grep fn main in src (*.rs)"
+        );
+    }
+
+    #[tokio::test]
+    async fn searches_run_at_the_same_time_and_change_nothing() {
+        let search = Box::new(grep(None, None));
+        assert!(search.is_concurrency_safe());
+
+        let prepared = search.prepare().await.unwrap();
+
+        assert_eq!(prepared.name(), "grep");
+        assert!(prepared.is_read_only());
+    }
+
+    fn grep(path: Option<&str>, glob: Option<&str>) -> Grep {
+        Grep {
+            pattern: "fn main".to_owned(),
+            path: path.map(PathBuf::from),
+            glob: glob.map(str::to_owned),
+        }
+    }
+}
