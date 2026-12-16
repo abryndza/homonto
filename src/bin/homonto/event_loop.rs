@@ -138,3 +138,60 @@ async fn apply(
     }
     Ok(Flow::Continue)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_frame_is_drawn_at_once() {
+        let now = Instant::now();
+
+        assert_eq!(Frames::new(now).next, Some(now));
+    }
+
+    #[test]
+    fn nothing_is_drawn_while_nothing_changes_or_moves() {
+        let now = Instant::now();
+        let mut frames = Frames::new(now);
+
+        frames.drawn(now, None);
+
+        assert_eq!(frames.next, None);
+    }
+
+    #[test]
+    fn a_change_is_drawn_one_frame_after_the_last_draw() {
+        let now = Instant::now();
+        let mut frames = Frames::new(now);
+        frames.drawn(now, None);
+
+        frames.changed();
+        frames.changed();
+
+        assert_eq!(frames.next, Some(now + FRAME_INTERVAL));
+    }
+
+    #[test]
+    fn a_change_does_not_put_off_an_animation_that_moves_sooner() {
+        let now = Instant::now();
+        let mut frames = Frames::new(now);
+        let animation_moves = now + Duration::from_millis(5);
+        frames.drawn(now, Some(animation_moves));
+
+        frames.changed();
+
+        assert_eq!(frames.next, Some(animation_moves));
+    }
+
+    #[test]
+    fn an_animation_that_moves_later_waits_for_the_change_to_be_drawn_first() {
+        let now = Instant::now();
+        let mut frames = Frames::new(now);
+        frames.drawn(now, Some(now + Duration::from_secs(1)));
+
+        frames.changed();
+
+        assert_eq!(frames.next, Some(now + FRAME_INTERVAL));
+    }
+}

@@ -148,6 +148,17 @@ mod tests {
     }
 
     #[test]
+    fn the_next_frame_shows_the_moment_one_ends() {
+        let now = Instant::now();
+        let mut banner = Banner::default();
+        banner.play(Animation::Snort, now);
+
+        let (_, next_redraw) = lines_at(&banner, now, now + Duration::from_millis(120));
+
+        assert_eq!(next_redraw, Some(now + Duration::from_millis(210)));
+    }
+
+    #[test]
     fn the_horse_can_be_clicked_only_where_the_banner_does_not_wrap() {
         let banner = Banner::default();
         let width = banner

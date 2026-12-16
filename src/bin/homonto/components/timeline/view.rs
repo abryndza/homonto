@@ -141,9 +141,9 @@ impl TimelineView<'_> {
 /// What a frame of the timeline showed, for the clicks until the next one.
 pub(super) struct Drawn {
     pub(super) newest_in_view: bool,
-    /// Where the banner and the hint above the entries are, if any of them shows.
+    /// Where the banner and the hint above the entries are.
     pub(super) header: Option<Part>,
-    /// Where the question is, if any of it shows, and how many rows it has.
+    /// Where the question is, and how many rows it has.
     pub(super) question: Option<(Part, usize)>,
 }
 
@@ -186,7 +186,7 @@ impl BottomUp {
 
     /// Draws the last rows of a paragraph, which wraps to `rows` rows, at the bottom of the
     /// free area. The rows that don't fit are the first ones. A paragraph below the screen
-    /// is not built. Returns where the paragraph shows, `None` when none of it does.
+    /// is not built. Returns where the paragraph is, `None` when it is below the screen.
     fn draw<'a>(
         &mut self,
         rows: usize,
@@ -214,7 +214,7 @@ impl BottomUp {
         paragraph()
             .scroll((part.hidden_rows, 0))
             .render(part.area, buf);
-        (shown > 0).then_some(part)
+        Some(part)
     }
 }
 
