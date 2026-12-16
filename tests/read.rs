@@ -54,7 +54,7 @@ async fn a_file_of_the_size_limit_is_whole() {
 
 #[tokio::test]
 async fn the_rest_of_a_huge_file_is_not_read() {
-    let mut bytes = vec![b'a'; 300_000];
+    let mut bytes = vec![b'a'; 100_000];
     bytes.push(0xff); // not UTF-8, so reading it would be an error
     let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/huge_with_binary_end.txt");
     tokio::fs::write(path, &bytes).await.unwrap();
