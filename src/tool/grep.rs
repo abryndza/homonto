@@ -42,7 +42,7 @@ impl Grep {
         at most 64 KB of them; a note at the end says when there were more.";
 
     fn search(&self, stop: &AtomicBool) -> Result<Found, ToolError> {
-        let root = self.path.as_deref().unwrap_or(Path::new("."));
+        let root = self.path.as_deref().unwrap_or_else(|| Path::new("."));
         let matcher = RegexMatcher::new(&self.pattern)
             .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
         let only_glob = self
