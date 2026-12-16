@@ -1,5 +1,6 @@
 //! The tools the model can call.
 
+mod bash;
 mod edit;
 mod file;
 mod interface;

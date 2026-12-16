@@ -7,6 +7,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::provider::ToolSpec;
+use crate::tool::bash::Bash;
 use crate::tool::edit::Edit;
 use crate::tool::read::Read;
 use crate::tool::{ToolError, ToolExecution};
@@ -15,6 +16,7 @@ pub fn specs() -> Vec<ToolSpec> {
     vec![
         spec::<Read>(Read::NAME, Read::DESCRIPTION),
         spec::<Edit>(Edit::NAME, Edit::DESCRIPTION),
+        spec::<Bash>(Bash::NAME, Bash::DESCRIPTION),
     ]
 }
 
@@ -22,6 +24,7 @@ pub fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, T
     match name {
         Read::NAME => Ok(Box::new(parse::<Read>(arguments)?)),
         Edit::NAME => Ok(Box::new(parse::<Edit>(arguments)?)),
+        Bash::NAME => Ok(Box::new(parse::<Bash>(arguments)?)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
     }
 }
