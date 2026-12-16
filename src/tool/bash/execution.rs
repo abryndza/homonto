@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::tool::bash::process;
-use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
+use crate::tool::{Output, PreparedExecution, Preview, ToolError, ToolExecution};
 
 const DEFAULT_SECONDS: u64 = 120;
 const MAX_SECONDS: u64 = 600;
@@ -32,7 +32,7 @@ impl Bash {
 #[async_trait]
 impl ToolExecution for Bash {
     fn describe(&self) -> String {
-        format!("bash {}", self.command)
+        "run bash".to_owned()
     }
 
     fn is_concurrency_safe(&self) -> bool {
@@ -52,6 +52,10 @@ impl PreparedExecution for Bash {
 
     fn is_read_only(&self) -> bool {
         false
+    }
+
+    fn preview(&self) -> Preview {
+        Preview::Plain(self.command.clone())
     }
 
     fn timeout(&self) -> Duration {
@@ -79,8 +83,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_user_sees_the_whole_command() {
-        assert_eq!(bash(None).describe(), "bash cargo test | tail");
+    fn the_question_shows_the_whole_command() {
+        let bash = bash(None);
+
+        assert_eq!(bash.describe(), "run bash");
+        assert_eq!(bash.preview(), Preview::Plain(bash.command));
     }
 
     #[test]
