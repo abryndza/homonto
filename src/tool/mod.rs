@@ -3,6 +3,7 @@
 mod bash;
 mod edit;
 mod file;
+mod glob;
 mod interface;
 mod output;
 mod read;
