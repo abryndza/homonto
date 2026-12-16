@@ -88,7 +88,14 @@ Working directory: {}
 
 Help the user with software engineering tasks. Keep answers short and clear.
 Use your tools to look at files yourself instead of asking for their content, to edit them and to \
-         run commands. The user approves each edit and each command before it happens.",
+         run commands.
+Don't ask the user for permission to edit a file or run a command: call the tool, and the user \
+         approves or rejects it before it runs.
+Don't ask the user for a timeout: pick one that fits the command, and if it runs out, run the \
+         command again with a longer one.
+Make in one turn every tool call you already know you need, edits and commands included: they run \
+         in the order you make them, and an edit or a command starts only after the calls before it \
+         have finished. Wait for a result only when you need it to write the next call.",
         env::consts::OS,
         directory.display(),
     )
