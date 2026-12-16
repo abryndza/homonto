@@ -49,7 +49,11 @@ pub(super) async fn read_lines(
 }
 
 /// The same as `read_lines`, on any reader.
-fn read_range(mut reader: impl BufRead, lines: Range<usize>, max_bytes: usize) -> io::Result<Lines> {
+fn read_range(
+    mut reader: impl BufRead,
+    lines: Range<usize>,
+    max_bytes: usize,
+) -> io::Result<Lines> {
     let first_line = lines.start.max(1);
     for _ in 1..first_line {
         if reader.skip_until(b'\n')? == 0 {
@@ -89,7 +93,10 @@ fn read_range(mut reader: impl BufRead, lines: Range<usize>, max_bytes: usize) -
 fn cut_line(mut bytes: Vec<u8>, line_start: usize, line: usize, max_bytes: usize) -> Lines {
     if line_start > 0 {
         bytes.truncate(line_start);
-        return Lines::Cut { bytes, next_line: line };
+        return Lines::Cut {
+            bytes,
+            next_line: line,
+        };
     }
 
     bytes.truncate(max_bytes);
@@ -97,19 +104,17 @@ fn cut_line(mut bytes: Vec<u8>, line_start: usize, line: usize, max_bytes: usize
     if let Some(last) = bytes.utf8_chunks().last()
         && str::from_utf8(last.invalid()).is_err_and(|error| error.error_len().is_none())
     {
-        bytes.truncate(bytes.len() - last.invalid().len());
+        let end = bytes.len() - last.invalid().len();
+        bytes.truncate(end);
     }
-    Lines::Cut { bytes, next_line: line + 1 }
+    Lines::Cut {
+        bytes,
+        next_line: line + 1,
+    }
 }
 
-impl ToolError {
-    pub(super) fn file(path: &Path, error: &io::Error) -> Self {
-        Self::Failed(format!("{}: {}", path.display(), error.kind()))
-    }
-
-    /// The text of a file is written back, so wrong bytes are an error, not a replacement.
-    pub(super) fn utf8(path: &Path, bytes: Vec<u8>) -> Result<String, Self> {
-        String::from_utf8(bytes)
-            .map_err(|error| Self::file(path, &io::Error::new(io::ErrorKind::InvalidData, error)))
-    }
+/// For a tool that writes the text back, so wrong bytes are an error, not a replacement.
+pub(super) fn into_text(path: &Path, bytes: Vec<u8>) -> Result<String, ToolError> {
+    String::from_utf8(bytes)
+        .map_err(|error| ToolError::file(path, &io::Error::new(io::ErrorKind::InvalidData, error)))
 }
