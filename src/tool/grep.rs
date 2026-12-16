@@ -40,8 +40,9 @@ impl Grep {
     pub(super) const DESCRIPTION: &str = "Searches the contents of files for a regex. Skips \
         binary files, hidden ones (whose name starts with a dot, e.g. `.github/`) and those that \
         git or an `.ignore` file ignores. Gives each matching line as `path:line number:text`, \
-        at most 64 KB of them; a note at the end says when there were more. A file is found to \
-        be binary by a NUL byte, so one whose first NUL comes after the 64 KB can give lines.";
+        at most 64 KB of them; a note at the end says when there were more. A file counts as \
+        binary once a NUL byte is read in it, so one can still give lines if the limit is \
+        reached before its first NUL.";
 
     fn search(&self, stop: &AtomicBool) -> Result<Found, ToolError> {
         let root = self.path.as_deref().unwrap_or_else(|| Path::new("."));
@@ -95,7 +96,8 @@ fn file_to_search(
         Ok(entry) => entry,
         Err(error) => return fail_or_warn(error.depth(), error, warnings).map(|()| None),
     };
-    // An ignore file of a directory with a bad line: the walk drops that line and goes on.
+    // A directory's ignore file that has a bad line or can't be read: the walk goes on without
+    // those rules and only attaches the error to the directory.
     if let Some(error) = entry.error() {
         warnings.add(error);
     }
@@ -229,7 +231,8 @@ struct Found {
     warnings: Warnings,
 }
 
-/// The errors the search went on past: a file it could not read, or a bad line of an ignore file.
+/// The errors the search went on past: a path it could not read, or an ignore file it could not
+/// use in full.
 #[derive(Default)]
 struct Warnings {
     count: usize,
