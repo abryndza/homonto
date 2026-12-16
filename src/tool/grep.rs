@@ -304,6 +304,8 @@ impl io::Write for Limited {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use super::*;
 
     #[test]
@@ -325,6 +327,43 @@ mod tests {
         let prepared = Box::new(grep(None, None)).prepare().await.unwrap();
 
         assert!(prepared.is_read_only());
+    }
+
+    #[tokio::test]
+    async fn a_prepared_grep_has_the_name_the_model_uses() {
+        let prepared = Box::new(grep(None, None)).prepare().await.unwrap();
+
+        assert_eq!(prepared.name(), "grep");
+    }
+
+    #[test]
+    fn a_dropped_call_stops_the_search() {
+        let stop = StopOnDrop::default();
+        let stopped = Arc::clone(&stop.0);
+
+        drop(stop);
+
+        assert!(stopped.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn the_results_take_bytes_up_to_exactly_the_limit() {
+        let mut results = Limited::default();
+
+        assert!(results.write_all(&[b'a'; MAX_BYTES]).is_ok());
+        assert!(results.write_all(b"a").is_err());
+    }
+
+    #[test]
+    fn results_cut_inside_a_line_keep_only_the_whole_lines() {
+        let mut results = Limited::default();
+        results.write_all(b"one\ntw").unwrap();
+        assert!(results.write_all(&[b'o'; MAX_BYTES]).is_err());
+
+        let found = results.into_found(Warnings::default());
+
+        assert_eq!(found.text, b"one\n");
+        assert!(found.is_cut);
     }
 
     fn grep(path: Option<&str>, glob: Option<&str>) -> Grep {
