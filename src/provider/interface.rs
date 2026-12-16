@@ -56,6 +56,8 @@ pub type ModelEvents<'a> = BoxStream<'a, Result<ModelEvent, ProviderError>>;
 pub enum ModelEvent {
     /// A piece of text for live display. The full text also arrives in `ItemCompleted`.
     TextChunk(String),
+    /// A new part of the reasoning summary begins; the next chunks belong to it.
+    ReasoningSummaryPartStarted,
     /// A piece of a reasoning summary for live display.
     ReasoningSummaryChunk(String),
     ItemCompleted(ConversationItem),

@@ -6,11 +6,9 @@ edition = "2024"
 [dependencies]
 async-trait = "0.1.92"
 crossterm = { version = "0.29.0", features = ["event-stream", "osc52"] }
-dotenvy = "0.15.7"
 fastrand = { version = "2.5.0", default-features = false, features = ["std"] }
 futures-util = "0.3.34"
 globset = "0.4.21"
-ignore = "0.4.34"
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 ratatui-textarea = "0.9.4"
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
@@ -19,15 +17,15 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "fs", "io-util"] }
-tokio-util = { version = "0.7.20", features = ["rt"] }
+unicode-truncate = { version = "2.0.1", default-features = false }
 
 [dev-dependencies]
-fake-azure = { path = "crates/fake-azure" }
+fake-responses-api = { path = "crates/fake-responses-api" }
 tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time", "test-util"] }
 tui-test-rs = "0.1.1"
 
 [workspace]
-members = ["crates/fake-azure"]
+members = ["crates/fake-responses-api"]
 
 [lints]
 workspace = true

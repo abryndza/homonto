@@ -1,59 +1,33 @@
-use std::io::BufReader;
-use std::panic;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use tokio::fs::{self, File};
-use tokio::task;
+use tokio::fs::File;
+use tokio::io::AsyncReadExt;
 
-use crate::tool::page::{MAX_LINES, ReadError, read_lines};
-use crate::tool::{ToolError, ToolExecution, ToolOutput, ToolResult};
+use crate::tool::{PreparedExecution, ToolError, ToolExecution, ToolOutput, ToolResult};
 
-/// Reads one page of a text file. The model sees the doc comments of the fields.
+const MAX_LINES: usize = 2000;
+/// A file can have one huge line, which the line limit would let through.
+const MAX_BYTES: usize = 256 * 1024;
+/// One whole character (at most 4 bytes) over `MAX_BYTES`, to see that the file is longer.
+const READ_LIMIT: usize = MAX_BYTES + 4;
+const CUT_NOTICE: &str = "\n[cut: the file is longer than 2000 lines or 256 KB]";
+
+/// Reads the beginning of a text file. The model sees the doc comments of the fields.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Read {
     /// Absolute, or relative to the working directory.
     path: PathBuf,
-    /// The number of the first line to read, counted from 1. Null reads from the start.
-    offset: Option<usize>,
-    /// How many lines to read, at most 2000. Null reads as many as fit.
-    limit: Option<usize>,
 }
 
 impl Read {
     pub(super) const NAME: &str = "read";
-    pub(super) const DESCRIPTION: &str = "Reads a text file. Each line comes after its number, \
-        as in `12: text`; the number is not a part of the file. One call gives at most 2000 lines \
-        or 50 KB of the file. If there is more, a note at the end gives the offset to read on from.";
-
-    async fn read(&self) -> Result<String, ReadError> {
-        // Opening a pipe can wait forever, and a device may have no end.
-        if !fs::metadata(&self.path).await?.is_file() {
-            return Err(ReadError::NotAFile);
-        }
-        let file = File::open(&self.path).await?.into_std().await;
-
-        let (first_line, limit) = (self.first_line(), self.line_limit());
-        task::spawn_blocking(move || read_lines(BufReader::new(file), first_line, limit))
-            .await
-            .unwrap_or_else(|error| panic::resume_unwind(error.into_panic()))
-    }
-
-    // The model may send 0 for a number it doesn't want to set.
-
-    fn first_line(&self) -> usize {
-        self.offset.unwrap_or_default().max(1)
-    }
-
-    fn line_limit(&self) -> usize {
-        match self.limit {
-            None | Some(0) => MAX_LINES,
-            Some(limit) => limit.min(MAX_LINES),
-        }
-    }
+    pub(super) const DESCRIPTION: &str = "Reads a text file. A file longer than 2000 lines or \
+        256 KB is cut: only its beginning comes back, with a note at the end.";
 }
 
 #[async_trait]
@@ -62,12 +36,66 @@ impl ToolExecution for Read {
         format!("read {}", self.path.display())
     }
 
-    async fn execute(self: Box<Self>) -> ToolResult {
-        self.read()
-            .await
-            .map(ToolOutput)
-            .map_err(|error| ToolError::Failed(format!("{}: {error}", self.path.display())))
+    fn is_concurrency_safe(&self) -> bool {
+        true
     }
+
+    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
+        Ok(self)
+    }
+}
+
+#[async_trait]
+impl PreparedExecution for Read {
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn is_read_only(&self) -> bool {
+        true
+    }
+
+    async fn execute(self: Box<Self>) -> ToolResult {
+        match read_start(&self.path).await {
+            Ok(text) => Ok(ToolOutput(text)),
+            Err(error) => Err(ToolError::file(&self.path, &error)),
+        }
+    }
+}
+
+/// Reads only as much as the output can hold, so a huge file costs no more than a small one.
+async fn read_start(path: &Path) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    let file = File::open(path).await?;
+    file.take(READ_LIMIT as u64).read_to_end(&mut bytes).await?;
+
+    decode(bytes).map(cut)
+}
+
+fn decode(mut bytes: Vec<u8>) -> io::Result<String> {
+    // The read limit can fall inside a character: `error_len` is `None` only for such an end.
+    if bytes.len() == READ_LIMIT
+        && let Err(error) = str::from_utf8(&bytes)
+        && error.error_len().is_none()
+    {
+        bytes.truncate(error.valid_up_to());
+    }
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn cut(mut text: String) -> String {
+    let lines_end: usize = text
+        .split_inclusive('\n')
+        .take(MAX_LINES)
+        .map(str::len)
+        .sum();
+    let end = lines_end.min(text.floor_char_boundary(MAX_BYTES));
+
+    if end < text.len() {
+        text.truncate(end);
+        text.push_str(CUT_NOTICE);
+    }
+    text
 }
 
 #[cfg(test)]
@@ -76,29 +104,72 @@ mod tests {
 
     #[test]
     fn the_description_names_the_file() {
-        let read = read(None, None);
+        let read = Read {
+            path: PathBuf::from("src/main.rs"),
+        };
 
         assert_eq!(read.describe(), "read src/main.rs");
     }
 
     #[test]
-    fn zero_is_like_no_offset_and_no_limit() {
-        let (zero, unset) = (read(Some(0), Some(0)), read(None, None));
+    fn files_can_be_read_at_the_same_time() {
+        let read = Read {
+            path: PathBuf::from("src/main.rs"),
+        };
 
-        assert_eq!(zero.first_line(), unset.first_line());
-        assert_eq!(zero.line_limit(), unset.line_limit());
+        assert!(read.is_concurrency_safe());
     }
 
     #[test]
-    fn a_limit_over_the_maximum_gives_the_maximum() {
-        assert_eq!(read(None, Some(5000)).line_limit(), 2000);
+    fn a_file_at_the_line_limit_is_whole() {
+        let text = "line\n".repeat(MAX_LINES);
+
+        assert_eq!(cut(text.clone()), text);
     }
 
-    fn read(offset: Option<usize>, limit: Option<usize>) -> Read {
-        Read {
-            path: PathBuf::from("src/main.rs"),
-            offset,
-            limit,
-        }
+    #[test]
+    fn a_file_over_the_line_limit_is_cut_after_the_last_allowed_line() {
+        let text = "line\n".repeat(MAX_LINES + 1);
+
+        assert_eq!(cut(text), "line\n".repeat(MAX_LINES) + CUT_NOTICE);
+    }
+
+    #[test]
+    fn a_huge_line_is_cut_between_characters() {
+        // `ą` takes two bytes, so after the `a` the byte limit falls inside one.
+        let text = format!("a{}", "ą".repeat(MAX_BYTES));
+
+        let expected = format!("a{}{CUT_NOTICE}", "ą".repeat(MAX_BYTES / 2 - 1));
+        assert_eq!(cut(text), expected);
+    }
+
+    #[test]
+    fn a_character_split_by_the_read_limit_is_left_out() {
+        // `ą` takes two bytes, so after the `a` the last one has only its first byte.
+        let mut bytes = format!("a{}", "ą".repeat(READ_LIMIT / 2)).into_bytes();
+        bytes.truncate(READ_LIMIT);
+
+        let expected = format!("a{}", "ą".repeat(READ_LIMIT / 2 - 1));
+        assert_eq!(decode(bytes).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_file_that_ends_inside_a_character_is_an_error() {
+        let bytes = vec![b'a', 0xc4]; // the first of the two bytes of `ą`
+
+        assert_eq!(
+            decode(bytes).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn a_binary_file_at_the_read_limit_is_an_error() {
+        let bytes = vec![0xff; READ_LIMIT];
+
+        assert_eq!(
+            decode(bytes).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }

@@ -5,7 +5,7 @@ use crossterm::event::{
 };
 use ratatui::layout::Position;
 
-use crate::terminal::Input;
+use crate::terminal::{Input, Scroll};
 
 /// `None` for an event the app doesn't need. A key release is one, so a key does not act
 /// twice on terminals that report releases.
@@ -13,7 +13,7 @@ pub(super) fn input(event: Event) -> Option<Input> {
     match event {
         Event::Key(key) if key.kind == KeyEventKind::Press => Some(key_input(key)),
         Event::Paste(text) => Some(Input::Paste(text)),
-        Event::Mouse(mouse) => click(mouse).map(Input::Click),
+        Event::Mouse(mouse) => mouse_input(mouse),
         Event::Resize(..) => Some(Input::Resize),
         Event::Key(_) | Event::FocusGained | Event::FocusLost => None,
     }
@@ -33,15 +33,26 @@ fn key_input(key: KeyEvent) -> Input {
         KeyCode::Enter if shift => Input::InsertNewline,
         KeyCode::Enter => Input::Submit,
         KeyCode::Esc => Input::Cancel,
+        KeyCode::PageUp => Input::Scroll(Scroll::PageUp),
+        KeyCode::PageDown => Input::Scroll(Scroll::PageDown),
         _ => Input::Key(key),
     }
 }
 
-/// Mouse capture reports every move, scroll and release too. Only a left click matters,
-/// and each of the rest would cost a redraw.
-fn click(mouse: MouseEvent) -> Option<Position> {
-    let is_left_click = mouse.kind == MouseEventKind::Down(MouseButton::Left);
-    is_left_click.then(|| Position::new(mouse.column, mouse.row))
+/// Mouse capture reports every move and release too. Each of them would cost a redraw.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the app needs no other mouse event"
+)]
+fn mouse_input(mouse: MouseEvent) -> Option<Input> {
+    match mouse.kind {
+        MouseEventKind::Down(MouseButton::Left) => {
+            Some(Input::Click(Position::new(mouse.column, mouse.row)))
+        }
+        MouseEventKind::ScrollUp => Some(Input::Scroll(Scroll::WheelUp)),
+        MouseEventKind::ScrollDown => Some(Input::Scroll(Scroll::WheelDown)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -99,6 +110,27 @@ mod tests {
     }
 
     #[test]
+    fn page_up_and_page_down_scroll_by_a_page() {
+        assert_eq!(
+            press(key(KeyCode::PageUp)),
+            Some(Input::Scroll(Scroll::PageUp))
+        );
+        assert_eq!(
+            press(key(KeyCode::PageDown)),
+            Some(Input::Scroll(Scroll::PageDown))
+        );
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_way_it_turns() {
+        let up = input(Event::Mouse(mouse(MouseEventKind::ScrollUp, 6, 3)));
+        let down = input(Event::Mouse(mouse(MouseEventKind::ScrollDown, 6, 3)));
+
+        assert_eq!(up, Some(Input::Scroll(Scroll::WheelUp)));
+        assert_eq!(down, Some(Input::Scroll(Scroll::WheelDown)));
+    }
+
+    #[test]
     fn left_click_is_a_click_where_it_landed() {
         let click = input(Event::Mouse(left_click(6, 3)));
 
@@ -111,7 +143,7 @@ mod tests {
             MouseEventKind::Down(MouseButton::Right),
             MouseEventKind::Up(MouseButton::Left),
             MouseEventKind::Moved,
-            MouseEventKind::ScrollDown,
+            MouseEventKind::ScrollLeft,
         ];
 
         for kind in events {

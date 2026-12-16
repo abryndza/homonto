@@ -5,4 +5,4 @@ mod interface;
 mod keymap;
 mod modes;
 
-pub(crate) use interface::{Input, Terminal};
+pub(crate) use interface::{Input, Scroll, Terminal};

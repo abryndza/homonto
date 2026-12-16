@@ -3,13 +3,18 @@
 use std::{env, io, path::Path};
 
 use homonto::{
-    agent::{AgentEvent, AgentLoop, Command},
+    agent::{AgentEvent, AgentLoop, Command, PermissionRequest, Permissions},
+    permission::ReadOnlyPolicy,
     provider::{ConfigError, ProviderKind, create_provider},
+    tool::tools_factory,
 };
-use tokio::sync::mpsc::{self, Sender, UnboundedReceiver};
+use tokio::sync::mpsc::{self, Receiver, Sender, UnboundedReceiver};
 
 /// The agent loop takes commands also while a response streams, so they don't pile up.
 const COMMAND_CAPACITY: usize = 32;
+
+/// The user answers one request at a time, so the next ones wait in the tools that ask.
+const REQUEST_CAPACITY: usize = 1;
 
 /// A running agent loop. Dropping it ends the loop.
 pub(crate) struct Agent {
@@ -18,12 +23,18 @@ pub(crate) struct Agent {
 }
 
 impl Agent {
-    /// Call it inside the Tokio runtime: the agent loop runs in a task of its own.
-    pub(crate) fn start() -> Result<Self, AgentError> {
+    /// Call it inside the Tokio runtime: the agent loop runs in a task of its own. The permission
+    /// requests come on their own, so the caller can wait for one and for an event at once.
+    pub(crate) fn start() -> Result<(Self, Receiver<PermissionRequest>), AgentError> {
         let directory = env::current_dir().map_err(AgentError::WorkingDirectory)?;
         let client = reqwest::Client::new();
-        let provider =
-            create_provider(ProviderKind::Azure, &client, system_prompt(&directory), &[])?;
+        let provider = create_provider(
+            ProviderKind::Azure,
+            &client,
+            system_prompt(&directory),
+            tools_factory::specs(),
+            &[],
+        )?;
 
         let (commands, command_receiver) = mpsc::channel(COMMAND_CAPACITY);
         #[expect(
@@ -31,9 +42,21 @@ impl Agent {
             reason = "the agent loop must not wait for the front end; the model's pace bounds it"
         )]
         let (event_sender, events) = mpsc::unbounded_channel();
-        tokio::spawn(AgentLoop::new(provider, command_receiver, event_sender).run());
+        let (request_sender, requests) = mpsc::channel(REQUEST_CAPACITY);
+        let permissions = Permissions {
+            policy: Box::new(ReadOnlyPolicy),
+            requests: request_sender,
+        };
+        let agent_loop = AgentLoop::new(
+            provider,
+            tools_factory::create,
+            permissions,
+            command_receiver,
+            event_sender,
+        );
+        tokio::spawn(agent_loop.run());
 
-        Ok(Self { commands, events })
+        Ok((Self { commands, events }, requests))
     }
 
     /// Starts a turn, or queues the message if one is running.
@@ -64,8 +87,10 @@ Operating system: {}
 Working directory: {}
 
 Help the user with software engineering tasks. Keep answers short and clear.
-You have no tools yet: you cannot read files or run commands. If you need to see a file or \
-         a command's output, ask the user to paste it.",
+Use your tools to look at files yourself instead of asking for their content, and to edit \
+         them. The user approves each edit before it happens. You cannot create files or run \
+         commands yet: show the user what to create, or ask them to run the command and paste its \
+         output.",
         env::consts::OS,
         directory.display(),
     )

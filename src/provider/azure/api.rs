@@ -1,18 +1,42 @@
 //! API types of the Azure Responses API: the request body and the streamed events.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::provider::{Effort, Usage};
+use crate::provider::{Effort, ToolSpec, Usage};
 
 #[derive(Debug, Serialize)]
 pub(super) struct Request<'a> {
     pub(super) model: &'a str,
     pub(super) instructions: &'a str,
     pub(super) input: &'a [InputItem],
+    pub(super) tools: &'a [Tool],
     pub(super) stream: bool,
     pub(super) store: bool,
     pub(super) include: [Include; 1],
     pub(super) reasoning: Reasoning,
+}
+
+/// Serializes with `"type": "function"`, the only kind of tool we send.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename = "function")]
+pub(super) struct Tool {
+    name: &'static str,
+    description: &'static str,
+    parameters: Value,
+    /// The API then makes the model's arguments follow the schema.
+    strict: bool,
+}
+
+impl From<ToolSpec> for Tool {
+    fn from(spec: ToolSpec) -> Self {
+        Self {
+            name: spec.name,
+            description: spec.description,
+            parameters: spec.parameters,
+            strict: true,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -95,6 +119,8 @@ pub(super) enum TypedItem {
 pub(super) enum StreamEvent {
     #[serde(rename = "response.output_text.delta")]
     TextDelta { delta: String },
+    #[serde(rename = "response.reasoning_summary_part.added")]
+    ReasoningSummaryPartAdded,
     #[serde(rename = "response.reasoning_summary_text.delta")]
     ReasoningSummaryDelta { delta: String },
     #[serde(rename = "response.output_item.done")]

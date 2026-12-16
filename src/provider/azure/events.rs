@@ -18,6 +18,7 @@ pub(super) fn map_event(
 
     Ok(match event {
         StreamEvent::TextDelta { delta } => Some(ModelEvent::TextChunk(delta)),
+        StreamEvent::ReasoningSummaryPartAdded => Some(ModelEvent::ReasoningSummaryPartStarted),
         StreamEvent::ReasoningSummaryDelta { delta } => {
             Some(ModelEvent::ReasoningSummaryChunk(delta))
         }
@@ -70,7 +71,7 @@ fn output_text(part: ContentPart) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use fake_azure::{ResponseSteps, Step, USAGE};
+    use fake_responses_api::{ResponseSteps, Step, USAGE};
     use serde_json::{Value, json};
 
     use super::*;
@@ -101,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn reasoning_summary_streams_in_chunks() {
+    fn a_part_of_the_reasoning_summary_starts_and_streams_in_chunks() {
         let mut conversation = AzureConversation::from_history(&[]);
 
         let events = map_steps(
@@ -110,9 +111,10 @@ mod tests {
         );
 
         assert_eq!(
-            events.get(..2),
+            events.get(..3),
             Some(
                 [
+                    ModelEvent::ReasoningSummaryPartStarted,
                     ModelEvent::ReasoningSummaryChunk("Liczę ".to_owned()),
                     ModelEvent::ReasoningSummaryChunk("17×23.".to_owned()),
                 ]

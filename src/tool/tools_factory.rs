@@ -3,21 +3,25 @@
 
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
-use schemars::transform::RestrictFormats;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::provider::ToolSpec;
+use crate::tool::edit::Edit;
 use crate::tool::read::Read;
 use crate::tool::{ToolError, ToolExecution};
 
 pub fn specs() -> Vec<ToolSpec> {
-    vec![spec::<Read>(Read::NAME, Read::DESCRIPTION)]
+    vec![
+        spec::<Read>(Read::NAME, Read::DESCRIPTION),
+        spec::<Edit>(Edit::NAME, Edit::DESCRIPTION),
+    ]
 }
 
-pub fn create(name: &str, arguments: Value) -> Result<Box<dyn ToolExecution>, ToolError> {
+pub fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, ToolError> {
     match name {
         Read::NAME => Ok(Box::new(parse::<Read>(arguments)?)),
+        Edit::NAME => Ok(Box::new(parse::<Edit>(arguments)?)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
     }
 }
@@ -27,15 +31,9 @@ pub fn create(name: &str, arguments: Value) -> Result<Box<dyn ToolExecution>, To
 fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpec {
     // 2020-12 is a released version of JSON Schema, all of them are called drafts. It is named here
     // because `default()` may move to another version when schemars is updated.
-    let mut schema = SchemaSettings::draft2020_12()
-        // Strict mode of the API wants every argument in `required`, and null for one that is not
-        // set. schemars lists an `Option` there only for a type that is serialized.
-        .for_serialize()
-        // Drops the names of Rust types, e.g. `uint`, which JSON Schema doesn't have.
-        .with_transform(RestrictFormats::default())
-        .into_generator()
-        .into_root_schema_for::<T>();
-    schema.remove("$schema");
+    let mut settings = SchemaSettings::draft2020_12();
+    settings.meta_schema = None;
+    let mut schema = settings.into_generator().into_root_schema_for::<T>();
     // The name and the doc comment of the Rust type are for us. The model gets `description`.
     schema.remove("title");
     schema.remove("description");
@@ -47,9 +45,8 @@ fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpe
     }
 }
 
-fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T, ToolError> {
-    serde_json::from_value(arguments)
-        .map_err(|error| ToolError::InvalidArguments(error.to_string()))
+fn parse<T: DeserializeOwned>(arguments: &Value) -> Result<T, ToolError> {
+    T::deserialize(arguments).map_err(|error| ToolError::InvalidArguments(error.to_string()))
 }
 
 #[cfg(test)]
@@ -57,6 +54,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_prepared_read_has_the_name_the_model_uses() {
+        let prepared = create("read", &json!({"path": "src/main.rs"}))
+            .expect("read is a known tool")
+            .prepare()
+            .await
+            .expect("read needs no preparation");
+
+        assert_eq!(prepared.name(), "read");
+    }
 
     #[test]
     fn the_schema_of_read_describes_its_arguments() {
@@ -74,20 +82,8 @@ mod tests {
                         "type": "string",
                         "description": "Absolute, or relative to the working directory.",
                     },
-                    "offset": {
-                        "type": ["integer", "null"],
-                        "minimum": 0,
-                        "description": "The number of the first line to read, counted from 1. \
-                            Null reads from the start.",
-                    },
-                    "limit": {
-                        "type": ["integer", "null"],
-                        "minimum": 0,
-                        "description": "How many lines to read, at most 2000. Null reads as many \
-                            as fit.",
-                    },
                 },
-                "required": ["path", "offset", "limit"],
+                "required": ["path"],
                 "additionalProperties": false,
             }))
         );
@@ -96,7 +92,7 @@ mod tests {
     #[test]
     fn every_tool_the_model_knows_can_be_created() {
         for spec in specs() {
-            let error = create(spec.name, json!({})).err();
+            let error = create(spec.name, &json!({})).err();
 
             assert!(
                 !matches!(error, Some(ToolError::UnknownTool(_))),
@@ -107,42 +103,35 @@ mod tests {
 
     #[test]
     fn a_read_call_becomes_an_execution_with_its_arguments() {
-        let execution = create("read", json!({"path": "src/main.rs"})).unwrap();
+        let execution = create("read", &json!({"path": "src/main.rs"})).unwrap();
 
         assert_eq!(execution.describe(), "read src/main.rs");
     }
 
     #[test]
-    fn null_arguments_are_like_missing_ones() {
-        let arguments = json!({"path": "src/main.rs", "offset": null, "limit": null});
-
-        assert!(create("read", arguments).is_ok());
-    }
-
-    #[test]
     fn an_unknown_tool_is_an_error_that_names_it() {
         assert_eq!(
-            create("fly", json!({})).err(),
+            create("fly", &json!({})).err(),
             Some(ToolError::UnknownTool("fly".to_owned()))
         );
     }
 
     #[test]
     fn a_missing_argument_is_an_error() {
-        assert_invalid_arguments(json!({}));
+        assert_invalid_arguments(&json!({}));
     }
 
     #[test]
     fn an_unexpected_argument_is_an_error() {
-        assert_invalid_arguments(json!({"path": "src/main.rs", "depth": 10}));
+        assert_invalid_arguments(&json!({"path": "src/main.rs", "limit": 10}));
     }
 
     #[test]
     fn arguments_that_are_not_json_are_an_error() {
-        assert_invalid_arguments(json!("src/main.rs"));
+        assert_invalid_arguments(&json!("src/main.rs"));
     }
 
-    fn assert_invalid_arguments(arguments: Value) {
+    fn assert_invalid_arguments(arguments: &Value) {
         let error = create("read", arguments).err();
 
         assert!(
