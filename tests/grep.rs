@@ -61,6 +61,24 @@ async fn files_that_git_ignores_are_not_searched() {
 }
 
 #[tokio::test]
+async fn a_glob_does_not_bring_back_ignored_or_hidden_files() {
+    let root = directory(
+        "glob_and_gitignore",
+        &[
+            (".gitignore", "ignored.txt\n"),
+            (".hidden.txt", "match\n"),
+            ("ignored.txt", "match\n"),
+            ("kept.txt", "match\n"),
+        ],
+    )
+    .await;
+
+    let output = run(json!({ "pattern": "match", "path": root, "glob": "*.txt" })).await;
+
+    assert_eq!(output, Ok(ToolOutput(format!("{root}/kept.txt:1:match\n"))));
+}
+
+#[tokio::test]
 async fn a_pattern_that_is_not_a_regex_is_an_error() {
     let root = directory("invalid_regex", &[("a.txt", "text\n")]).await;
 
@@ -82,10 +100,59 @@ async fn a_missing_path_is_an_error_that_names_it() {
 }
 
 #[tokio::test]
+async fn a_broken_ignore_file_above_the_path_is_skipped_with_a_note() {
+    let root = directory(
+        "broken_ignore_file",
+        &[(".gitignore", "[z-a]\n"), ("sub/a.txt", "match\n")],
+    )
+    .await;
+
+    let ToolOutput(output) = grep("match", &format!("{root}/sub")).await.unwrap();
+
+    let (found, note) = output.split_once("\n[").unwrap();
+    assert_eq!(found, format!("{root}/sub/a.txt:1:match"));
+    assert!(note.contains(&format!("{root}/.gitignore")), "{note}");
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_read_is_skipped_with_a_note() {
+    // Reading a process's own memory from its start fails: nothing is mapped at address 0.
+    let arguments = json!({ "pattern": "match", "path": "/proc/self", "glob": "mem" });
+
+    let ToolOutput(output) = run(arguments).await.unwrap();
+
+    assert!(output.starts_with('['), "{output}");
+    assert!(output.contains("/proc/self/mem"), "{output}");
+}
+
+#[tokio::test]
 async fn a_binary_file_gives_no_lines() {
     let root = directory("binary", &[("a.bin", "match\0\n")]).await;
 
-    assert_eq!(grep("match", &root).await, Ok(ToolOutput(String::new())));
+    assert_eq!(
+        grep("match", &root).await,
+        Ok(ToolOutput("[no matches]".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn a_binary_file_gives_no_lines_even_when_it_matches_before_its_first_nul_byte() {
+    let text = format!("match\n{}\0\n", "text\n".repeat(50_000));
+    let root = directory("late_binary", &[("a.bin", &text), ("b.txt", "match\n")]).await;
+
+    assert_eq!(
+        grep("match", &root).await,
+        Ok(ToolOutput(format!("{root}/b.txt:1:match\n")))
+    );
+}
+
+#[tokio::test]
+async fn a_search_without_matches_says_so() {
+    let root = directory("no_matches", &[("a.txt", "text\n")]).await;
+
+    let ToolOutput(output) = grep("match", &root).await.unwrap();
+
+    assert!(output.starts_with('['), "{output}");
 }
 
 #[tokio::test]
@@ -97,6 +164,7 @@ async fn many_matches_give_whole_lines_up_to_the_limit_and_say_they_were_cut() {
     let (found, note) = output.rsplit_once('\n').unwrap();
     assert!(note.starts_with("[cut"), "{note}");
     assert!(found.len() < 10_000 * format!("{root}/a.txt:1:match").len());
+    assert!(!found.is_empty());
     for (number, line) in (1..).zip(found.lines()) {
         assert_eq!(line, format!("{root}/a.txt:{number}:match"));
     }
