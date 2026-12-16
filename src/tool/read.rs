@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
@@ -25,8 +26,9 @@ pub(super) struct Read {
 impl Read {
     pub(super) const NAME: &str = "read";
     pub(super) const DESCRIPTION: &str = "Reads a text file, at most 2000 lines or 256 KB \
-        at a time. A note at the end says at which line the file goes on: give it as `offset` to \
-        read further.";
+        of the file at a time. Each line starts with its number and a tab: they are not part \
+        of the file, and they are added on top of those limits. A note at the end says at \
+        which line the file goes on: give it as `offset` to read further.";
 }
 
 #[async_trait]
@@ -62,25 +64,41 @@ impl PreparedExecution for Read {
         let start = self.offset.map_or(1, NonZeroUsize::get);
         let lines = start..start.saturating_add(MAX_LINES);
 
-        match read_lines(&self.path, lines, MAX_BYTES).await? {
+        let (text, next_line) = match read_lines(&self.path, lines, MAX_BYTES).await? {
             Lines::ToEnd(text) if text.is_empty() && start > 1 => {
                 let path = self.path.display();
                 return Err(ToolError::Failed(format!(
                     "{path}: there is no line {start}"
                 )));
             }
-            Lines::ToEnd(text) => output.push(text.as_bytes()),
-            Lines::Cut { text, next_line } => {
-                output.push(text.as_bytes());
-                output.note(if next_line > start {
-                    format!("cut: the file goes on at line {next_line}")
-                } else {
-                    format!("cut: line {start} is too long to read whole")
-                });
-            }
+            Lines::ToEnd(text) => (text, None),
+            Lines::Cut { text, next_line } => (text, Some(next_line)),
+        };
+        output.push(number_lines(&text, start).as_bytes());
+        if let Some(next_line) = next_line {
+            output.note(if next_line > start {
+                format!("cut: the file goes on at line {next_line}")
+            } else {
+                format!("cut: line {start} is too long to read whole")
+            });
         }
         Ok(())
     }
+}
+
+/// Puts each line after its number and a tab, counting from `first_line`.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "writing to a `String` cannot fail"
+)]
+fn number_lines(text: &str, first_line: usize) -> String {
+    let lines = text.split_inclusive('\n');
+    // Room for the text and a number and a tab per line, so the buffer grows once at most.
+    let mut numbered = String::with_capacity(text.len() + lines.clone().count() * 6);
+    for (number, line) in (first_line..).zip(lines) {
+        let _ = write!(numbered, "{number}\t{line}");
+    }
+    numbered
 }
 
 #[cfg(test)]
