@@ -15,6 +15,8 @@ use tokio::task;
 use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
 
 const MAX_BYTES: usize = 64 * 1024;
+/// A minified file can have one huge line, which would fill the whole limit.
+const MAX_LINE_BYTES: u64 = 1000;
 
 /// Searches the contents of files for a regex. The model sees the doc comments of the fields.
 #[derive(Deserialize, JsonSchema)]
@@ -43,7 +45,10 @@ impl Grep {
             .line_number(true)
             .binary_detection(BinaryDetection::quit(0))
             .build();
-        let mut printer = StandardBuilder::new().build_no_color(Limited::default());
+        let mut printer = StandardBuilder::new()
+            .max_columns(Some(MAX_LINE_BYTES))
+            .max_columns_preview(true)
+            .build_no_color(Limited::default());
 
         for entry in self.files()? {
             let entry = entry.map_err(|error| ToolError::Failed(error.to_string()))?;
