@@ -61,7 +61,7 @@ impl Grep {
             let invalid = |error: ignore::Error| ToolError::InvalidArguments(error.to_string());
             let only_glob = OverrideBuilder::new(&root)
                 .add(glob)
-                .and_then(OverrideBuilder::build)
+                .and_then(|builder| builder.build())
                 .map_err(invalid)?;
             walk.overrides(only_glob);
         }
