@@ -8,11 +8,11 @@ use ratatui::{
 };
 
 use crate::{
-    components::{ChatInput, History},
+    components::{ChatInput, Timeline},
     terminal::{Input, Scroll},
 };
 
-/// How far one turn of the mouse wheel scrolls the history.
+/// How far one turn of the mouse wheel scrolls the timeline.
 const WHEEL_ROWS: usize = 1;
 
 /// What the event loop has to do after the app handled an input.
@@ -26,7 +26,7 @@ pub(crate) enum Effect {
 
 #[derive(Default)]
 pub(crate) struct App {
-    history: History,
+    timeline: Timeline,
     chat_input: ChatInput,
 }
 
@@ -40,7 +40,7 @@ impl App {
             // The redraw that follows every input is enough.
             Input::Resize => {}
             // An open question takes the rest of the input.
-            input if self.has_question() => self.history.handle_question_input(&input, now),
+            input if self.has_question() => self.timeline.handle_question_input(&input, now),
             Input::Submit => return self.submit(),
             Input::Cancel => return Some(Effect::Cancel),
             Input::InsertNewline => self.chat_input.insert_newline(),
@@ -51,33 +51,33 @@ impl App {
     }
 
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
-        self.history.handle_agent_event(event);
+        self.timeline.handle_agent_event(event);
     }
 
     pub(crate) fn open_question(&mut self, request: PermissionRequest) {
-        self.history.open_question(request);
+        self.timeline.open_question(request);
     }
 
     pub(crate) fn has_question(&self) -> bool {
-        self.history.has_question()
+        self.timeline.has_question()
     }
 
     /// Finishes when nobody waits for the answer to the open question any more, never without a
     /// question. Dropping the future loses nothing.
     pub(crate) async fn question_abandoned(&mut self) {
-        self.history.question_abandoned().await;
+        self.timeline.question_abandoned().await;
     }
 
     pub(crate) fn close_question(&mut self) {
-        self.history.close_question();
+        self.timeline.close_question();
     }
 
     pub(crate) fn advance_animations(&mut self, now: Instant) {
-        self.history.advance_animations(now);
+        self.timeline.advance_animations(now);
     }
 
     pub(crate) fn is_animating(&self) -> bool {
-        self.history.is_animating()
+        self.timeline.is_animating()
     }
 
     fn layout(&self, area: Rect) -> [Rect; 2] {
@@ -93,22 +93,22 @@ impl App {
         }
     }
 
-    /// Only the history reacts to clicks.
+    /// Only the timeline reacts to clicks.
     fn click(&mut self, position: Position, screen: Rect, now: Instant) {
-        let [history, _] = self.layout(screen);
-        self.history.click(position, history, now);
+        let [timeline, _] = self.layout(screen);
+        self.timeline.click(position, timeline, now);
     }
 
-    /// Only the history scrolls.
+    /// Only the timeline scrolls.
     fn scroll(&mut self, scroll: Scroll, screen: Rect) {
-        let [history, _] = self.layout(screen);
-        let page = usize::from(history.height);
+        let [timeline, _] = self.layout(screen);
+        let page = usize::from(timeline.height);
 
         match scroll {
-            Scroll::PageUp => self.history.scroll_up(page, history),
-            Scroll::PageDown => self.history.scroll_down(page, history),
-            Scroll::WheelUp => self.history.scroll_up(WHEEL_ROWS, history),
-            Scroll::WheelDown => self.history.scroll_down(WHEEL_ROWS, history),
+            Scroll::PageUp => self.timeline.scroll_up(page, timeline),
+            Scroll::PageDown => self.timeline.scroll_down(page, timeline),
+            Scroll::WheelUp => self.timeline.scroll_up(WHEEL_ROWS, timeline),
+            Scroll::WheelDown => self.timeline.scroll_down(WHEEL_ROWS, timeline),
         }
     }
 
@@ -119,9 +119,9 @@ impl App {
 
 impl Widget for &mut App {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let [history, chat_input] = self.layout(area);
+        let [timeline, chat_input] = self.layout(area);
 
-        self.history.render(history, buf);
+        self.timeline.render(timeline, buf);
         self.chat_input.render(chat_input, buf);
     }
 }
@@ -141,16 +141,16 @@ mod tests {
     };
 
     #[test]
-    fn chat_input_sits_below_history() {
+    fn chat_input_sits_below_timeline() {
         let screen = render(&mut App::default());
 
-        let history = screen
+        let timeline = screen
             .find("No messages yet")
-            .expect("no history on screen");
+            .expect("no timeline on screen");
         let chat_input = screen
             .find("Type a message")
             .expect("no chat input on screen");
-        assert!(history < chat_input);
+        assert!(timeline < chat_input);
     }
 
     #[test]
@@ -163,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn message_sent_by_the_agent_shows_in_history() {
+    fn message_sent_by_the_agent_shows_in_timeline() {
         let mut app = App::default();
 
         app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
@@ -275,32 +275,32 @@ mod tests {
     }
 
     #[test]
-    fn a_page_is_as_high_as_the_history() {
+    fn a_page_is_as_high_as_the_timeline() {
         let mut app = app_with_messages(10);
-        let newest = history_rows(&mut app);
+        let newest = timeline_rows(&mut app);
 
         handle(&mut app, Input::Scroll(Scroll::PageUp));
-        let older = history_rows(&mut app);
+        let older = timeline_rows(&mut app);
         handle(&mut app, Input::Scroll(Scroll::PageDown));
 
         // The blank line between the two messages is the first row of the newest page.
         assert_eq!(older.last().map(String::as_str), Some("› message 5"));
         assert_eq!(newest.get(1).map(String::as_str), Some("› message 6"));
-        assert_eq!(history_rows(&mut app), newest);
+        assert_eq!(timeline_rows(&mut app), newest);
     }
 
     #[test]
-    fn the_wheel_scrolls_the_history_by_one_row() {
+    fn the_wheel_scrolls_the_timeline_by_one_row() {
         let mut app = app_with_messages(10);
-        let newest = history_rows(&mut app);
+        let newest = timeline_rows(&mut app);
 
         handle(&mut app, Input::Scroll(Scroll::WheelUp));
-        let older = history_rows(&mut app);
+        let older = timeline_rows(&mut app);
         handle(&mut app, Input::Scroll(Scroll::WheelDown));
 
         assert_eq!(older.get(1), newest.first());
         assert_eq!(older.get(2), newest.get(1));
-        assert_eq!(history_rows(&mut app), newest);
+        assert_eq!(timeline_rows(&mut app), newest);
     }
 
     #[test]
@@ -380,13 +380,13 @@ mod tests {
     }
 
     /// The rows of the screen above the chat input.
-    fn history_rows(app: &mut App) -> Vec<String> {
-        let [history, _] = app.layout(SCREEN);
+    fn timeline_rows(app: &mut App) -> Vec<String> {
+        let [timeline, _] = app.layout(SCREEN);
         let mut screen = rows(
             &render_to_text(app, SCREEN.width, SCREEN.height),
             usize::from(SCREEN.width),
         );
-        screen.truncate(usize::from(history.height));
+        screen.truncate(usize::from(timeline.height));
         screen
     }
 

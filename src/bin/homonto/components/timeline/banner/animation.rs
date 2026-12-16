@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::style::Color;
 
-use crate::components::history::banner::art::{BLINK, EAR_TWITCH, HEAD_UP, Horse, STILL};
+use crate::components::timeline::banner::art::{BLINK, EAR_TWITCH, HEAD_UP, Horse, STILL};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Animation {

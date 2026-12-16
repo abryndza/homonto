@@ -7,7 +7,7 @@ use ratatui::{
     widgets::{Paragraph, Widget},
 };
 
-use crate::components::history::{
+use crate::components::timeline::{
     anchor::{Anchor, HeaderRows},
     banner::Banner,
     entry::{Entry, user_message_lines, wrapped},
@@ -16,11 +16,11 @@ use crate::components::history::{
     thinking::Thinking,
 };
 
-/// Draws the history in an area and tells where its parts are there: the header (the
+/// Draws the timeline in an area and tells where its parts are there: the header (the
 /// banner), the entries, the footer (what the model thinks about and the queued messages), then
-/// the open question. Without an anchor the newest row is at the bottom; a history shorter than
+/// the open question. Without an anchor the newest row is at the bottom; a timeline shorter than
 /// the area starts at its top.
-pub(super) struct HistoryView<'a> {
+pub(super) struct TimelineView<'a> {
     pub(super) banner: &'a Banner,
     pub(super) entries: &'a [Entry],
     /// Measured at the width of the area the view is drawn in.
@@ -31,8 +31,8 @@ pub(super) struct HistoryView<'a> {
     pub(super) anchor: Option<Anchor>,
 }
 
-impl HistoryView<'_> {
-    /// Where the banner horse is on screen when the history is drawn in `area`. `None` once
+impl TimelineView<'_> {
+    /// Where the banner horse is on screen when the timeline is drawn in `area`. `None` once
     /// it has scrolled out of view, or when `area` is so narrow that the banner wraps.
     pub(super) fn horse_area(&self, area: Rect) -> Option<Rect> {
         let banner_width = self.banner.lines().iter().map(Line::width).max();
@@ -57,7 +57,7 @@ impl HistoryView<'_> {
         Some(on_screen.intersection(area))
     }
 
-    /// The answer of the button at `position` when the history is drawn in `area`. `None` when
+    /// The answer of the button at `position` when the timeline is drawn in `area`. `None` when
     /// `area` is so narrow that the buttons wrap.
     pub(super) fn answer_at(&self, position: Position, area: Rect) -> Option<Answer> {
         self.question?;
@@ -67,12 +67,12 @@ impl HistoryView<'_> {
 
         let height = self.height(area.width);
         let clicked_row = self.top_of(height, area) + usize::from(position.y - area.y);
-        // The question is the last part of the history.
+        // The question is the last part of the timeline.
         let rows_below = height.total().checked_sub(clicked_row + 1)?;
         Question::button_at(position.x - area.x, rows_below, area.width)
     }
 
-    /// The first row of the history on screen.
+    /// The first row of the timeline on screen.
     pub(super) fn top(&self, area: Rect) -> usize {
         self.top_of(self.height(area.width), area)
     }
@@ -94,7 +94,7 @@ impl HistoryView<'_> {
         })
     }
 
-    /// Rows of the whole history at `width`. All but the entries are wrapped on every call: the
+    /// Rows of the whole timeline at `width`. All but the entries are wrapped on every call: the
     /// header and the footer are a few lines, and a question with a diff of 1000 lines takes
     /// 3 ms. The entries' rows come from the layout.
     fn height(&self, width: u16) -> Height {
@@ -171,7 +171,7 @@ fn fit(rows: usize, max: u16) -> u16 {
     u16::try_from(rows).map_or(max, |rows| rows.min(max))
 }
 
-/// Rows of each part of the history.
+/// Rows of each part of the timeline.
 #[derive(Clone, Copy)]
 struct Height {
     header: usize,
@@ -239,7 +239,7 @@ mod tests {
     use super::*;
     use crate::test_support::{permission_request, render_to_text, rows};
 
-    impl Widget for HistoryView<'_> {
+    impl Widget for TimelineView<'_> {
         fn render(self, area: Rect, buf: &mut Buffer) {
             self.draw(area, buf);
         }
@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn the_horse_scrolls_away_with_the_history() {
+    fn the_horse_scrolls_away_with_the_timeline() {
         let horse = horse_area(&["first", "second", "third"], Rect::new(0, 0, 60, 6));
 
         assert_eq!(horse, None);
@@ -355,7 +355,7 @@ mod tests {
         let entries = [Entry::AssistantMessage("one\n\ntwo".to_owned())];
         let mut layout = Layout::default();
         layout.measure(&entries, 5);
-        let view = HistoryView {
+        let view = TimelineView {
             banner: &Banner::default(),
             entries: &entries,
             layout: &layout,
@@ -376,7 +376,7 @@ mod tests {
         let question = Question::new(request);
         let mut layout = Layout::default();
         layout.measure(&[], area.width);
-        HistoryView {
+        TimelineView {
             banner: &Banner::default(),
             entries: &[],
             layout: &layout,
@@ -397,14 +397,14 @@ mod tests {
     }
 
     /// The view of `messages`, measured at `width`.
-    fn with_view<T>(messages: &[&str], width: u16, check: impl FnOnce(HistoryView) -> T) -> T {
+    fn with_view<T>(messages: &[&str], width: u16, check: impl FnOnce(TimelineView) -> T) -> T {
         let entries: Vec<Entry> = messages
             .iter()
             .map(|message| Entry::UserMessage(message.to_string()))
             .collect();
         let mut layout = Layout::default();
         layout.measure(&entries, width);
-        check(HistoryView {
+        check(TimelineView {
             banner: &Banner::default(),
             entries: &entries,
             layout: &layout,

@@ -9,4 +9,4 @@ mod thinking;
 mod tool_call;
 mod view;
 
-pub(crate) use state::History;
+pub(crate) use state::Timeline;
