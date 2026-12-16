@@ -1,16 +1,18 @@
 use std::fmt::Write as _;
 use std::io;
-use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
-use grep_printer::StandardBuilder;
+use grep_printer::{Standard, StandardBuilder};
 use grep_regex::RegexMatcher;
-use grep_searcher::{BinaryDetection, SearcherBuilder};
+use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder};
 use ignore::overrides::{Override, OverrideBuilder};
 use ignore::{DirEntry, WalkBuilder};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use termcolor::NoColor;
 use tokio::task;
 
 use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
@@ -34,12 +36,12 @@ pub(super) struct Grep {
 
 impl Grep {
     pub(super) const NAME: &str = "grep";
-    pub(super) const DESCRIPTION: &str = "Searches the contents of files for a regex, skipping \
-        binary files and those that git ignores. Gives each matching line as \
-        `path:line number:text`, at most 64 KB of them; a note at the end says when there \
-        were more.";
+    pub(super) const DESCRIPTION: &str = "Searches the contents of files for a regex. Skips \
+        binary files, hidden ones (whose name starts with a dot, e.g. `.github/`) and those that \
+        git or an `.ignore` file ignores. Gives each matching line as `path:line number:text`, \
+        at most 64 KB of them; a note at the end says when there were more.";
 
-    fn search(&self) -> Result<Found, ToolError> {
+    fn search(&self, stop: &AtomicBool) -> Result<Found, ToolError> {
         let root = self.path.as_deref().unwrap_or(Path::new("."));
         let matcher = RegexMatcher::new(&self.pattern)
             .map_err(|error| ToolError::InvalidArguments(error.to_string()))?;
@@ -56,22 +58,58 @@ impl Grep {
             .max_columns(Some(MAX_LINE_BYTES))
             .max_columns_preview(true)
             .build_no_color(Limited::default());
+        let mut unreadable = Unreadable::default();
 
         for entry in WalkBuilder::new(root).sort_by_file_name(Ord::cmp).build() {
-            let entry = entry.map_err(|error| ToolError::Failed(error.to_string()))?;
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let entry = match entry {
+                // The path the model gave can't be read, so there is nothing to search.
+                Err(error) if error.depth() == Some(0) => {
+                    return Err(ToolError::Failed(error.to_string()));
+                }
+                Err(error) => {
+                    unreadable.add(error.to_string());
+                    continue;
+                }
+                Ok(entry) => entry,
+            };
             if !is_searched(&entry, only_glob.as_ref()) {
                 continue;
             }
             let path = entry.path();
-            let searched =
-                searcher.search_path(&matcher, path, printer.sink_with_path(&matcher, path));
+            let searched = search_file(&mut searcher, &matcher, &mut printer, path);
             if printer.get_mut().get_ref().is_full {
                 break;
             }
-            searched.map_err(|error| ToolError::file(path, &error))?;
+            match searched {
+                Err(error) if entry.depth() == 0 => return Err(ToolError::file(path, &error)),
+                Err(error) => unreadable.add(format!("{}: {error}", path.display())),
+                Ok(()) => {}
+            }
         }
-        Ok(printer.into_inner().into_inner().into_found())
+        Ok(printer.into_inner().into_inner().into_found(unreadable))
     }
+}
+
+/// Drops all that a binary file printed. It can match before its first NUL byte, and then the
+/// printer adds a warning, which isn't a matching line.
+fn search_file(
+    searcher: &mut Searcher,
+    matcher: &RegexMatcher,
+    printer: &mut Standard<NoColor<Limited>>,
+    path: &Path,
+) -> io::Result<()> {
+    let start = printer.get_mut().get_ref().bytes.len();
+    let mut sink = printer.sink_with_path(matcher, path);
+    let searched = searcher.search_path(matcher, path, &mut sink);
+    if sink.binary_byte_offset().is_none() {
+        return searched;
+    }
+    // An error here can only be the limit, which dropping the file's lines makes room under.
+    printer.get_mut().get_mut().truncate(start);
+    Ok(())
 }
 
 /// Matches the way a line of `.gitignore` does, so `*.rs` matches in subdirectories too. Used as a
@@ -128,17 +166,35 @@ impl PreparedExecution for Grep {
     }
 
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
-        let found = task::spawn_blocking(move || self.search())
+        let stop = StopOnDrop::default();
+        let stopped = Arc::clone(&stop.0);
+        let found = task::spawn_blocking(move || self.search(&stopped))
             .await
-            .unwrap_or_else(|error| resume_unwind(error.into_panic()))?;
+            .map_err(|error| ToolError::Failed(error.to_string()))??;
 
         output.push(&found.text);
+        if found.text.is_empty() {
+            output.note("no matches".to_owned());
+        }
         if found.is_cut {
             output.note(
                 "cut: there are more matches; narrow the pattern, the path or the glob".to_owned(),
             );
         }
+        if let Some(note) = found.unreadable.note() {
+            output.note(note);
+        }
         Ok(())
+    }
+}
+
+/// A blocking task can't be cancelled, so the search checks this between files.
+#[derive(Default)]
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
     }
 }
 
@@ -146,6 +202,30 @@ impl PreparedExecution for Grep {
 struct Found {
     text: Vec<u8>,
     is_cut: bool,
+    unreadable: Unreadable,
+}
+
+/// The paths the search went past because they could not be read.
+#[derive(Default)]
+struct Unreadable {
+    count: usize,
+    first: Option<String>,
+}
+
+impl Unreadable {
+    fn add(&mut self, why: String) {
+        self.count += 1;
+        self.first.get_or_insert(why);
+    }
+
+    fn note(&self) -> Option<String> {
+        let first = self.first.as_ref()?;
+        let more = match self.count {
+            1 => String::new(),
+            count => format!(" and {} more", count - 1),
+        };
+        Some(format!("skipped what could not be read: {first}{more}"))
+    }
 }
 
 /// Takes what the printer writes up to `MAX_BYTES`, then refuses it, which stops the search.
@@ -156,7 +236,13 @@ struct Limited {
 }
 
 impl Limited {
-    fn into_found(mut self) -> Found {
+    /// Drops what was written from `len` bytes on, which makes room again.
+    fn truncate(&mut self, len: usize) {
+        self.bytes.truncate(len);
+        self.is_full = false;
+    }
+
+    fn into_found(mut self, unreadable: Unreadable) -> Found {
         // The printer writes a line in parts, so a full buffer can end inside one.
         if self.is_full {
             let whole = self
@@ -169,6 +255,7 @@ impl Limited {
         Found {
             text: self.bytes,
             is_cut: self.is_full,
+            unreadable,
         }
     }
 }
@@ -201,14 +288,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn searches_can_run_at_the_same_time() {
+        assert!(grep(None, None).is_concurrency_safe());
+    }
+
     #[tokio::test]
-    async fn searches_run_at_the_same_time_and_change_nothing() {
-        let search = Box::new(grep(None, None));
-        assert!(search.is_concurrency_safe());
+    async fn a_search_changes_nothing() {
+        let prepared = Box::new(grep(None, None)).prepare().await.unwrap();
 
-        let prepared = search.prepare().await.unwrap();
-
-        assert_eq!(prepared.name(), "grep");
         assert!(prepared.is_read_only());
     }
 
