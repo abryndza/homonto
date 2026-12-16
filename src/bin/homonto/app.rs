@@ -38,7 +38,11 @@ impl App {
             Input::Scroll(scroll) => self.timeline.scroll(scroll),
             // The redraw that follows every input is enough.
             Input::Resize => {}
-            key => return self.key(key, now),
+            key @ (Input::Submit
+            | Input::Cancel
+            | Input::InsertNewline
+            | Input::Key(_)
+            | Input::Paste(_)) => return self.key(key, now),
         }
         None
     }
