@@ -1070,6 +1070,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "termcolor",
  "thiserror 2.0.21",
  "tokio",
  "tree-sitter",
