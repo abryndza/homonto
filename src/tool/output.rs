@@ -44,7 +44,8 @@ impl Output {
         let mut notes = self.saving_notes().await;
         notes.append(&mut self.notes);
 
-        let text = text_of(self.start.bytes(), self.start.is_full());
+        let is_cut = self.start.is_full();
+        let text = text_of(self.start.bytes, is_cut);
         ToolOutput(with_notes(text, &notes))
     }
 
@@ -118,13 +119,13 @@ impl Start {
 
 /// A chunk can end inside a character and a tool can write bytes that are not UTF-8. When the
 /// text is cut, the cut can split a character: it is left out, not shown as a wrong one.
-fn text_of(bytes: &[u8], is_cut: bool) -> String {
-    let bytes = if is_cut {
-        without_split_character(bytes)
-    } else {
-        bytes
-    };
-    String::from_utf8_lossy(bytes).into_owned()
+fn text_of(mut bytes: Vec<u8>, is_cut: bool) -> String {
+    if is_cut {
+        bytes.truncate(without_split_character(&bytes).len());
+    }
+    // Valid UTF-8 is the usual case: it reuses the bytes instead of copying them.
+    String::from_utf8(bytes)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 fn without_split_character(bytes: &[u8]) -> &[u8] {
@@ -266,26 +267,26 @@ mod tests {
         // `ą` takes two bytes: the cut leaves only the first.
         let bytes = [b"a".as_slice(), &[0xc4]].concat();
 
-        assert_eq!(text_of(&bytes, true), "a");
+        assert_eq!(text_of(bytes, true), "a");
     }
 
     #[test]
     fn a_character_that_ends_the_text_without_a_cut_is_a_wrong_one() {
         let bytes = [b"a".as_slice(), &[0xc4]].concat();
 
-        assert_eq!(text_of(&bytes, false), "a\u{fffd}");
+        assert_eq!(text_of(bytes, false), "a\u{fffd}");
     }
 
     #[test]
     fn bytes_that_are_not_utf8_become_the_replacement_character_also_when_cut() {
-        let bytes = b"a\xffb";
+        let bytes = b"a\xffb".to_vec();
 
         assert_eq!(text_of(bytes, true), "a\u{fffd}b");
     }
 
     #[test]
     fn a_whole_character_at_the_cut_stays() {
-        assert_eq!(text_of("aą".as_bytes(), true), "aą");
+        assert_eq!(text_of("aą".as_bytes().to_vec(), true), "aą");
     }
 
     #[test]

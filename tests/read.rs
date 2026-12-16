@@ -44,6 +44,21 @@ async fn a_cut_file_is_not_saved_a_second_time() {
 }
 
 #[tokio::test]
+async fn a_file_cut_by_bytes_is_not_saved_a_second_time() {
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/one_huge_line.txt");
+    tokio::fs::write(path, "a".repeat(100_000)).await.unwrap();
+
+    let ToolOutput(output) = read(path).await.unwrap();
+
+    assert!(output.contains("[cut: the file"), "{}", output.len());
+    assert!(
+        !output.contains("the full output is in"),
+        "{}",
+        output.len()
+    );
+}
+
+#[tokio::test]
 async fn a_file_of_the_size_limit_is_whole() {
     let text = "a".repeat(50 * 1024);
     let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/at_the_limit.txt");

@@ -5,7 +5,7 @@ use tokio::fs::{DirBuilder, File, OpenOptions};
 use tokio::io::AsyncWriteExt;
 
 const MAX_MEGABYTES: usize = 50;
-const MAX_BYTES: usize = MAX_MEGABYTES * 1024 * 1024;
+const MAX_FILE_BYTES: usize = MAX_MEGABYTES * 1024 * 1024;
 
 /// The full text of an output that was cut. The output may hold secrets, so on Unix only the
 /// user can read the file and the folder.
@@ -54,7 +54,7 @@ impl SavedFile {
             return;
         }
 
-        let room = MAX_BYTES - self.written;
+        let room = MAX_FILE_BYTES - self.written;
         let (fits, over) = bytes.split_at(bytes.len().min(room));
         match self.file.write_all(fits).await {
             Ok(()) => self.written += fits.len(),
