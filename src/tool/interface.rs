@@ -17,12 +17,6 @@ pub trait ToolExecution: Send {
     /// other. Reading can; a call that changes something runs alone.
     fn is_concurrency_safe(&self) -> bool;
 
-    /// How long `prepare` may take, and, separately, how long `execute` may. Waiting for the user's
-    /// answer is not counted.
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(60)
-    }
-
     /// Loads and checks what the call needs, and changes nothing. `Err` is the answer to the call,
     /// which then doesn't run.
     async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError>;
@@ -39,6 +33,12 @@ pub trait PreparedExecution: Send {
     /// What the user sees next to the description when asked about the call.
     fn preview(&self) -> Preview {
         Preview::None
+    }
+
+    /// How long `execute` may take. Preparing the call and waiting for the user's answer are not
+    /// counted.
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(60)
     }
 
     /// Writes the text for the model into `output`. Consumes the call, so running it twice doesn't

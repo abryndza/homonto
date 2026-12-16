@@ -3,16 +3,15 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use serde_json::{Value, from_value};
+use serde_json::Value;
 use tokio::time::sleep;
 
 use crate::permission::{Decision, Policy};
 use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
 
 /// `wait`, `wait_alone`, `ask`, `ask_alone` and `denied` take the milliseconds to wait as their
-/// argument. The ones with `_alone` are not concurrency-safe. `slow` takes the seconds for each of
-/// its two steps, `failing_prepare` can't be prepared, `broken` panics, and any other tool is
-/// unknown. `MockPolicy` decides about them by their names.
+/// argument. The ones with `_alone` are not concurrency-safe. `failing_prepare` can't be prepared,
+/// `broken` panics, and any other tool is unknown. `MockPolicy` decides about them by their names.
 pub(super) fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, ToolError> {
     let wait = |name, is_concurrency_safe| {
         Box::new(Wait {
@@ -27,9 +26,6 @@ pub(super) fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecut
         "ask" => Ok(wait("ask", true)),
         "ask_alone" => Ok(wait("ask_alone", false)),
         "denied" => Ok(wait("denied", true)),
-        "slow" => Ok(Box::new(Slow {
-            seconds: from_value(arguments.clone()).expect("not two numbers of seconds"),
-        })),
         "failing_prepare" => Ok(Box::new(FailingPrepare)),
         "broken" => Ok(Box::new(Broken)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
@@ -80,8 +76,9 @@ impl PreparedExecution for Wait {
     }
 
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
+        output.push(b"waited");
         sleep(Duration::from_millis(self.milliseconds)).await;
-        output.push(format!("waited {}", self.milliseconds).as_bytes());
+        output.push(format!(" {}", self.milliseconds).as_bytes());
         Ok(())
     }
 }
@@ -132,44 +129,5 @@ impl ToolExecution for FailingPrepare {
 
     async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
         Err(ToolError::Failed("nothing to prepare".to_owned()))
-    }
-}
-
-/// Takes some seconds to prepare and some to execute. Writes before and after executing.
-struct Slow {
-    seconds: [u64; 2],
-}
-
-#[async_trait]
-impl ToolExecution for Slow {
-    fn describe(&self) -> String {
-        "slow".to_owned()
-    }
-
-    fn is_concurrency_safe(&self) -> bool {
-        true
-    }
-
-    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
-        sleep(Duration::from_secs(self.seconds[0])).await;
-        Ok(self)
-    }
-}
-
-#[async_trait]
-impl PreparedExecution for Slow {
-    fn name(&self) -> &'static str {
-        "slow"
-    }
-
-    fn is_read_only(&self) -> bool {
-        true
-    }
-
-    async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
-        output.push(b"started");
-        sleep(Duration::from_secs(self.seconds[1])).await;
-        output.push(b", done");
-        Ok(())
     }
 }
