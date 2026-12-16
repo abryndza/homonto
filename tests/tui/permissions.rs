@@ -24,6 +24,20 @@ fn an_approved_edit_changes_the_file() {
 }
 
 #[test]
+fn clicking_yes_approves_the_edit() {
+    let file = TestFile::new("clicked.txt", "one\ntwo\n");
+    let answer = ResponseSteps::new().text(["All done."]).build();
+    let replies = [edit(&file, "two", "2"), answer].map(Reply::stream);
+    let tui = Tui::start_with(80, 24, Scenario::new(replies));
+    send_and_wait_for_question(&tui);
+
+    tui.click("Yes (Enter)");
+
+    tui.wait_for("All done.");
+    assert_eq!(file.text(), "one\n2\n");
+}
+
+#[test]
 fn a_refused_edit_leaves_the_file_alone() {
     let file = TestFile::new("refused.txt", "one\ntwo\n");
     let replies = [Reply::stream(edit(&file, "two", "2"))];
