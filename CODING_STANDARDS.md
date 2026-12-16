@@ -237,12 +237,23 @@ integration tests are expensive.
   what they return or do, not its internal state. A test fails when behaviour breaks, not when code is
   refactored.
 - One behaviour per test; the test name states it.
+- Test a behaviour once, at the highest interface a unit test can drive
+  (`App`, `Timeline`, the agent loop). When a test there covers it, delete
+  the test of the same behaviour one level down. Before you delete it, run
+  `cargo mutants -f <its file>`: CI checks only the lines a pull request
+  changes, so it won't see what the tests stop catching.
 - Assert what the behaviour promises, nothing more. Don't pin details the
   test doesn't care about, such as how many files a folder has, the length
   of a list the test doesn't build, or the full text of an error message.
   Adding a file or rewording a message must not break a test. When a test
   loops over what it found, assert that it found something, so it can't
   pass without checking anything.
+- Before writing a test, name the change to the code that would make it
+  fail. If only a decision can (a blank row, a column, a word, a new kind
+  of event), assert the behaviour that depends on the decision instead.
+- Wait for a condition, not for a span of time. Wait a fixed time only
+  when the code sets it: first wait for the condition, then for that time,
+  and say in a comment where the time comes from.
 - Make the code pass the test, not the test pass the code. Don't weaken,
   skip or rewrite an existing test to get it green, and don't special-case
   test inputs in the code. If a test looks wrong, say so instead of working
