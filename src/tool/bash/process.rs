@@ -24,7 +24,9 @@ pub(super) async fn run(command: &str, output: &mut Output) -> io::Result<ExitSt
     status
 }
 
-/// One pipe for stdout and stderr keeps their lines in order.
+/// Stdout and stderr share one pipe. That keeps their lines in the order they were written, which
+/// two pipes would lose. The price: nothing says which line came from stderr, and long lines that
+/// two processes write at the same time can mix.
 fn spawn(command: &str) -> io::Result<(Child, Receiver)> {
     let (reader, writer) = io::pipe()?;
     let pipe = Receiver::from_owned_fd(reader.into())?;
