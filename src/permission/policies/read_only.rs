@@ -19,7 +19,7 @@ mod tests {
     use async_trait::async_trait;
 
     use super::*;
-    use crate::tool::ToolResult;
+    use crate::tool::{Output, ToolError};
 
     #[test]
     fn a_call_that_only_reads_is_allowed() {
@@ -51,7 +51,7 @@ mod tests {
             self.is_read_only
         }
 
-        async fn execute(self: Box<Self>) -> ToolResult {
+        async fn execute(self: Box<Self>, _output: &mut Output) -> Result<(), ToolError> {
             panic!("a policy ran the call")
         }
     }

@@ -73,11 +73,15 @@ The model's request to run a tool with given arguments. Each tool call has a cal
 _Avoid_: Tool use, function call, invocation
 
 **Tool output**:
-The text a tool returns when the call succeeds. It goes back to the model and is shown to the user.
+The text a tool writes while it runs. It goes back to the model and is shown to the user.
 _Avoid_: Tool result
 
+**Time limit**:
+How long a tool call may execute: 60 s. Preparing the call and waiting for the user's answer are not counted. A call that runs out of time ends with a tool error, which holds what the tool wrote so far.
+_Avoid_: Deadline
+
 **Tool error**:
-A failure that is the answer to a tool call and goes back to the model: either a bad call (unknown tool, invalid arguments) or a failed execution (for example a missing file). The model can react to it, so it does not end the turn. A refusal is the exception.
+A failure that is the answer to a tool call and goes back to the model: either a bad call (unknown tool, invalid arguments) or a failed execution (for example a missing file, or a call that ran out of time). The model can react to it, so it does not end the turn. A refusal is the exception.
 _Avoid_: Exception, tool failure
 
 **Aborted answer**:

@@ -1,6 +1,6 @@
 //! The `read` tool on real files.
 
-use homonto::tool::{ToolError, ToolOutput, ToolResult, tools_factory};
+use homonto::tool::{Output, ToolError, ToolOutput, ToolResult, tools_factory};
 use serde_json::json;
 
 #[tokio::test]
@@ -29,7 +29,24 @@ async fn a_huge_file_gives_its_beginning_and_says_it_was_cut() {
 
     assert!(output.starts_with("aąą"));
     assert!(output.len() < text.len(), "{} bytes", output.len());
-    assert!(output.contains("[cut"));
+    assert!(output.ends_with("\n[cut: the file goes on at line 1]"));
+}
+
+#[tokio::test]
+async fn a_file_with_many_lines_gives_the_first_2000() {
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/many_lines.txt");
+    tokio::fs::write(path, "line\n".repeat(2001)).await.unwrap();
+
+    let expected = "line\n".repeat(2000) + "[cut: the file goes on at line 2001]";
+    assert_eq!(read(path).await, Ok(ToolOutput(expected)));
+}
+
+#[tokio::test]
+async fn what_is_not_a_regular_file_is_an_error() {
+    for path in ["src", "/dev/zero"] {
+        let expected = format!("{path}: not a regular file");
+        assert_eq!(read(path).await, Err(ToolError::Failed(expected)));
+    }
 }
 
 #[tokio::test]
@@ -43,9 +60,11 @@ async fn the_rest_of_a_huge_file_is_not_read() {
 }
 
 async fn read(path: &str) -> ToolResult {
+    let mut output = Output::default();
     tools_factory::create("read", &json!({ "path": path }))?
         .prepare()
         .await?
-        .execute()
-        .await
+        .execute(&mut output)
+        .await?;
+    Ok(output.finish())
 }
