@@ -89,7 +89,7 @@ async fn a_file_changed_after_the_question_is_left_alone() {
 async fn a_symlink_to_a_file_edits_the_file() {
     let path = file("linked.txt", "one\n").await;
     let link = format!("{path}.link");
-    let _ = tokio::fs::remove_file(&link).await;
+    tokio::fs::remove_file(&link).await.ok();
     tokio::fs::symlink(&path, &link).await.unwrap();
 
     let edit = prepare(&link, "one", "1").await.unwrap();
@@ -103,7 +103,7 @@ async fn a_symlink_to_a_file_edits_the_file() {
 #[tokio::test]
 async fn what_is_not_a_regular_file_is_refused_at_once() {
     let fifo = concat!(env!("CARGO_TARGET_TMPDIR"), "/edit.fifo");
-    let _ = tokio::fs::remove_file(fifo).await;
+    tokio::fs::remove_file(fifo).await.ok();
     assert!(
         tokio::process::Command::new("mkfifo")
             .arg(fifo)

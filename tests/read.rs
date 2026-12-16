@@ -47,7 +47,7 @@ async fn the_rest_of_a_huge_file_is_not_read() {
 #[tokio::test]
 async fn a_symlink_to_a_file_is_read_as_the_file() {
     let link = concat!(env!("CARGO_TARGET_TMPDIR"), "/link_to_cargo_toml");
-    let _ = tokio::fs::remove_file(link).await;
+    tokio::fs::remove_file(link).await.ok();
     tokio::fs::symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"), link)
         .await
         .unwrap();
@@ -59,7 +59,7 @@ async fn a_symlink_to_a_file_is_read_as_the_file() {
 #[tokio::test]
 async fn what_is_not_a_regular_file_is_refused_at_once() {
     let fifo = concat!(env!("CARGO_TARGET_TMPDIR"), "/read.fifo");
-    let _ = tokio::fs::remove_file(fifo).await;
+    tokio::fs::remove_file(fifo).await.ok();
     assert!(
         tokio::process::Command::new("mkfifo")
             .arg(fifo)
