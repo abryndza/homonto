@@ -108,7 +108,8 @@ fn chat_input_stays_at_the_bottom_after_resize() {
 
     tui.resize(60, 16);
 
-    assert_eq!(row_of(&tui.screen(), "Type a message"), Some(14));
+    // Row 15 is the status line.
+    assert_eq!(row_of(&tui.screen(), "Type a message"), Some(13));
 }
 
 /// Types "Hello", breaks the line with `newline`, types "world" and sends both lines.

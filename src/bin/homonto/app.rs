@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 use crate::{
-    components::{ChatInput, Timeline},
+    components::{ChatInput, StatusLine, Timeline},
     terminal::{Input, Scroll},
 };
 
@@ -28,6 +28,7 @@ pub(crate) enum Effect {
 pub(crate) struct App {
     timeline: Timeline,
     chat_input: ChatInput,
+    status_line: StatusLine,
 }
 
 impl App {
@@ -51,6 +52,9 @@ impl App {
     }
 
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+        if let AgentEvent::Usage(usage) = &event {
+            self.status_line.add(usage);
+        }
         self.timeline.handle_agent_event(event);
     }
 
@@ -80,9 +84,14 @@ impl App {
         self.timeline.is_animating()
     }
 
-    fn layout(&self, area: Rect) -> [Rect; 2] {
+    fn layout(&self, area: Rect) -> [Rect; 3] {
         let chat_input_height = self.chat_input.height(area.width);
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(chat_input_height)]).areas(area)
+        Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(chat_input_height),
+            Constraint::Length(1),
+        ])
+        .areas(area)
     }
 
     fn interrupt(&mut self) -> Effect {
@@ -95,13 +104,13 @@ impl App {
 
     /// Only the timeline reacts to clicks.
     fn click(&mut self, position: Position, screen: Rect, now: Instant) {
-        let [timeline, _] = self.layout(screen);
+        let [timeline, ..] = self.layout(screen);
         self.timeline.click(position, timeline, now);
     }
 
     /// Only the timeline scrolls.
     fn scroll(&mut self, scroll: Scroll, screen: Rect) {
-        let [timeline, _] = self.layout(screen);
+        let [timeline, ..] = self.layout(screen);
         let page = usize::from(timeline.height);
 
         match scroll {
@@ -119,10 +128,11 @@ impl App {
 
 impl Widget for &mut App {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let [timeline, chat_input] = self.layout(area);
+        let [timeline, chat_input, status_line] = self.layout(area);
 
         self.timeline.render(timeline, buf);
         self.chat_input.render(chat_input, buf);
+        self.status_line.render(status_line, buf);
     }
 }
 
@@ -132,7 +142,7 @@ mod tests {
 
     use crossterm::event::KeyCode;
     use futures_util::FutureExt;
-    use homonto::{agent::Answer, tool::Preview};
+    use homonto::{agent::Answer, provider::Usage, tool::Preview};
     use tokio::sync::oneshot::Receiver;
 
     use super::*;
@@ -359,6 +369,39 @@ mod tests {
         assert!(!render(&mut app).contains("Yes (Enter)"));
     }
 
+    #[test]
+    fn the_status_line_under_the_chat_input_shows_the_context_and_the_session_tokens() {
+        let mut app = App::default();
+
+        app.handle_agent_event(AgentEvent::Usage(usage(1_000, 200)));
+        app.handle_agent_event(AgentEvent::Usage(usage(1_500, 300)));
+
+        let screen = screen_rows(&mut app);
+        let chat_input = screen.iter().position(|row| row.contains("Type a message"));
+        assert!(chat_input < Some(screen.len() - 1), "{screen:#?}");
+        assert_eq!(
+            screen.last().map(|row| row.trim()),
+            Some("context 1 500 · session 3 000 tokens")
+        );
+    }
+
+    #[test]
+    fn the_status_line_is_empty_before_the_first_response() {
+        let mut app = App::default();
+
+        let screen = screen_rows(&mut app);
+
+        assert_eq!(screen.last().map(String::as_str), Some(""));
+    }
+
+    fn usage(input_tokens: u64, output_tokens: u64) -> Usage {
+        Usage {
+            input_tokens,
+            output_tokens,
+            ..Usage::default()
+        }
+    }
+
     /// Opens a question and draws it. Returns where its answer arrives, and when it was drawn.
     fn ask(app: &mut App) -> (Receiver<Answer>, Instant) {
         let (request, answer) = permission_request("edit README.md", Preview::None);
@@ -368,7 +411,8 @@ mod tests {
         (answer, drawn)
     }
 
-    const SCREEN: Rect = Rect::new(0, 0, 60, 12);
+    /// The timeline gets 9 rows, under them the chat input and the status line.
+    const SCREEN: Rect = Rect::new(0, 0, 60, 13);
 
     fn app_with_messages(count: usize) -> App {
         let mut app = App::default();
@@ -381,13 +425,17 @@ mod tests {
 
     /// The rows of the screen above the chat input.
     fn timeline_rows(app: &mut App) -> Vec<String> {
-        let [timeline, _] = app.layout(SCREEN);
-        let mut screen = rows(
-            &render_to_text(app, SCREEN.width, SCREEN.height),
-            usize::from(SCREEN.width),
-        );
+        let [timeline, ..] = app.layout(SCREEN);
+        let mut screen = screen_rows(app);
         screen.truncate(usize::from(timeline.height));
         screen
+    }
+
+    fn screen_rows(app: &mut App) -> Vec<String> {
+        rows(
+            &render_to_text(app, SCREEN.width, SCREEN.height),
+            usize::from(SCREEN.width),
+        )
     }
 
     fn render_buffer(app: &mut App) -> Buffer {
