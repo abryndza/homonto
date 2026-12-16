@@ -12,7 +12,7 @@ impl Anchor {
     /// The anchor at `top`, a row of the whole list. `None` when `top` is past the last row.
     pub(super) fn at(top: usize, rows: &Rows) -> Option<Self> {
         let mut row = top;
-        for (index, &item_rows) in rows.rows().iter().enumerate() {
+        for (index, &item_rows) in rows.per_item().iter().enumerate() {
             if row < item_rows {
                 return Some(Self { index, row });
             }
@@ -24,8 +24,8 @@ impl Anchor {
     /// The row of the whole list the anchor is at. An item that got shorter at a new width gives
     /// its last row, and one that is gone gives the end of the list.
     pub(super) fn top(self, rows: &Rows) -> usize {
-        let above: usize = rows.rows().iter().take(self.index).sum();
-        let item_rows = rows.rows().get(self.index).copied().unwrap_or_default();
+        let above: usize = rows.per_item().iter().take(self.index).sum();
+        let item_rows = rows.per_item().get(self.index).copied().unwrap_or_default();
         above + self.row.min(item_rows.saturating_sub(1))
     }
 }

@@ -83,7 +83,7 @@ impl ScrollList {
             },
             rows_below: last_top - top,
         };
-        for (index, &rows) in self.rows.rows().iter().enumerate().rev() {
+        for (index, &rows) in self.rows.per_item().iter().enumerate().rev() {
             if free.is_full() {
                 break;
             }

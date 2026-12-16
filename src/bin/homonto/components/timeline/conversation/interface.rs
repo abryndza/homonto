@@ -275,6 +275,10 @@ mod tests {
         assert_eq!(conversation.handle_agent_event(usage), None);
     }
 
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "only the conversation the events leave matters here"
+    )]
     fn conversation_after(events: impl IntoIterator<Item = AgentEvent>) -> Conversation {
         let mut conversation = Conversation::default();
         for event in events {

@@ -1,12 +1,12 @@
 use crate::ui::scroll_list::interface::Items;
 
-/// How many rows each item takes, at one width. Holds the first `rows.len()` items; `measure`
+/// How many rows each item takes, at one width. Holds the first `per_item.len()` items; `measure`
 /// adds the rest.
 #[derive(Default)]
 pub(super) struct Rows {
     width: u16,
-    /// `rows[i]` is how many rows item `i` takes.
-    rows: Vec<usize>,
+    /// `per_item[i]` is how many rows item `i` takes.
+    per_item: Vec<usize>,
     /// The sum of `rows`.
     total: usize,
 }
@@ -20,22 +20,22 @@ impl Rows {
             self.forget_from(0);
         }
         self.forget_from(items.count());
-        for index in self.rows.len()..items.count() {
+        for index in self.per_item.len()..items.count() {
             let rows = items.rows(index, width);
-            self.rows.push(rows);
+            self.per_item.push(rows);
             self.total += rows;
         }
     }
 
     /// Forgets item `index` and every item after it, because it changed.
     pub(super) fn forget_from(&mut self, index: usize) {
-        let index = index.min(self.rows.len());
-        let forgotten: usize = self.rows.drain(index..).sum();
+        let index = index.min(self.per_item.len());
+        let forgotten: usize = self.per_item.drain(index..).sum();
         self.total -= forgotten;
     }
 
-    pub(super) fn rows(&self) -> &[usize] {
-        &self.rows
+    pub(super) fn per_item(&self) -> &[usize] {
+        &self.per_item
     }
 
     pub(super) fn total(&self) -> usize {
@@ -55,7 +55,7 @@ mod tests {
         // "one two" / "three four", then "hi".
         rows.measure(&Texts(&["one two three four", "hi"]), 10);
 
-        assert_eq!(rows.rows(), [2, 1]);
+        assert_eq!(rows.per_item(), [2, 1]);
         assert_eq!(rows.total(), 3);
     }
 
@@ -66,7 +66,7 @@ mod tests {
 
         rows.measure(&Texts(&["one two three four"]), 10);
 
-        assert_eq!(rows.rows(), [1]);
+        assert_eq!(rows.per_item(), [1]);
     }
 
     #[test]
@@ -77,7 +77,7 @@ mod tests {
         rows.forget_from(1);
         rows.measure(&Texts(&["hi", "one two three four"]), 10);
 
-        assert_eq!(rows.rows(), [1, 2]);
+        assert_eq!(rows.per_item(), [1, 2]);
         assert_eq!(rows.total(), 3);
     }
 
@@ -89,7 +89,7 @@ mod tests {
         // Items 1 and 2 came after the last frame; then item 2 changed.
         rows.forget_from(2);
 
-        assert_eq!(rows.rows(), [1]);
+        assert_eq!(rows.per_item(), [1]);
         assert_eq!(rows.total(), 1);
     }
 
@@ -100,7 +100,7 @@ mod tests {
 
         rows.measure(&Texts(&["hi"]), 10);
 
-        assert_eq!(rows.rows(), [1]);
+        assert_eq!(rows.per_item(), [1]);
         assert_eq!(rows.total(), 1);
     }
 
@@ -111,7 +111,7 @@ mod tests {
 
         rows.measure(&Texts(&["one two three four"]), 30);
 
-        assert_eq!(rows.rows(), [1]);
+        assert_eq!(rows.per_item(), [1]);
         assert_eq!(rows.total(), 1);
     }
 }
