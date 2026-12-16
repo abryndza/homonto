@@ -170,7 +170,11 @@ impl Items for Conversation {
     }
 
     fn draw(&self, index: usize, part: Part, buf: &mut Buffer, clock: &mut Clock) {
-        render_in(self.paragraph(index, part.area.width, Some(clock)), part, buf);
+        render_in(
+            self.paragraph(index, part.area.width, Some(clock)),
+            part,
+            buf,
+        );
     }
 }
 
@@ -184,4 +188,120 @@ fn tool_calls(entries: &mut [Entry]) -> impl DoubleEndedIterator<Item = (usize, 
             None
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use homonto::tool::ToolOutput;
+
+    use super::*;
+
+    #[test]
+    fn a_sent_message_changes_its_new_entry_and_the_footer_after_it() {
+        let mut conversation = Conversation::default();
+
+        assert_eq!(conversation.handle_agent_event(sent("one")), Some(0));
+        assert_eq!(conversation.handle_agent_event(sent("two")), Some(1));
+        assert_eq!(conversation.count(), 3);
+    }
+
+    #[test]
+    fn a_chunk_changes_the_answer_it_grows() {
+        let mut conversation = conversation_after([sent("question")]);
+
+        assert_eq!(conversation.handle_agent_event(chunk("The ans")), Some(1));
+        assert_eq!(conversation.handle_agent_event(chunk("wer.")), Some(1));
+    }
+
+    #[test]
+    fn a_finished_tool_call_changes_its_entry() {
+        let mut conversation = conversation_after([started("a"), started("b")]);
+
+        assert_eq!(conversation.handle_agent_event(finished("a")), Some(0));
+    }
+
+    #[test]
+    fn an_unknown_tool_call_changes_only_the_footer() {
+        let mut conversation = conversation_after([started("a")]);
+
+        assert_eq!(conversation.handle_agent_event(finished("b")), Some(1));
+    }
+
+    #[test]
+    fn an_ended_turn_changes_from_the_first_call_it_aborted() {
+        let ends = [
+            AgentEvent::TurnCancelled,
+            AgentEvent::TurnFailed(homonto::provider::ProviderError::StreamClosed),
+            AgentEvent::QueuedMessagesSent,
+        ];
+        for end in ends {
+            let mut conversation =
+                conversation_after([sent("question"), started("a"), started("b")]);
+
+            assert_eq!(conversation.handle_agent_event(end), Some(1));
+        }
+    }
+
+    #[test]
+    fn an_ended_turn_without_running_calls_changes_from_its_new_entry() {
+        let mut conversation = conversation_after([sent("question")]);
+
+        let changed = conversation.handle_agent_event(AgentEvent::TurnCancelled);
+
+        assert_eq!(changed, Some(1));
+    }
+
+    #[test]
+    fn what_the_model_thinks_and_the_queue_change_only_the_footer() {
+        let events = [
+            AgentEvent::UserMessageQueued("more".to_owned()),
+            AgentEvent::ReasoningSummaryPartStarted,
+            AgentEvent::ReasoningSummaryChunk("**Reading**".to_owned()),
+            AgentEvent::TurnDone,
+        ];
+        for event in events {
+            let mut conversation = conversation_after([sent("question")]);
+
+            assert_eq!(conversation.handle_agent_event(event), Some(1));
+        }
+    }
+
+    #[test]
+    fn usage_changes_nothing_that_shows() {
+        let mut conversation = conversation_after([sent("question")]);
+
+        let usage = AgentEvent::Usage(homonto::provider::Usage::default());
+
+        assert_eq!(conversation.handle_agent_event(usage), None);
+    }
+
+    fn conversation_after(events: impl IntoIterator<Item = AgentEvent>) -> Conversation {
+        let mut conversation = Conversation::default();
+        for event in events {
+            let _ = conversation.handle_agent_event(event);
+        }
+        conversation
+    }
+
+    fn sent(message: &str) -> AgentEvent {
+        AgentEvent::UserMessageSent(message.to_owned())
+    }
+
+    fn chunk(text: &str) -> AgentEvent {
+        AgentEvent::TextChunk(text.to_owned())
+    }
+
+    fn started(call_id: &str) -> AgentEvent {
+        AgentEvent::ToolCallStarted {
+            call_id: call_id.to_owned(),
+            description: format!("read {call_id}"),
+        }
+    }
+
+    fn finished(call_id: &str) -> AgentEvent {
+        AgentEvent::ToolCallFinished {
+            call_id: call_id.to_owned(),
+            result: Ok(ToolOutput("the output".to_owned())),
+        }
+    }
 }

@@ -187,6 +187,58 @@ mod tests {
     const HORSE: Position = Position::new(11, 5);
 
     #[test]
+    fn shows_a_hint_when_empty() {
+        let mut timeline = Timeline::default();
+
+        assert!(render_to_text(&mut timeline, 30, 3).contains("No messages yet"));
+    }
+
+    #[test]
+    fn the_hint_goes_away_with_the_first_message() {
+        let mut timeline = timeline_after(messages(1));
+
+        assert!(!render(&mut timeline).contains("No messages yet"));
+    }
+
+    #[test]
+    fn keeps_the_newest_message_in_view() {
+        let mut timeline = timeline_after(messages(3));
+
+        let screen = render_to_text(&mut timeline, 30, 3);
+
+        assert!(screen.contains("message 2"));
+        assert!(!screen.contains("message 0"));
+    }
+
+    #[test]
+    fn shows_the_end_of_a_message_taller_than_the_screen() {
+        let mut timeline = timeline_after([sent("one\ntwo\nthree\nfour"), AgentEvent::TurnDone]);
+
+        let screen = render_to_text(&mut timeline, 8, 3);
+
+        assert_eq!(rows(&screen, 8), ["  three", "  four", ""]);
+    }
+
+    #[test]
+    fn shows_the_end_of_a_wrapped_line_split_by_the_top_of_the_screen() {
+        let mut timeline = timeline_after([chunk("one two three four five six")]);
+
+        let screen = render_to_text(&mut timeline, 10, 3);
+
+        assert_eq!(rows(&screen, 10), ["three four", "five six", ""]);
+    }
+
+    #[test]
+    fn an_answer_keeps_its_line_breaks() {
+        let mut timeline = timeline_after([chunk("one\n\ntwo")]);
+
+        // Three lines of the answer and the blank one after it, as wide as the screen.
+        let screen = render_to_text(&mut timeline, 5, 4);
+
+        assert_eq!(screen, "one       two       ");
+    }
+
+    #[test]
     fn clicking_the_horse_plays_an_animation_until_it_ends() {
         let mut timeline = Timeline::default();
         let now = Instant::now();

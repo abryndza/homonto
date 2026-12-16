@@ -92,7 +92,10 @@ impl Question {
     /// The buttons in the paragraph's own rows and columns, for a paragraph of `rows` rows in an
     /// area `width` columns wide, each with the answer it gives. `None` when `width` is so small
     /// that the buttons wrap.
-    pub(in crate::components::timeline) fn buttons(rows: usize, width: u16) -> Option<[(Rect, Answer); 2]> {
+    pub(in crate::components::timeline) fn buttons(
+        rows: usize,
+        width: u16,
+    ) -> Option<[(Rect, Answer); 2]> {
         if BUTTONS_WIDTH > usize::from(text_width(width)) {
             return None;
         }
@@ -119,7 +122,11 @@ impl Question {
     }
 
     /// Returns the question if it still has no answer.
-    pub(in crate::components::timeline) fn handle(mut self, input: &Input, now: Instant) -> Option<Self> {
+    pub(in crate::components::timeline) fn handle(
+        mut self,
+        input: &Input,
+        now: Instant,
+    ) -> Option<Self> {
         if *input == Input::Cancel {
             self.answer(Answer::Refused);
             return None;
