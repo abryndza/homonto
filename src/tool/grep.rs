@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::io;
 use std::panic::resume_unwind;
 use std::path::PathBuf;
@@ -83,8 +84,19 @@ impl Grep {
 
 #[async_trait]
 impl ToolExecution for Grep {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "writing to a `String` cannot fail"
+    )]
     fn describe(&self) -> String {
-        format!("grep {}", self.pattern)
+        let mut description = format!("grep {}", self.pattern);
+        if let Some(path) = &self.path {
+            let _ = write!(description, " in {}", path.display());
+        }
+        if let Some(glob) = &self.glob {
+            let _ = write!(description, " ({glob})");
+        }
+        description
     }
 
     fn is_concurrency_safe(&self) -> bool {
