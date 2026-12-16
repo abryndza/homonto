@@ -69,7 +69,7 @@ impl SavedFile {
     pub(super) async fn finish(mut self) -> Vec<String> {
         if let Err(error) = self.file.flush().await {
             self.incomplete
-                .get_or_insert(Incomplete::WriteFailed(error.kind()));
+                .get_or_insert_with(|| Incomplete::WriteFailed(error.kind()));
         }
 
         let mut notes = vec![format!(

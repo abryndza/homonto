@@ -85,6 +85,10 @@ struct Start {
 
 impl Start {
     /// Returns what didn't fit.
+    #[expect(
+        clippy::naive_bytecount,
+        reason = "a dependency is not worth it for counting in at most 50 KB"
+    )]
     fn push<'a>(&mut self, chunk: &'a [u8]) -> &'a [u8] {
         if self.is_full {
             return chunk;
@@ -160,7 +164,7 @@ mod tests {
         let (start, rest) = pushed(&text);
 
         assert_eq!(start, text.as_bytes());
-        assert!(rest.is_empty());
+        assert_eq!(rest, b"");
     }
 
     #[test]
@@ -180,7 +184,7 @@ mod tests {
         let (start, rest) = pushed(&text);
 
         assert_eq!(start, text.as_bytes());
-        assert!(rest.is_empty());
+        assert_eq!(rest, b"");
     }
 
     #[test]
@@ -190,7 +194,7 @@ mod tests {
         let (start, rest) = pushed(&text);
 
         assert_eq!(start.len(), MAX_BYTES);
-        assert!(rest.is_empty());
+        assert_eq!(rest, b"");
     }
 
     #[test]
@@ -208,7 +212,7 @@ mod tests {
         let mut start = Start::default();
 
         for _ in 0..MAX_LINES - 1 {
-            assert!(start.push(b"line\n").is_empty());
+            assert_eq!(start.push(b"line\n"), b"");
         }
         // Only the first line of this chunk is the last one that fits.
         let rest = start.push(b"line\nover\n");
@@ -221,8 +225,8 @@ mod tests {
         let mut start = Start::default();
 
         for _ in 0..MAX_LINES {
-            assert!(start.push(b"li").is_empty());
-            assert!(start.push(b"ne\n").is_empty());
+            assert_eq!(start.push(b"li"), b"");
+            assert_eq!(start.push(b"ne\n"), b"");
         }
 
         assert_eq!(start.bytes(), "line\n".repeat(MAX_LINES).as_bytes());
@@ -232,7 +236,7 @@ mod tests {
     fn bytes_are_counted_over_many_chunks() {
         let mut start = Start::default();
 
-        assert!(start.push(&vec![b'a'; MAX_BYTES - 1]).is_empty());
+        assert_eq!(start.push(&vec![b'a'; MAX_BYTES - 1]), b"");
         let rest = start.push(b"bc");
 
         assert_eq!(rest, b"c");

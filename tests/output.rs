@@ -1,6 +1,8 @@
 //! What a tool writes into an `Output`, with the file for a text that is cut.
 
-use std::fs;
+use std::path::Path;
+
+use tokio::fs;
 
 use homonto::tool::{Output, ToolOutput};
 
@@ -52,7 +54,7 @@ async fn a_text_over_the_line_limit_gives_its_first_lines() {
     let ToolOutput(shown) = output.finish().await;
     assert!(shown.starts_with(&"line\n".repeat(LINE_LIMIT)), "{shown}");
     assert_eq!(shown.matches("line").count(), LINE_LIMIT);
-    discard(&shown);
+    discard(&shown).await;
 }
 
 #[tokio::test]
@@ -65,7 +67,7 @@ async fn a_text_over_the_byte_limit_gives_its_beginning() {
     let ToolOutput(shown) = output.finish().await;
     assert!(shown.starts_with(&"a".repeat(BYTE_LIMIT)), "{shown}");
     assert!(!shown.starts_with(&"a".repeat(BYTE_LIMIT + 1)), "{shown}");
-    discard(&shown);
+    discard(&shown).await;
 }
 
 #[tokio::test]
@@ -78,7 +80,7 @@ async fn the_file_holds_the_whole_text_pushed_in_pieces() {
     }
 
     let ToolOutput(shown) = output.finish().await;
-    assert_eq!(read(&saved_file(&shown)), pieces.concat().as_bytes());
+    assert_eq!(read(&saved_file(&shown)).await, pieces.concat().as_bytes());
 }
 
 #[tokio::test]
@@ -94,7 +96,7 @@ async fn the_note_about_the_cut_comes_before_the_notes_of_the_tool() {
     let cut = shown.find("[cut: the full output is in ").unwrap();
     let note = shown.find("[exit code: 1]").unwrap();
     assert!(cut < note, "{shown}");
-    discard(&shown);
+    discard(&shown).await;
 }
 
 #[tokio::test]
@@ -111,7 +113,7 @@ async fn a_character_split_by_the_cut_is_left_out_of_the_text_but_not_of_the_fil
         !shown.contains('ą') && !shown.contains('\u{fffd}'),
         "{shown}"
     );
-    assert_eq!(read(&saved_file(&shown)), text.as_bytes());
+    assert_eq!(read(&saved_file(&shown)).await, text.as_bytes());
 }
 
 #[tokio::test]
@@ -128,7 +130,7 @@ async fn a_chunk_that_ends_inside_a_character_is_whole_in_the_file() {
         shown.starts_with(&"ą".repeat(BYTE_LIMIT / 2 - 1)),
         "{shown}"
     );
-    assert_eq!(read(&saved_file(&shown)), text.as_bytes());
+    assert_eq!(read(&saved_file(&shown)).await, text.as_bytes());
 }
 
 #[tokio::test]
@@ -141,7 +143,7 @@ async fn bytes_that_are_not_utf8_are_shown_as_the_replacement_character_and_save
 
     let ToolOutput(shown) = output.finish().await;
     assert!(shown.starts_with("a\u{fffd}b\n"), "{shown}");
-    assert_eq!(read(&saved_file(&shown)), bytes);
+    assert_eq!(read(&saved_file(&shown)).await, bytes);
 }
 
 #[tokio::test]
@@ -155,9 +157,12 @@ async fn every_cut_output_gets_a_file_of_its_own() {
         paths.push(saved_file(&output.finish().await.0));
     }
 
-    assert_ne!(paths[0], paths[1]);
-    for path in paths {
-        fs::remove_file(path).unwrap();
+    let [first, second] = paths.as_slice() else {
+        panic!("two outputs, two paths");
+    };
+    assert_ne!(first, second);
+    for path in &paths {
+        fs::remove_file(path).await.unwrap();
     }
 }
 
@@ -173,11 +178,11 @@ async fn only_the_user_can_read_the_file_and_its_folder() {
 
     let path = saved_file(&output.finish().await.0);
 
-    let mode = |path: &str| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    let folder = std::path::Path::new(&path).parent().unwrap();
-    assert_eq!(mode(&path), 0o600);
-    assert_eq!(mode(folder.to_str().unwrap()), 0o700);
-    fs::remove_file(path).unwrap();
+    let mode = async |path: &Path| fs::metadata(path).await.unwrap().permissions().mode() & 0o777;
+    let folder = Path::new(&path).parent().unwrap();
+    assert_eq!(mode(Path::new(&path)).await, 0o600);
+    assert_eq!(mode(folder).await, 0o700);
+    fs::remove_file(path).await.unwrap();
 }
 
 #[tokio::test]
@@ -192,9 +197,12 @@ async fn the_file_holds_at_most_50_megabytes_and_the_note_says_it_is_not_complet
 
     let ToolOutput(shown) = output.finish().await;
     let path = saved_file(&shown);
-    assert_eq!(fs::metadata(&path).unwrap().len(), 50 * MEGABYTE as u64);
+    assert_eq!(
+        fs::metadata(&path).await.unwrap().len(),
+        50 * MEGABYTE as u64
+    );
     assert!(shown.contains("[the file is not complete"), "{shown}");
-    fs::remove_file(path).unwrap();
+    fs::remove_file(path).await.unwrap();
 }
 
 #[tokio::test]
@@ -210,7 +218,7 @@ async fn a_file_of_exactly_50_megabytes_is_complete() {
     let ToolOutput(shown) = output.finish().await;
     let path = saved_file(&shown);
     assert!(!shown.contains("not complete"), "{shown}");
-    fs::remove_file(path).unwrap();
+    fs::remove_file(path).await.unwrap();
 }
 
 /// The path from the note about the cut. The file is removed when the test ends well, so the
@@ -220,12 +228,12 @@ fn saved_file(shown: &str) -> String {
     after.split_once(']').unwrap().0.to_owned()
 }
 
-fn discard(shown: &str) {
-    fs::remove_file(saved_file(shown)).unwrap();
+async fn discard(shown: &str) {
+    fs::remove_file(saved_file(shown)).await.unwrap();
 }
 
-fn read(path: &str) -> Vec<u8> {
-    let bytes = fs::read(path).unwrap();
-    fs::remove_file(path).unwrap();
+async fn read(path: &str) -> Vec<u8> {
+    let bytes = fs::read(path).await.unwrap();
+    fs::remove_file(path).await.unwrap();
     bytes
 }

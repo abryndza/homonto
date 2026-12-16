@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio::fs;
 
-use crate::tool::{PreparedExecution, Preview, ToolError, ToolExecution, ToolOutput, ToolResult};
+use crate::tool::{Output, PreparedExecution, Preview, ToolError, ToolExecution};
 
 /// Replaces one fragment of a file. The model sees the doc comments of the fields.
 #[derive(Deserialize, JsonSchema)]
@@ -98,7 +98,7 @@ impl PreparedExecution for PreparedEdit {
         }
     }
 
-    async fn execute(self: Box<Self>) -> ToolResult {
+    async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
         let path = &self.edit.path;
         // The question may have waited for long, and somebody may have saved the file since.
         if read(path).await? != self.before {
@@ -110,7 +110,10 @@ impl PreparedExecution for PreparedEdit {
         fs::write(path, self.after)
             .await
             .map_err(|error| ToolError::file(path, &error))?;
-        Ok(ToolOutput(format!("edited {}", path.display())))
+        output
+            .push(format!("edited {}", path.display()).as_bytes())
+            .await;
+        Ok(())
     }
 }
 

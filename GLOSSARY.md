@@ -73,11 +73,19 @@ The model's request to run a tool with given arguments. Each tool call has a cal
 _Avoid_: Tool use, function call, invocation
 
 **Tool output**:
-The text a tool returns when the call succeeds. It goes back to the model and is shown to the user.
+The text a tool writes while it runs. It goes back to the model, which gets only its beginning (2000 lines or 50 KB, whichever comes first); when the text is longer, the whole of it goes to a file and a note says where. The harness does the cutting, so each tool does not.
 _Avoid_: Tool result
 
+**Note**:
+A line in square brackets at the end of a tool output, for example `[cut: …]`. It reaches the model even when the text is cut.
+_Avoid_: Footer, notice
+
+**Time limit**:
+How long a tool call may take: 60 s for preparing it and, separately, 60 s for executing it. Waiting for the user's answer is not counted. A call that runs out of time ends with a tool error, and the model still gets what the tool wrote so far, with a note.
+_Avoid_: Deadline
+
 **Tool error**:
-A failure that is the answer to a tool call and goes back to the model: either a bad call (unknown tool, invalid arguments) or a failed execution (for example a missing file). The model can react to it, so it does not end the turn. A refusal is the exception.
+A failure that is the answer to a tool call and goes back to the model: either a bad call (unknown tool, invalid arguments), a failed execution (for example a missing file) or a call that ran out of its time limit. The model can react to it, so it does not end the turn. A refusal is the exception.
 _Avoid_: Exception, tool failure
 
 **Aborted answer**:

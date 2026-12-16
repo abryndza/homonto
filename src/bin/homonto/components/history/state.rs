@@ -461,6 +461,28 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_call_that_ran_out_of_time_shows_only_that() {
+        let mut history = history_after([started("a", "bash sleep 100")]);
+        render(&mut history);
+        let output = ToolOutput("some\nlines\n[timed out after 60 s]".to_owned());
+
+        history.handle_agent_event(AgentEvent::ToolCallFinished {
+            call_id: "a".to_owned(),
+            result: Err(ToolError::TimedOut {
+                limit: Duration::from_secs(60),
+                output,
+            }),
+        });
+        history.handle_agent_event(AgentEvent::TurnDone);
+
+        assert_eq!(
+            small_screen(&mut history),
+            ["", "● bash sleep 100", "  timed out after 60 s", ""]
+        );
+        assert_eq!(dots(&mut history), [Color::Red]);
+    }
+
+    #[test]
     fn a_tool_call_that_still_runs_is_aborted_when_its_response_ends_early() {
         let ends = [
             AgentEvent::TurnCancelled,

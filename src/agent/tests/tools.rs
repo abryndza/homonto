@@ -1,7 +1,9 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
 use tokio::sync::Notify;
+use tokio::time::advance;
 
 use super::support::{
     Agent, answer, call, completed, describe, event, last_conversation, start, tool_call, user,
@@ -97,6 +99,29 @@ async fn a_tool_runs_while_the_response_still_streams() {
     assert_eq!(
         agent.events_until_turn_ends().await,
         ["usage 0", "usage 0", "turn done"]
+    );
+}
+
+#[tokio::test]
+async fn a_tool_that_runs_out_of_time_does_not_end_the_turn() {
+    let mut agent = start(vec![
+        Response::Streams(vec![tool_call("a", "stall", json!({})), completed()]),
+        Response::Streams(vec![completed()]),
+    ]);
+
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
+    agent.next_lines(3).await;
+    // The events of the agent wait only 5 s, less than the limit of a tool.
+    advance(Duration::from_secs(61)).await;
+    agent.events_until_turn_ends().await;
+
+    assert_eq!(
+        last_conversation(&agent),
+        [
+            user("Hi"),
+            call("a", "stall", json!({})),
+            answer("a", "written before the stop\n[timed out after 60 s]"),
+        ]
     );
 }
 
