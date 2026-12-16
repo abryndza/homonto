@@ -2,7 +2,7 @@ use tree_sitter::{Node, Parser};
 
 /// The syntax a read-only command may be built of. With anything else, such as a redirection, a
 /// substitution or a variable, the user is asked.
-const SAFE_SYNTAX: [&str; 18] = [
+const SAFE_SYNTAX: [&str; 17] = [
     "program",
     "list",
     "pipeline",
@@ -20,7 +20,6 @@ const SAFE_SYNTAX: [&str; 18] = [
     "||",
     ";",
     "&",
-    "\n",
 ];
 
 enum Options {
@@ -90,26 +89,40 @@ pub(super) fn is_read_only(command: &str) -> bool {
         .is_some_and(|tree| !tree.root_node().has_error() && is_safe(tree.root_node(), command))
 }
 
-/// Bash and tree-sitter split these into words and commands in different ways: white space after a
-/// backslash, and control characters such as `\r`. So `cat\`, a newline and `=a rm b` run `rm` in
-/// bash, while tree-sitter sees only arguments of `cat`.
+/// For some texts the tree is not what bash runs. An example in two lines:
+///
+/// ```text
+/// ls
+/// \rm a
+/// ```
+///
+/// tree-sitter sees `ls` with two arguments. Bash runs `ls`, and then `rm a`. The differences are in
+/// how lines and escaped spaces are read, so a command with any of them is not judged by its tree.
 fn may_differ_in_bash(command: &str) -> bool {
-    let is_unusual = |character: char| character.is_control() && !"\t\n".contains(character);
-    command.contains(is_unusual)
-        || command
-            .split('\\')
-            .skip(1)
-            .any(|after_backslash| after_backslash.starts_with(char::is_whitespace))
+    let next_characters = command.chars().skip(1);
+    let has_escaped_space = command
+        .chars()
+        .zip(next_characters)
+        .any(|(character, next)| character == '\\' && next.is_whitespace());
+    let has_control_character = command.chars().any(char::is_control); // a newline is one
+
+    has_escaped_space || has_control_character
 }
 
+/// Whether the node and everything in it is on the lists.
 fn is_safe(node: Node<'_>, source: &str) -> bool {
-    SAFE_SYNTAX.contains(&node.kind())
-        && (node.kind() != "command" || is_safe_command(&words(node, source)))
-        && node
-            .children(&mut node.walk())
-            .all(|child| is_safe(child, source))
+    if !SAFE_SYNTAX.contains(&node.kind()) {
+        return false;
+    }
+    if node.kind() == "command" && !is_safe_command(&words(node, source)) {
+        return false;
+    }
+
+    node.children(&mut node.walk())
+        .all(|child| is_safe(child, source))
 }
 
+/// The name of the program and its arguments, as they are written in the command.
 fn words<'a>(command: Node<'_>, source: &'a str) -> Vec<&'a str> {
     command
         .named_children(&mut command.walk())
@@ -118,25 +131,37 @@ fn words<'a>(command: Node<'_>, source: &'a str) -> Vec<&'a str> {
 }
 
 fn is_safe_command(words: &[&str]) -> bool {
-    SAFE_COMMANDS.iter().any(|(name, options)| {
-        words
-            .strip_prefix(*name)
-            .is_some_and(|arguments| match options {
-                Options::Any => true,
-                Options::Only(safe) => arguments
-                    .iter()
-                    .all(|argument| safe.contains(argument) || is_never_option(argument)),
-            })
-    })
+    for (name, options) in &SAFE_COMMANDS {
+        if let Some(arguments) = words.strip_prefix(*name) {
+            return options.allow(arguments);
+        }
+    }
+    false
 }
 
-/// The words are as written in the command, before the shell changes them: `"-delete"` and
-/// `\-delete` are options too, and so is `*` when there is a file named `-delete`.
-fn is_never_option(argument: &str) -> bool {
-    argument.strip_prefix(['"', '\'']).map_or_else(
-        || argument.starts_with(|first: char| first.is_alphanumeric() || "./_~".contains(first)),
-        |quoted| !quoted.starts_with(['-', '"', '\'']),
-    )
+impl Options {
+    fn allow(&self, arguments: &[&str]) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Only(safe) => arguments
+                .iter()
+                .all(|argument| safe.contains(argument) || !may_be_option(argument)),
+        }
+    }
+}
+
+/// Whether the program may get the argument with a `-` at the start. The shell changes what is
+/// written: `"-delete"` and `\-delete` become `-delete`, and so does `*` when a file has that name.
+fn may_be_option(argument: &str) -> bool {
+    let mut characters = argument.chars();
+    match characters.next() {
+        // The text in quotes stays as it is, so its first character decides. Another quote means
+        // empty quotes, as in `""-delete`, and then anything may follow.
+        Some('"' | '\'') => matches!(characters.next(), Some('-' | '"' | '\'')),
+        // These stay as they are too. Others, such as `*`, `{` or `\`, may turn into a `-`.
+        Some(first) => !(first.is_alphanumeric() || "./_~".contains(first)),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -221,6 +246,7 @@ mod tests {
     #[test]
     fn what_bash_splits_in_another_way_is_not_read_only() {
         assert_not_read_only(&[
+            "ls\n\\rm a",
             "cat\\\n=a rm b",
             "cat\\\r\nrm a",
             "cat a\rrm a",
