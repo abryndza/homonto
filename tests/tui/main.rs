@@ -6,7 +6,7 @@ mod support;
 use support::Tui;
 
 #[test]
-fn starts_with_empty_history_and_a_hint() {
+fn starts_with_empty_timeline_and_a_hint() {
     let tui = Tui::start(40, 10);
 
     tui.wait_for("No messages yet");
@@ -22,7 +22,7 @@ fn typed_text_shows_in_the_chat_input() {
 }
 
 #[test]
-fn enter_sends_the_message_to_history() {
+fn enter_sends_the_message_to_timeline() {
     let tui = Tui::start(40, 10);
     tui.type_text("Hello");
 

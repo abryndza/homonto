@@ -143,3 +143,7 @@ _Avoid_: Seam, extension point
 **Front end**:
 The part that shows the conversation and sends the user's messages and cancels to the agent loop. Today it is the terminal UI.
 _Avoid_: UI layer, view
+
+**Timeline**:
+The part of the terminal UI above the chat input that shows, in order, the banner, the conversation, what the model is doing, the queued messages and the open permission request.
+_Avoid_: History, transcript, feed

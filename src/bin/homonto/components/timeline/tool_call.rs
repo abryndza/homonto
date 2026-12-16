@@ -1,11 +1,11 @@
 use homonto::tool::ToolResult;
 use ratatui::{style::Stylize, text::Line};
 
-use crate::components::history::one_row::one_row;
+use crate::components::timeline::one_row::one_row;
 
 const ABORTED: &str = " aborted";
 
-/// A tool call as the history shows it: a dot with the color of its state, then what it does.
+/// A tool call as the timeline shows it: a dot with the color of its state, then what it does.
 pub(super) struct ToolCall {
     call_id: String,
     description: String,

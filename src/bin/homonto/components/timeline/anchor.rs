@@ -1,10 +1,10 @@
-use crate::components::history::layout::Layout;
+use crate::components::timeline::layout::Layout;
 
-/// How many rows the header takes, so it cannot be mixed up with a row of the history.
+/// How many rows the header takes, so it cannot be mixed up with a row of the timeline.
 #[derive(Clone, Copy)]
 pub(super) struct HeaderRows(pub(super) usize);
 
-/// The row at the top of a view the user scrolled up. It is a place in a part of the history
+/// The row at the top of a view the user scrolled up. It is a place in a part of the timeline
 /// and not a row number, so the view stays there when the width changes.
 #[derive(Clone, Copy)]
 pub(super) enum Anchor {
@@ -22,7 +22,7 @@ pub(super) enum Anchor {
 }
 
 impl Anchor {
-    /// The anchor at `top`, a row of the whole history.
+    /// The anchor at `top`, a row of the whole timeline.
     pub(super) fn at(top: usize, header: HeaderRows, layout: &Layout) -> Self {
         if top < header.0 {
             return Self::Header { row: top };
@@ -38,7 +38,7 @@ impl Anchor {
         Self::Footer { row }
     }
 
-    /// The row of the whole history the anchor is at. A part that got shorter at a new width
+    /// The row of the whole timeline the anchor is at. A part that got shorter at a new width
     /// gives its last row.
     pub(super) fn top(self, header: HeaderRows, layout: &Layout) -> usize {
         match self {

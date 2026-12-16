@@ -4,9 +4,9 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use crate::components::history::tool_call::ToolCall;
+use crate::components::timeline::tool_call::ToolCall;
 
-/// One thing the history shows below the banner.
+/// One thing the timeline shows below the banner.
 pub(super) enum Entry {
     UserMessage(String),
     /// Grows while the response streams.

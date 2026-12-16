@@ -22,7 +22,7 @@ and no "ą") to make it easier to type in a terminal.
   question shows the change, `Enter` or a click on "Yes" allows it, `Esc` or "No" refuses.
 - ⏳ A message sent while the model answers waits in a queue.
 - ✋ `Esc` stops the answer. If messages are queued, they are sent right away.
-- 📜 The history scrolls with the mouse wheel, `PageUp` and `PageDown`.
+- 📜 The timeline scrolls with the mouse wheel, `PageUp` and `PageDown`.
 
 ## 🚧 Planned
 
