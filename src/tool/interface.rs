@@ -13,6 +13,12 @@ pub trait ToolExecution: Send {
     /// have many lines: only the front end knows how much fits on the screen.
     fn describe(&self) -> String;
 
+    /// The description in the question to the user. Shorter than `describe` when the preview shows
+    /// the rest.
+    fn describe_in_question(&self) -> String {
+        self.describe()
+    }
+
     /// Whether the call can run at the same time as other such calls without them affecting each
     /// other. Reading can; a call that changes something runs alone.
     fn is_concurrency_safe(&self) -> bool;

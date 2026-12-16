@@ -32,6 +32,10 @@ impl Bash {
 #[async_trait]
 impl ToolExecution for Bash {
     fn describe(&self) -> String {
+        format!("bash {}", self.command)
+    }
+
+    fn describe_in_question(&self) -> String {
         "run bash".to_owned()
     }
 
@@ -83,10 +87,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_question_shows_the_whole_command() {
+    fn the_question_shows_the_command_once_in_the_preview() {
         let bash = bash(None);
 
-        assert_eq!(bash.describe(), "run bash");
+        assert_eq!(bash.describe(), "bash cargo test | tail");
+        assert_eq!(bash.describe_in_question(), "run bash");
         assert_eq!(bash.preview(), Preview::Plain(bash.command));
     }
 
