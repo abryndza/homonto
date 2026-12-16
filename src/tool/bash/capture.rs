@@ -131,6 +131,21 @@ mod tests {
         assert_eq!(captured(&text).await, text);
     }
 
+    #[tokio::test]
+    async fn the_limits_count_all_the_pieces_that_arrive() {
+        for (piece, expected) in [
+            ("line\n".repeat(1500), "line\n".repeat(MAX_LINES)),
+            ("a".repeat(30_000), "a".repeat(MAX_BYTES)),
+        ] {
+            let mut pipe = piece.as_bytes().chain(piece.as_bytes());
+            let mut output = Output::default();
+
+            read_start(&mut pipe, &mut output).await.unwrap();
+
+            assert_eq!(output.finish().0, expected);
+        }
+    }
+
     async fn captured(text: &str) -> String {
         let mut output = Output::default();
         capture(text.as_bytes(), &mut output).await.unwrap();
