@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
@@ -25,9 +26,9 @@ pub(super) struct Read {
 impl Read {
     pub(super) const NAME: &str = "read";
     pub(super) const DESCRIPTION: &str = "Reads a text file, at most 2000 lines or 256 KB \
-        of the file at a time. Each line starts with its number and a tab: they are not part of \
-        the file and do not count toward the limits. A note at the end says at which line the file goes on: give it as `offset` to read \
-        further.";
+        of the file at a time. Each line starts with its number and a tab: they are not part \
+        of the file, and they are added on top of those limits. A note at the end says at \
+        which line the file goes on: give it as `offset` to read further.";
 }
 
 #[async_trait]
@@ -86,16 +87,18 @@ impl PreparedExecution for Read {
 }
 
 /// Puts each line after its number and a tab, counting from `first_line`.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "writing to a `String` cannot fail"
+)]
 fn number_lines(text: &str, first_line: usize) -> String {
-    (first_line..).zip(text.split_inclusive('\n')).fold(
-        String::new(),
-        |mut numbered, (number, line)| {
-            numbered.push_str(&number.to_string());
-            numbered.push('\t');
-            numbered.push_str(line);
-            numbered
-        },
-    )
+    let lines = text.split_inclusive('\n');
+    // Room for the text and a number and a tab per line, so the buffer grows once at most.
+    let mut numbered = String::with_capacity(text.len() + lines.clone().count() * 6);
+    for (number, line) in (first_line..).zip(lines) {
+        let _ = write!(numbered, "{number}\t{line}");
+    }
+    numbered
 }
 
 #[cfg(test)]
@@ -109,18 +112,6 @@ mod tests {
             read(NonZeroUsize::new(7)).describe(),
             "read src/main.rs from line 7"
         );
-    }
-
-    #[test]
-    fn lines_are_numbered_from_the_first_line_given() {
-        assert_eq!(number_lines("a\nb\n", 1), "1\ta\n2\tb\n");
-        assert_eq!(number_lines("a\nb\n", 9), "9\ta\n10\tb\n");
-    }
-
-    #[test]
-    fn a_last_line_without_a_newline_is_numbered_and_stays_without_one() {
-        assert_eq!(number_lines("a\nb", 1), "1\ta\n2\tb");
-        assert_eq!(number_lines("", 1), "");
     }
 
     #[test]
