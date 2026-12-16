@@ -5,11 +5,12 @@ use serde_json::{Value, json};
 
 #[tokio::test]
 async fn an_existing_file_gives_its_lines_each_with_its_number() {
-    let ToolOutput(output) = read("Cargo.toml").await.unwrap();
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/numbered.txt");
+    tokio::fs::write(path, "one\ntwo").await.unwrap();
 
-    assert!(
-        output.starts_with("1\t[package]\n2\tname = \"homonto\"\n"),
-        "{output}"
+    assert_eq!(
+        read(path).await,
+        Ok(ToolOutput("1\tone\n2\ttwo".to_owned()))
     );
 }
 
@@ -65,6 +66,31 @@ async fn a_read_from_an_offset_gives_the_lines_from_there() {
         Ok(ToolOutput("2\ttwo\n3\tthree\n".to_owned()))
     );
     assert!(matches!(from(4).await, Err(ToolError::Failed(_))));
+}
+
+#[tokio::test]
+async fn a_cut_read_from_an_offset_numbers_from_the_offset() {
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/offset_cut.txt");
+    tokio::fs::write(path, "line\n".repeat(2005)).await.unwrap();
+
+    let ToolOutput(output) = run(json!({ "path": path, "offset": 3 })).await.unwrap();
+
+    assert!(output.starts_with("3\tline\n4\tline\n"));
+    assert!(output.ends_with("\n2002\tline\n[cut: the file goes on at line 2003]"));
+}
+
+#[tokio::test]
+async fn the_numbers_do_not_count_against_the_byte_limit() {
+    // 1999 lines of 127 bytes: 253 873 bytes in the file, under 256 KB, and over it with numbers.
+    let line = format!("{}\n", "a".repeat(126));
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/numbers_not_counted.txt");
+    tokio::fs::write(path, line.repeat(1999)).await.unwrap();
+
+    let ToolOutput(output) = read(path).await.unwrap();
+
+    assert!(output.len() > 256 * 1024, "{} bytes", output.len());
+    assert!(output.contains("\n1999\taaa"));
+    assert!(!output.contains("[cut"));
 }
 
 #[tokio::test]

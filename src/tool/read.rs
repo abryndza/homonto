@@ -1,4 +1,3 @@
-use std::fmt;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
@@ -26,8 +25,8 @@ pub(super) struct Read {
 impl Read {
     pub(super) const NAME: &str = "read";
     pub(super) const DESCRIPTION: &str = "Reads a text file, at most 2000 lines or 256 KB \
-        at a time. Each line starts with its number and a tab, which are not part of the file. \
-        A note at the end says at which line the file goes on: give it as `offset` to read \
+        of the file at a time. Each line starts with its number and a tab: they are not part of \
+        the file and do not count toward the limits. A note at the end says at which line the file goes on: give it as `offset` to read \
         further.";
 }
 
@@ -64,43 +63,39 @@ impl PreparedExecution for Read {
         let start = self.offset.map_or(1, NonZeroUsize::get);
         let lines = start..start.saturating_add(MAX_LINES);
 
-        match read_lines(&self.path, lines, MAX_BYTES).await? {
+        let (text, next_line) = match read_lines(&self.path, lines, MAX_BYTES).await? {
             Lines::ToEnd(text) if text.is_empty() && start > 1 => {
                 let path = self.path.display();
                 return Err(ToolError::Failed(format!(
                     "{path}: there is no line {start}"
                 )));
             }
-            Lines::ToEnd(text) => output.push(numbered(&text, start).as_bytes()),
-            Lines::Cut { text, next_line } => {
-                output.push(numbered(&text, start).as_bytes());
-                output.note(if next_line > start {
-                    format!("cut: the file goes on at line {next_line}")
-                } else {
-                    format!("cut: line {start} is too long to read whole")
-                });
-            }
+            Lines::ToEnd(text) => (text, None),
+            Lines::Cut { text, next_line } => (text, Some(next_line)),
+        };
+        output.push(number_lines(&text, start).as_bytes());
+        if let Some(next_line) = next_line {
+            output.note(if next_line > start {
+                format!("cut: the file goes on at line {next_line}")
+            } else {
+                format!("cut: line {start} is too long to read whole")
+            });
         }
         Ok(())
     }
 }
 
-fn numbered(text: &str, first_line: usize) -> String {
-    NumberedLines { text, first_line }.to_string()
-}
-
-struct NumberedLines<'a> {
-    text: &'a str,
-    first_line: usize,
-}
-
-impl fmt::Display for NumberedLines<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (number, line) in (self.first_line..).zip(self.text.split_inclusive('\n')) {
-            write!(formatter, "{number}\t{line}")?;
-        }
-        Ok(())
-    }
+/// Puts each line after its number and a tab, counting from `first_line`.
+fn number_lines(text: &str, first_line: usize) -> String {
+    (first_line..).zip(text.split_inclusive('\n')).fold(
+        String::new(),
+        |mut numbered, (number, line)| {
+            numbered.push_str(&number.to_string());
+            numbered.push('\t');
+            numbered.push_str(line);
+            numbered
+        },
+    )
 }
 
 #[cfg(test)]
@@ -114,6 +109,18 @@ mod tests {
             read(NonZeroUsize::new(7)).describe(),
             "read src/main.rs from line 7"
         );
+    }
+
+    #[test]
+    fn lines_are_numbered_from_the_first_line_given() {
+        assert_eq!(number_lines("a\nb\n", 1), "1\ta\n2\tb\n");
+        assert_eq!(number_lines("a\nb\n", 9), "9\ta\n10\tb\n");
+    }
+
+    #[test]
+    fn a_last_line_without_a_newline_is_numbered_and_stays_without_one() {
+        assert_eq!(number_lines("a\nb", 1), "1\ta\n2\tb");
+        assert_eq!(number_lines("", 1), "");
     }
 
     #[test]
