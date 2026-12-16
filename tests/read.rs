@@ -4,10 +4,13 @@ use homonto::tool::{Output, ToolError, ToolOutput, ToolResult, tools_factory};
 use serde_json::{Value, json};
 
 #[tokio::test]
-async fn an_existing_file_gives_its_text() {
-    let text = include_str!("../Cargo.toml").to_owned();
+async fn an_existing_file_gives_its_lines_each_with_its_number() {
+    let ToolOutput(output) = read("Cargo.toml").await.unwrap();
 
-    assert_eq!(read("Cargo.toml").await, Ok(ToolOutput(text)));
+    assert!(
+        output.starts_with("1\t[package]\n2\tname = \"homonto\"\n"),
+        "{output}"
+    );
 }
 
 #[tokio::test]
@@ -35,7 +38,7 @@ async fn a_huge_file_gives_its_beginning_and_says_it_was_cut() {
 
     let ToolOutput(output) = read(path).await.unwrap();
 
-    assert!(output.starts_with("aąą"));
+    assert!(output.starts_with("1\taąą"));
     assert!(output.len() < text.len(), "{} bytes", output.len());
     assert!(output.ends_with("\n[cut: line 1 is too long to read whole]"));
 }
@@ -45,8 +48,10 @@ async fn a_file_with_many_lines_gives_the_first_2000() {
     let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/many_lines.txt");
     tokio::fs::write(path, "line\n".repeat(2001)).await.unwrap();
 
-    let expected = "line\n".repeat(2000) + "[cut: the file goes on at line 2001]";
-    assert_eq!(read(path).await, Ok(ToolOutput(expected)));
+    let ToolOutput(output) = read(path).await.unwrap();
+
+    assert!(output.starts_with("1\tline\n2\tline\n"));
+    assert!(output.ends_with("\n2000\tline\n[cut: the file goes on at line 2001]"));
 }
 
 #[tokio::test]
@@ -55,7 +60,10 @@ async fn a_read_from_an_offset_gives_the_lines_from_there() {
     tokio::fs::write(path, "one\ntwo\nthree\n").await.unwrap();
 
     let from = |line| run(json!({ "path": path, "offset": line }));
-    assert_eq!(from(2).await, Ok(ToolOutput("two\nthree\n".to_owned())));
+    assert_eq!(
+        from(2).await,
+        Ok(ToolOutput("2\ttwo\n3\tthree\n".to_owned()))
+    );
     assert!(matches!(from(4).await, Err(ToolError::Failed(_))));
 }
 

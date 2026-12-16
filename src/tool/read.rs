@@ -1,3 +1,4 @@
+use std::fmt;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
@@ -25,8 +26,9 @@ pub(super) struct Read {
 impl Read {
     pub(super) const NAME: &str = "read";
     pub(super) const DESCRIPTION: &str = "Reads a text file, at most 2000 lines or 256 KB \
-        at a time. A note at the end says at which line the file goes on: give it as `offset` to \
-        read further.";
+        at a time. Each line starts with its number and a tab, which are not part of the file. \
+        A note at the end says at which line the file goes on: give it as `offset` to read \
+        further.";
 }
 
 #[async_trait]
@@ -69,15 +71,33 @@ impl PreparedExecution for Read {
                     "{path}: there is no line {start}"
                 )));
             }
-            Lines::ToEnd(text) => output.push(text.as_bytes()),
+            Lines::ToEnd(text) => output.push(numbered(&text, start).as_bytes()),
             Lines::Cut { text, next_line } => {
-                output.push(text.as_bytes());
+                output.push(numbered(&text, start).as_bytes());
                 output.note(if next_line > start {
                     format!("cut: the file goes on at line {next_line}")
                 } else {
                     format!("cut: line {start} is too long to read whole")
                 });
             }
+        }
+        Ok(())
+    }
+}
+
+fn numbered(text: &str, first_line: usize) -> String {
+    NumberedLines { text, first_line }.to_string()
+}
+
+struct NumberedLines<'a> {
+    text: &'a str,
+    first_line: usize,
+}
+
+impl fmt::Display for NumberedLines<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (number, line) in (self.first_line..).zip(self.text.split_inclusive('\n')) {
+            write!(formatter, "{number}\t{line}")?;
         }
         Ok(())
     }
