@@ -1,0 +1,159 @@
+//! The `grep` tool on real files.
+
+use homonto::tool::{Output, ToolError, ToolOutput, ToolResult, tools_factory};
+use serde_json::{Value, json};
+use tokio::fs;
+
+#[tokio::test]
+async fn each_matching_line_comes_with_its_file_and_number() {
+    let root = directory(
+        "matching_lines",
+        &[("a.txt", "one\ntwo\nthree\n"), ("b.txt", "two too\n")],
+    )
+    .await;
+
+    assert_eq!(
+        grep("two", &root).await,
+        Ok(ToolOutput(format!(
+            "{root}/a.txt:2:two\n{root}/b.txt:1:two too\n"
+        )))
+    );
+}
+
+#[tokio::test]
+async fn a_glob_limits_the_search_to_the_files_it_matches() {
+    let root = directory(
+        "glob",
+        &[
+            ("a.rs", "fn a\n"),
+            ("b.txt", "fn b\n"),
+            ("sub/c.rs", "fn c\n"),
+        ],
+    )
+    .await;
+
+    let output = run(json!({ "pattern": "fn", "path": root, "glob": "*.rs" })).await;
+
+    assert_eq!(
+        output,
+        Ok(ToolOutput(format!(
+            "{root}/a.rs:1:fn a\n{root}/sub/c.rs:1:fn c\n"
+        )))
+    );
+}
+
+#[tokio::test]
+async fn files_that_git_ignores_are_not_searched() {
+    let root = directory(
+        "gitignore",
+        &[
+            (".gitignore", "ignored.txt\n"),
+            ("ignored.txt", "match\n"),
+            ("kept.txt", "match\n"),
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        grep("match", &root).await,
+        Ok(ToolOutput(format!("{root}/kept.txt:1:match\n")))
+    );
+}
+
+#[tokio::test]
+async fn a_pattern_that_is_not_a_regex_is_an_error() {
+    let root = directory("invalid_regex", &[("a.txt", "text\n")]).await;
+
+    let error = grep("(", &root).await.err();
+
+    assert!(
+        matches!(error, Some(ToolError::InvalidArguments(_))),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_missing_path_is_an_error_that_names_it() {
+    let Err(ToolError::Failed(message)) = grep("text", "no/such/directory").await else {
+        panic!("the search did not fail");
+    };
+
+    assert!(message.contains("no/such/directory"), "{message}");
+}
+
+#[tokio::test]
+async fn a_binary_file_gives_no_lines() {
+    let root = directory("binary", &[("a.bin", "match\0\n")]).await;
+
+    assert_eq!(grep("match", &root).await, Ok(ToolOutput(String::new())));
+}
+
+#[tokio::test]
+async fn many_matches_give_whole_lines_up_to_the_limit_and_say_they_were_cut() {
+    let root = directory("limit", &[("a.txt", &"match\n".repeat(10_000))]).await;
+
+    let ToolOutput(output) = grep("match", &root).await.unwrap();
+
+    let (found, note) = output.rsplit_once('\n').unwrap();
+    assert!(note.starts_with("[cut"), "{note}");
+    assert!(found.len() < 10_000 * format!("{root}/a.txt:1:match").len());
+    for (number, line) in (1..).zip(found.lines()) {
+        assert_eq!(line, format!("{root}/a.txt:{number}:match"));
+    }
+}
+
+#[tokio::test]
+async fn a_very_long_line_is_shortened_and_the_search_goes_on() {
+    let text = format!("match {}\nmatch again\n", "a".repeat(100_000));
+    let root = directory("long_line", &[("a.txt", &text)]).await;
+
+    let ToolOutput(output) = grep("match", &root).await.unwrap();
+
+    assert!(
+        output.starts_with(&format!("{root}/a.txt:1:match aaa")),
+        "{output}"
+    );
+    assert!(
+        output.ends_with(&format!("\n{root}/a.txt:2:match again\n")),
+        "{output}"
+    );
+    assert!(output.len() < 2_000, "{} bytes", output.len());
+}
+
+#[tokio::test]
+async fn without_a_path_the_working_directory_is_searched() {
+    let arguments =
+        json!({ "pattern": "without_a_path_the_working", "path": null, "glob": "grep.rs" });
+
+    let ToolOutput(output) = run(arguments).await.unwrap();
+
+    assert!(output.contains("tests/grep.rs:"), "{output}");
+}
+
+/// A fresh directory with `files` in it, named after the test. The files sit right in it, or in
+/// `sub`.
+async fn directory(test: &str, files: &[(&str, &str)]) -> String {
+    let root = format!("{}/grep/{test}", env!("CARGO_TARGET_TMPDIR"));
+    if fs::try_exists(&root).await.unwrap() {
+        fs::remove_dir_all(&root).await.unwrap();
+    }
+    fs::create_dir_all(format!("{root}/sub")).await.unwrap();
+    for (name, text) in files {
+        fs::write(format!("{root}/{name}"), text).await.unwrap();
+    }
+    root
+}
+
+async fn grep(pattern: &str, path: &str) -> ToolResult {
+    run(json!({ "pattern": pattern, "path": path, "glob": null })).await
+}
+
+async fn run(arguments: Value) -> ToolResult {
+    let mut output = Output::default();
+    tools_factory::create("grep", &arguments)?
+        .prepare()
+        .await?
+        .execute(&mut output)
+        .await?;
+    Ok(output.finish())
+}

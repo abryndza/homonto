@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::provider::ToolSpec;
 use crate::tool::bash::Bash;
 use crate::tool::edit::Edit;
+use crate::tool::grep::Grep;
 use crate::tool::read::Read;
 use crate::tool::{ToolError, ToolExecution};
 
@@ -17,6 +18,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec::<Read>(Read::NAME, Read::DESCRIPTION),
         spec::<Edit>(Edit::NAME, Edit::DESCRIPTION),
         spec::<Bash>(Bash::NAME, Bash::DESCRIPTION),
+        spec::<Grep>(Grep::NAME, Grep::DESCRIPTION),
     ]
 }
 
@@ -25,6 +27,7 @@ pub fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, T
         Read::NAME => Ok(Box::new(parse::<Read>(arguments)?)),
         Edit::NAME => Ok(Box::new(parse::<Edit>(arguments)?)),
         Bash::NAME => Ok(Box::new(parse::<Bash>(arguments)?)),
+        Grep::NAME => Ok(Box::new(parse::<Grep>(arguments)?)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
     }
 }
