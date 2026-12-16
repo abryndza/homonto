@@ -58,11 +58,6 @@ pub(crate) fn permission_request(
 /// The screen as text, row after row, with no line breaks.
 pub(crate) fn render_to_text(widget: impl Widget, width: u16, height: u16) -> String {
     let buf = render_to_buffer(widget, Rect::new(0, 0, width, height));
-    buffer_text(&buf)
-}
-
-/// The text of `buf`, row after row, with no line breaks.
-pub(crate) fn buffer_text(buf: &Buffer) -> String {
     buf.content().iter().map(Cell::symbol).collect()
 }
 
@@ -77,12 +72,7 @@ pub(crate) fn rows(screen: &str, width: usize) -> Vec<String> {
 
 /// The screen with colors, for changes that text alone doesn't show.
 pub(crate) fn render_to_buffer(widget: impl Widget, area: Rect) -> Buffer {
-    draw_to_buffer(area, |area, buf| widget.render(area, buf))
-}
-
-/// The screen that `draw` makes in `area`, for what draws with more than a `Widget` gets.
-pub(crate) fn draw_to_buffer(area: Rect, draw: impl FnOnce(Rect, &mut Buffer)) -> Buffer {
     let mut buf = Buffer::empty(area);
-    draw(area, &mut buf);
+    widget.render(area, &mut buf);
     buf
 }
