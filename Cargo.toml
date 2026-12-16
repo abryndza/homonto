@@ -21,7 +21,7 @@ unicode-truncate = { version = "2.0.1", default-features = false }
 
 [dev-dependencies]
 fake-responses-api = { path = "crates/fake-responses-api" }
-tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time", "test-util"] }
+tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "process", "time", "test-util"] }
 tui-test-rs = "0.1.1"
 
 [workspace]

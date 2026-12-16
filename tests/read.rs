@@ -1,5 +1,7 @@
 //! The `read` tool on real files.
 
+use std::time::Duration;
+
 use homonto::tool::{Output, ToolError, ToolOutput, ToolResult, tools_factory};
 use serde_json::json;
 
@@ -29,7 +31,7 @@ async fn a_huge_file_gives_its_beginning_and_says_it_was_cut() {
 
     assert!(output.starts_with("aąą"));
     assert!(output.len() < text.len(), "{} bytes", output.len());
-    assert!(output.ends_with("\n[cut: the file is longer than 2000 lines or 50 KB]"));
+    assert!(output.ends_with("\n[cut: the file goes on at line 2]"));
 }
 
 #[tokio::test]
@@ -40,6 +42,41 @@ async fn the_rest_of_a_huge_file_is_not_read() {
     tokio::fs::write(path, &bytes).await.unwrap();
 
     assert!(read(path).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_symlink_to_a_file_is_read_as_the_file() {
+    let link = concat!(env!("CARGO_TARGET_TMPDIR"), "/link_to_cargo_toml");
+    let _ = tokio::fs::remove_file(link).await;
+    tokio::fs::symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"), link)
+        .await
+        .unwrap();
+
+    assert_eq!(read(link).await, read("Cargo.toml").await);
+}
+
+/// What is not a regular file is refused without being opened: opening a FIFO waits for a writer.
+#[tokio::test]
+async fn what_is_not_a_regular_file_is_refused_at_once() {
+    let fifo = concat!(env!("CARGO_TARGET_TMPDIR"), "/read.fifo");
+    let _ = tokio::fs::remove_file(fifo).await;
+    assert!(
+        tokio::process::Command::new("mkfifo")
+            .arg(fifo)
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+
+    for path in ["src", "/dev/zero", fifo] {
+        let result = tokio::time::timeout(Duration::from_secs(5), read(path)).await;
+
+        let Ok(Err(ToolError::Failed(message))) = result else {
+            panic!("{path} was not refused: {result:?}");
+        };
+        assert!(message.contains("not a regular file"), "{message}");
+    }
 }
 
 async fn read(path: &str) -> ToolResult {

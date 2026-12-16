@@ -1,5 +1,7 @@
 //! The `edit` tool on real files.
 
+use std::time::Duration;
+
 use homonto::tool::{Output, PreparedExecution, Preview, ToolError, ToolOutput, tools_factory};
 use serde_json::json;
 
@@ -81,6 +83,60 @@ async fn a_file_changed_after_the_question_is_left_alone() {
 
     assert_fails_about(&path, result);
     assert_eq!(text_of(&path).await, "zero\none\ntwo\n");
+}
+
+#[tokio::test]
+async fn a_symlink_to_a_file_edits_the_file() {
+    let path = file("linked.txt", "one\n").await;
+    let link = format!("{path}.link");
+    let _ = tokio::fs::remove_file(&link).await;
+    tokio::fs::symlink(&path, &link).await.unwrap();
+
+    let edit = prepare(&link, "one", "1").await.unwrap();
+    execute(edit).await.unwrap();
+
+    assert_eq!(text_of(&path).await, "1\n");
+}
+
+/// What is not a regular file is refused before the user is asked, and without being opened:
+/// opening a FIFO waits for a writer.
+#[tokio::test]
+async fn what_is_not_a_regular_file_is_refused_at_once() {
+    let fifo = concat!(env!("CARGO_TARGET_TMPDIR"), "/edit.fifo");
+    let _ = tokio::fs::remove_file(fifo).await;
+    assert!(
+        tokio::process::Command::new("mkfifo")
+            .arg(fifo)
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+
+    for path in ["src", "/dev/zero", fifo] {
+        let result = tokio::time::timeout(Duration::from_secs(5), prepare(path, "a", "b")).await;
+
+        let Ok(Err(ToolError::Failed(message))) = result else {
+            panic!("{path} was not refused");
+        };
+        assert!(message.contains("not a regular file"), "{message}");
+    }
+}
+
+#[tokio::test]
+async fn a_file_of_10_mb_is_edited_and_a_longer_one_is_left_alone() {
+    let ten_mb = 10 * 1024 * 1024;
+    let text = format!("one{}", "x".repeat(ten_mb - 3));
+    let path = file("ten_mb.txt", &text).await;
+    execute(prepare(&path, "one", "1").await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(text_of(&path).await, text.replacen("one", "1", 1));
+
+    let longer = format!("{text}x");
+    let path = file("over_ten_mb.txt", &longer).await;
+    assert_fails_about(&path, prepare(&path, "one", "1").await);
+    assert_eq!(text_of(&path).await, longer);
 }
 
 async fn prepare(

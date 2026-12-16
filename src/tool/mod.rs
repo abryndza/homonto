@@ -1,6 +1,7 @@
 //! The tools the model can call.
 
 mod edit;
+mod file;
 mod interface;
 mod output;
 mod read;
