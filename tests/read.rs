@@ -35,6 +35,22 @@ async fn a_huge_file_gives_its_beginning_and_says_it_was_cut() {
 }
 
 #[tokio::test]
+async fn a_file_over_the_line_limit_gives_its_first_lines_and_says_where_it_goes_on() {
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/many_lines.txt");
+    tokio::fs::write(path, "line\n".repeat(2001)).await.unwrap();
+
+    let ToolOutput(output) = read(path).await.unwrap();
+
+    assert_eq!(
+        output,
+        format!(
+            "{}[cut: the file goes on at line 2001]",
+            "line\n".repeat(2000)
+        )
+    );
+}
+
+#[tokio::test]
 async fn the_rest_of_a_huge_file_is_not_read() {
     let mut bytes = vec![b'a'; 100_000];
     bytes.push(0xff); // not UTF-8, so reading it would be an error
