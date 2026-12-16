@@ -111,13 +111,15 @@ mod tests {
         let start = Instant::now();
         let mut clock = Clock::new(start, start + ms(50));
 
-        clock.frame(&Blink { started: start });
         clock.frame(&Blink {
-            started: start - ms(20),
+            started: start + ms(20),
         });
         clock.frame(&Blink { started: start });
+        clock.frame(&Blink {
+            started: start + ms(30),
+        });
 
-        assert_eq!(clock.next_redraw(), Some(start + ms(80)));
+        assert_eq!(clock.next_redraw(), Some(start + ms(100)));
     }
 
     #[test]

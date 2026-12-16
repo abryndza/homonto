@@ -2,12 +2,9 @@ mod agent;
 mod app;
 mod components;
 mod event_loop;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the front end starts to use the framework in the next step"
-    )
+#[expect(
+    dead_code,
+    reason = "the front end starts to use the framework in the next step"
 )]
 mod framework;
 mod terminal;
