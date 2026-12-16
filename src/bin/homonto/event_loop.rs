@@ -5,7 +5,6 @@ use std::{
 };
 
 use homonto::agent::PermissionRequest;
-use ratatui::layout::Rect;
 use tokio::sync::mpsc::Receiver;
 use tokio::time::{self, Interval, MissedTickBehavior};
 
@@ -29,12 +28,11 @@ pub(crate) async fn run(
     let mut app = App::default();
     let mut frames = frame_interval();
     let mut dirty = true;
-    let mut screen = Rect::default();
 
     loop {
         tokio::select! {
             input = terminal.next_input() => {
-                if on_input(terminal, agent, &mut app, input, screen).await? == Flow::Quit {
+                if on_input(terminal, agent, &mut app, input).await? == Flow::Quit {
                     return Ok(());
                 }
                 dirty = true;
@@ -53,7 +51,7 @@ pub(crate) async fn run(
                 dirty = true;
             }
             now = frames.tick(), if dirty || app.is_animating() => {
-                screen = on_frame(terminal, &mut app, now.into_std())?;
+                on_frame(terminal, &mut app, now.into_std())?;
                 dirty = false;
             }
         }
@@ -65,17 +63,15 @@ async fn on_input(
     agent: &Agent,
     app: &mut App,
     input: Option<io::Result<Input>>,
-    screen: Rect,
 ) -> Result<Flow, Box<dyn Error>> {
     let Some(input) = input else {
         return Ok(Flow::Quit); // the terminal is gone
     };
-    let effect = app.handle(input?, screen, Instant::now());
+    let effect = app.handle(input?, Instant::now());
     apply(terminal, agent, effect).await
 }
 
-/// Returns the area the app was drawn in.
-fn on_frame(terminal: &mut Terminal, app: &mut App, now: Instant) -> io::Result<Rect> {
+fn on_frame(terminal: &mut Terminal, app: &mut App, now: Instant) -> io::Result<()> {
     app.advance_animations(now);
     terminal.draw(&mut *app)
 }

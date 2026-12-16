@@ -3,17 +3,14 @@ use std::time::Instant;
 use homonto::agent::{AgentEvent, PermissionRequest};
 use ratatui::{
     buffer::Buffer,
-    layout::{Constraint, Layout, Position, Rect},
+    layout::{Constraint, Layout, Rect},
     widgets::Widget,
 };
 
 use crate::{
     components::{ChatInput, Timeline},
-    terminal::{Input, Scroll},
+    terminal::Input,
 };
-
-/// How far one turn of the mouse wheel scrolls the timeline.
-const WHEEL_ROWS: usize = 1;
 
 /// What the event loop has to do after the app handled an input.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,12 +28,11 @@ pub(crate) struct App {
 }
 
 impl App {
-    /// `screen` is the area the app was last drawn in.
-    pub(crate) fn handle(&mut self, input: Input, screen: Rect, now: Instant) -> Option<Effect> {
+    pub(crate) fn handle(&mut self, input: Input, now: Instant) -> Option<Effect> {
         match input {
             Input::Interrupt => return Some(self.interrupt()),
-            Input::Click(position) => self.click(position, screen, now),
-            Input::Scroll(scroll) => self.scroll(scroll, screen),
+            Input::Click(position) => self.timeline.click(position, now),
+            Input::Scroll(scroll) => self.timeline.scroll(scroll),
             // The redraw that follows every input is enough.
             Input::Resize => {}
             // An open question takes the rest of the input.
@@ -93,25 +89,6 @@ impl App {
         }
     }
 
-    /// Only the timeline reacts to clicks.
-    fn click(&mut self, position: Position, screen: Rect, now: Instant) {
-        let [timeline, _] = self.layout(screen);
-        self.timeline.click(position, timeline, now);
-    }
-
-    /// Only the timeline scrolls.
-    fn scroll(&mut self, scroll: Scroll, screen: Rect) {
-        let [timeline, _] = self.layout(screen);
-        let page = usize::from(timeline.height);
-
-        match scroll {
-            Scroll::PageUp => self.timeline.scroll_up(page, timeline),
-            Scroll::PageDown => self.timeline.scroll_down(page, timeline),
-            Scroll::WheelUp => self.timeline.scroll_up(WHEEL_ROWS, timeline),
-            Scroll::WheelDown => self.timeline.scroll_down(WHEEL_ROWS, timeline),
-        }
-    }
-
     fn submit(&mut self) -> Option<Effect> {
         self.chat_input.take_text().map(Effect::SendMessage)
     }
@@ -133,9 +110,11 @@ mod tests {
     use crossterm::event::KeyCode;
     use futures_util::FutureExt;
     use homonto::{agent::Answer, tool::Preview};
+    use ratatui::layout::Position;
     use tokio::sync::oneshot::Receiver;
 
     use super::*;
+    use crate::terminal::Scroll;
     use crate::test_support::{
         permission_request, render_to_buffer, render_to_text, rows, shift, type_text,
     };
@@ -259,6 +238,7 @@ mod tests {
             app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
         }
         app.handle_agent_event(AgentEvent::TurnDone);
+        render_buffer(&mut app);
 
         handle(&mut app, Input::Click(Position::new(6, 3)));
 
@@ -268,6 +248,7 @@ mod tests {
     #[test]
     fn clicking_beside_the_horse_does_nothing() {
         let mut app = App::default();
+        render_buffer(&mut app);
 
         handle(&mut app, Input::Click(Position::new(40, 3)));
 
@@ -309,7 +290,7 @@ mod tests {
         type_hello(&mut app);
         let (mut answer, drawn) = ask(&mut app);
 
-        let effect = app.handle(Input::Submit, SCREEN, drawn + Duration::from_millis(500));
+        let effect = app.handle(Input::Submit, drawn + Duration::from_millis(500));
 
         assert_eq!(effect, None);
         assert_eq!(answer.try_recv(), Ok(Answer::Approved));
@@ -402,7 +383,7 @@ mod tests {
     }
 
     fn handle(app: &mut App, input: Input) -> Option<Effect> {
-        app.handle(input, SCREEN, Instant::now())
+        app.handle(input, Instant::now())
     }
 
     fn render(app: &mut App) -> String {
