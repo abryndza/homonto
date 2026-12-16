@@ -12,11 +12,12 @@ globset = "0.4.21"
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 ratatui-textarea = "0.9.4"
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
 schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "fs", "io-util"] }
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "fs", "io-util", "net", "process"] }
 unicode-truncate = { version = "2.0.1", default-features = false }
 
 [dev-dependencies]
