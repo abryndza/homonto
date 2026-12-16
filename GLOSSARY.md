@@ -73,7 +73,7 @@ The model's request to run a tool with given arguments. Each tool call has a cal
 _Avoid_: Tool use, function call, invocation
 
 **Tool output**:
-The text a tool writes while it runs. It goes back to the model, which gets only its beginning (2000 lines or 50 KB, whichever comes first); when the text is longer, the whole of it goes to a file and a note says where. The harness does the cutting, so each tool does not.
+The text a tool writes while it runs. It goes back to the model, which gets only its beginning (2000 lines or 50 KB, whichever comes first); a note then says that it was cut.
 _Avoid_: Tool result
 
 **Note**:

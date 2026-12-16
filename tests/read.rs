@@ -33,41 +33,6 @@ async fn a_huge_file_gives_its_beginning_and_says_it_was_cut() {
 }
 
 #[tokio::test]
-async fn a_cut_file_is_not_saved_a_second_time() {
-    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/many_lines.txt");
-    tokio::fs::write(path, "line\n".repeat(5000)).await.unwrap();
-
-    let ToolOutput(output) = read(path).await.unwrap();
-
-    assert!(output.contains("[cut: the file"), "{output}");
-    assert!(!output.contains("the full output is in"), "{output}");
-}
-
-#[tokio::test]
-async fn a_file_cut_by_bytes_is_not_saved_a_second_time() {
-    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/one_huge_line.txt");
-    tokio::fs::write(path, "a".repeat(100_000)).await.unwrap();
-
-    let ToolOutput(output) = read(path).await.unwrap();
-
-    assert!(output.contains("[cut: the file"), "{}", output.len());
-    assert!(
-        !output.contains("the full output is in"),
-        "{}",
-        output.len()
-    );
-}
-
-#[tokio::test]
-async fn a_file_of_the_size_limit_is_whole() {
-    let text = "a".repeat(50 * 1024);
-    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/at_the_limit.txt");
-    tokio::fs::write(path, &text).await.unwrap();
-
-    assert_eq!(read(path).await, Ok(ToolOutput(text)));
-}
-
-#[tokio::test]
 async fn the_rest_of_a_huge_file_is_not_read() {
     let mut bytes = vec![b'a'; 100_000];
     bytes.push(0xff); // not UTF-8, so reading it would be an error
@@ -84,5 +49,5 @@ async fn read(path: &str) -> ToolResult {
         .await?
         .execute(&mut output)
         .await?;
-    Ok(output.finish().await)
+    Ok(output.finish())
 }

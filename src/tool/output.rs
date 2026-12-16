@@ -1,38 +1,39 @@
-use std::io;
-use std::mem::take;
-
 use crate::tool::ToolOutput;
-use crate::tool::saved_file::SavedFile;
 
 pub(super) const MAX_LINES: usize = 2000;
 /// A text can have one huge line, which the line limit would let through.
 pub(super) const MAX_BYTES: usize = 50 * 1024;
 
-/// What a tool writes while it runs. Only the beginning goes to the model. When the text is
-/// longer than the limit, the whole of it goes to a file.
+/// What a tool writes while it runs. Only the beginning, up to the limits, goes to the model.
 #[derive(Default)]
 pub struct Output {
-    start: Start,
-    saved: Saved,
+    bytes: Vec<u8>,
+    /// Lines that end in the bytes.
+    lines: usize,
+    is_cut: bool,
     notes: Vec<String>,
 }
 
-#[derive(Default)]
-enum Saved {
-    /// The text fits, so far.
-    #[default]
-    Nothing,
-    File(SavedFile),
-    Failed(io::ErrorKind),
-}
-
 impl Output {
-    /// Never fails: when the text can't be saved, `finish` tells the model so.
-    pub async fn push(&mut self, text: &[u8]) {
-        let rest = self.start.push(text);
-        if !rest.is_empty() {
-            self.save(rest).await;
+    #[expect(
+        clippy::naive_bytecount,
+        reason = "a dependency is not worth it for counting in at most 50 KB"
+    )]
+    pub fn push(&mut self, text: &[u8]) {
+        if self.is_cut {
+            return;
         }
+
+        let lines_end: usize = text
+            .split_inclusive(|byte| *byte == b'\n')
+            .take(MAX_LINES - self.lines)
+            .map(<[u8]>::len)
+            .sum();
+        let (fits, rest) = text.split_at(lines_end.min(MAX_BYTES - self.bytes.len()));
+
+        self.bytes.extend_from_slice(fits);
+        self.lines += fits.iter().filter(|byte| **byte == b'\n').count();
+        self.is_cut = !rest.is_empty();
     }
 
     /// Reaches the model even when the text is cut.
@@ -40,280 +41,111 @@ impl Output {
         self.notes.push(note);
     }
 
-    pub async fn finish(mut self) -> ToolOutput {
-        let mut notes = self.saving_notes().await;
-        notes.append(&mut self.notes);
-
-        let is_cut = self.start.is_full();
-        let text = text_of(self.start.bytes, is_cut);
-        ToolOutput(with_notes(text, &notes))
-    }
-
-    /// The text so far goes to the file together with `rest`, the first time there is some.
-    async fn save(&mut self, rest: &[u8]) {
-        if matches!(self.saved, Saved::Nothing) {
-            self.saved = match SavedFile::create().await {
-                Ok(mut file) => {
-                    file.append(self.start.bytes()).await;
-                    Saved::File(file)
-                }
-                Err(error) => Saved::Failed(error.kind()),
-            };
+    /// Each note goes on a line of its own, in square brackets.
+    pub fn finish(mut self) -> ToolOutput {
+        if self.is_cut {
+            self.leave_out_split_character();
+            let limits = format!("{MAX_LINES} lines or {} KB", MAX_BYTES / 1024);
+            self.notes
+                .insert(0, format!("cut: the output is longer than {limits}"));
         }
 
-        if let Saved::File(file) = &mut self.saved {
-            file.append(rest).await;
+        let mut text = String::from_utf8_lossy(&self.bytes).into_owned();
+        for note in &self.notes {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push('[');
+            text.push_str(note);
+            text.push(']');
+        }
+        ToolOutput(text)
+    }
+
+    /// The byte limit can fall inside a character: `error_len` is `None` only for such an end.
+    fn leave_out_split_character(&mut self) {
+        if let Err(error) = str::from_utf8(&self.bytes)
+            && error.error_len().is_none()
+        {
+            self.bytes.truncate(error.valid_up_to());
         }
     }
-
-    async fn saving_notes(&mut self) -> Vec<String> {
-        match take(&mut self.saved) {
-            Saved::Nothing => Vec::new(),
-            Saved::File(file) => file.finish().await,
-            Saved::Failed(kind) => vec![format!("cut: the full output could not be saved: {kind}")],
-        }
-    }
-}
-
-/// The part of the text that fits in the limit. It only counts and cuts, so it needs no files.
-#[derive(Default)]
-struct Start {
-    bytes: Vec<u8>,
-    /// Lines that end in the bytes.
-    lines: usize,
-    is_full: bool,
-}
-
-impl Start {
-    /// Returns what didn't fit.
-    #[expect(
-        clippy::naive_bytecount,
-        reason = "a dependency is not worth it for counting in at most 50 KB"
-    )]
-    fn push<'a>(&mut self, chunk: &'a [u8]) -> &'a [u8] {
-        if self.is_full {
-            return chunk;
-        }
-
-        let lines_end: usize = chunk
-            .split_inclusive(|byte| *byte == b'\n')
-            .take(MAX_LINES - self.lines)
-            .map(<[u8]>::len)
-            .sum();
-        let (fits, rest) = chunk.split_at(lines_end.min(MAX_BYTES - self.bytes.len()));
-
-        self.bytes.extend_from_slice(fits);
-        self.lines += fits.iter().filter(|byte| **byte == b'\n').count();
-        self.is_full = !rest.is_empty();
-        rest
-    }
-
-    fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    fn is_full(&self) -> bool {
-        self.is_full
-    }
-}
-
-/// A chunk can end inside a character and a tool can write bytes that are not UTF-8. When the
-/// text is cut, the cut can split a character: it is left out, not shown as a wrong one.
-fn text_of(mut bytes: Vec<u8>, is_cut: bool) -> String {
-    if is_cut {
-        bytes.truncate(without_split_character(&bytes).len());
-    }
-    // Valid UTF-8 is the usual case: it reuses the bytes instead of copying them.
-    String::from_utf8(bytes)
-        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
-}
-
-fn without_split_character(bytes: &[u8]) -> &[u8] {
-    let Some(last) = bytes.utf8_chunks().last() else {
-        return bytes;
-    };
-    // Only the end of the whole text can be a character that has not ended.
-    let invalid = last.invalid();
-    if str::from_utf8(invalid).is_err_and(|error| error.error_len().is_none()) {
-        bytes.split_at(bytes.len() - invalid.len()).0
-    } else {
-        bytes
-    }
-}
-
-/// Each note on a line of its own, in square brackets.
-fn with_notes(mut text: String, notes: &[String]) -> String {
-    for note in notes {
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push('[');
-        text.push_str(note);
-        text.push(']');
-    }
-    text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_text_at_the_line_limit_fits() {
-        let text = "line\n".repeat(MAX_LINES);
-
-        let (start, rest) = pushed(&text);
-
-        assert_eq!(start, text.as_bytes());
-        assert_eq!(rest, b"");
-    }
+    const CUT: &str = "[cut: the output is longer than 2000 lines or 50 KB]";
 
     #[test]
-    fn the_line_over_the_limit_does_not_fit() {
-        let text = "line\n".repeat(MAX_LINES) + "one more";
-
-        let (start, rest) = pushed(&text);
-
-        assert_eq!(start, "line\n".repeat(MAX_LINES).as_bytes());
-        assert_eq!(rest, b"one more");
-    }
-
-    #[test]
-    fn a_last_line_without_a_line_break_still_counts_as_a_line() {
-        let text = "line\n".repeat(MAX_LINES - 1) + "last";
-
-        let (start, rest) = pushed(&text);
-
-        assert_eq!(start, text.as_bytes());
-        assert_eq!(rest, b"");
-    }
-
-    #[test]
-    fn a_text_at_the_byte_limit_fits() {
-        let text = "a".repeat(MAX_BYTES);
-
-        let (start, rest) = pushed(&text);
-
-        assert_eq!(start.len(), MAX_BYTES);
-        assert_eq!(rest, b"");
-    }
-
-    #[test]
-    fn the_byte_over_the_limit_does_not_fit() {
-        let text = "a".repeat(MAX_BYTES) + "bc";
-
-        let (start, rest) = pushed(&text);
-
-        assert_eq!(start.len(), MAX_BYTES);
-        assert_eq!(rest, b"bc");
-    }
-
-    #[test]
-    fn lines_are_counted_over_many_chunks() {
-        let mut start = Start::default();
-
-        for _ in 0..MAX_LINES - 1 {
-            assert_eq!(start.push(b"line\n"), b"");
+    fn a_text_within_the_limits_is_whole() {
+        for text in [
+            String::new(),
+            "line\n".repeat(MAX_LINES),
+            "line\n".repeat(MAX_LINES - 1) + "last",
+            "a".repeat(MAX_BYTES),
+        ] {
+            assert_eq!(finished(&[text.as_bytes()]), text);
         }
-        // Only the first line of this chunk is the last one that fits.
-        let rest = start.push(b"line\nover\n");
-
-        assert_eq!(rest, b"over\n");
     }
 
     #[test]
-    fn a_line_split_between_chunks_is_one_line() {
-        let mut start = Start::default();
+    fn a_text_over_a_limit_gives_its_beginning_and_a_note() {
+        let lines = "line\n".repeat(MAX_LINES);
+        assert_eq!(finished(&[lines.as_bytes(), b"over", b"more"]), lines + CUT);
 
-        for _ in 0..MAX_LINES {
-            assert_eq!(start.push(b"li"), b"");
-            assert_eq!(start.push(b"ne\n"), b"");
-        }
-
-        assert_eq!(start.bytes(), "line\n".repeat(MAX_LINES).as_bytes());
-    }
-
-    #[test]
-    fn bytes_are_counted_over_many_chunks() {
-        let mut start = Start::default();
-
-        assert_eq!(start.push(&vec![b'a'; MAX_BYTES - 1]), b"");
-        let rest = start.push(b"bc");
-
-        assert_eq!(rest, b"c");
-        assert_eq!(start.bytes().last(), Some(&b'b'));
-    }
-
-    #[test]
-    fn once_the_limit_is_passed_everything_is_over() {
-        let mut start = Start::default();
-        start.push(&vec![b'a'; MAX_BYTES + 1]);
-
-        assert_eq!(start.push(b"x"), b"x");
-        assert!(start.is_full());
-    }
-
-    #[test]
-    fn a_text_that_fits_is_not_full() {
-        let mut start = Start::default();
-
-        start.push(b"text");
-
-        assert!(!start.is_full());
-    }
-
-    #[test]
-    fn a_character_split_by_the_cut_is_left_out() {
-        // `ą` takes two bytes: the cut leaves only the first.
-        let bytes = [b"a".as_slice(), &[0xc4]].concat();
-
-        assert_eq!(text_of(bytes, true), "a");
-    }
-
-    #[test]
-    fn a_character_that_ends_the_text_without_a_cut_is_a_wrong_one() {
-        let bytes = [b"a".as_slice(), &[0xc4]].concat();
-
-        assert_eq!(text_of(bytes, false), "a\u{fffd}");
-    }
-
-    #[test]
-    fn bytes_that_are_not_utf8_become_the_replacement_character_also_when_cut() {
-        let bytes = b"a\xffb".to_vec();
-
-        assert_eq!(text_of(bytes, true), "a\u{fffd}b");
-    }
-
-    #[test]
-    fn a_whole_character_at_the_cut_stays() {
-        assert_eq!(text_of("aą".as_bytes().to_vec(), true), "aą");
-    }
-
-    #[test]
-    fn each_note_is_on_a_line_of_its_own() {
-        let notes = ["first".to_owned(), "second".to_owned()];
-
+        let bytes = "a".repeat(MAX_BYTES);
         assert_eq!(
-            with_notes("text".to_owned(), &notes),
-            "text\n[first]\n[second]"
+            finished(&[bytes.as_bytes(), b"b"]),
+            format!("{bytes}\n{CUT}")
         );
     }
 
     #[test]
-    fn a_text_that_ends_with_a_line_break_gets_no_empty_line_before_a_note() {
-        let notes = ["note".to_owned()];
+    fn the_limits_count_over_all_the_chunks() {
+        let chunks = [b"li".as_slice(), b"ne\n"].repeat(MAX_LINES + 1);
 
-        assert_eq!(with_notes("text\n".to_owned(), &notes), "text\n[note]");
+        assert_eq!(finished(&chunks), "line\n".repeat(MAX_LINES) + CUT);
     }
 
     #[test]
-    fn a_note_alone_is_the_whole_text() {
-        assert_eq!(with_notes(String::new(), &["note".to_owned()]), "[note]");
+    fn a_character_split_by_the_cut_is_left_out() {
+        // `ą` takes two bytes: the limit falls between them.
+        let start = "a".repeat(MAX_BYTES - 1);
+
+        assert_eq!(
+            finished(&[start.as_bytes(), "ą".as_bytes()]),
+            format!("{start}\n{CUT}")
+        );
     }
 
-    fn pushed(text: &str) -> (Vec<u8>, Vec<u8>) {
-        let mut start = Start::default();
-        let rest = start.push(text.as_bytes()).to_vec();
-        (start.bytes().to_vec(), rest)
+    #[test]
+    fn bytes_that_are_not_utf8_are_replaced() {
+        assert_eq!(finished(&[b"a\xffb\xc4"]), "a\u{fffd}b\u{fffd}");
+    }
+
+    #[test]
+    fn notes_come_after_the_text_each_on_a_line_of_its_own() {
+        for (text, expected) in [
+            ("text", "text\n[one]\n[two]"),
+            ("text\n", "text\n[one]\n[two]"),
+            ("", "[one]\n[two]"),
+        ] {
+            let mut output = Output::default();
+            output.note("one".to_owned());
+            output.push(text.as_bytes());
+            output.note("two".to_owned());
+
+            assert_eq!(output.finish().0, expected);
+        }
+    }
+
+    fn finished(chunks: &[&[u8]]) -> String {
+        let mut output = Output::default();
+        for chunk in chunks {
+            output.push(chunk);
+        }
+        output.finish().0
     }
 }

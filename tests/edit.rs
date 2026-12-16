@@ -95,7 +95,7 @@ async fn prepare(
 async fn execute(edit: Box<dyn PreparedExecution>) -> Result<ToolOutput, ToolError> {
     let mut output = Output::default();
     edit.execute(&mut output).await?;
-    Ok(output.finish().await)
+    Ok(output.finish())
 }
 
 /// Creates a file of its own for a test, so the tests can run at the same time.

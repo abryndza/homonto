@@ -53,13 +53,13 @@ impl PreparedExecution for Read {
     }
 
     /// Cuts the text itself, within the limits of `Output`: it must not read a huge file to the
-    /// end, nor make `Output` save a copy of a file that the model can read.
+    /// end.
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
         let (text, is_cut) = read_start(&self.path)
             .await
             .map_err(|error| ToolError::file(&self.path, &error))?;
 
-        output.push(text.as_bytes()).await;
+        output.push(text.as_bytes());
         if is_cut {
             output.note(format!(
                 "cut: the file is longer than {MAX_LINES} lines or {} KB",

@@ -110,9 +110,7 @@ impl PreparedExecution for PreparedEdit {
         fs::write(path, self.after)
             .await
             .map_err(|error| ToolError::file(path, &error))?;
-        output
-            .push(format!("edited {}", path.display()).as_bytes())
-            .await;
+        output.push(format!("edited {}", path.display()).as_bytes());
         Ok(())
     }
 }

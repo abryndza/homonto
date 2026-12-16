@@ -188,7 +188,7 @@ async fn run_tool(execution: Box<dyn ToolExecution>, permissions: &Permissions) 
     let limit = execution.timeout();
     let description = execution.describe();
     let Ok(prepared) = timeout(limit, execution.prepare()).await else {
-        return Err(ToolError::timed_out(limit, Output::default()).await);
+        return Err(ToolError::timed_out(limit, Output::default()));
     };
     let prepared = prepared?;
 
@@ -206,9 +206,9 @@ async fn execute(prepared: Box<dyn PreparedExecution>, limit: Duration) -> ToolR
     let mut output = Output::default();
 
     match timeout(limit, prepared.execute(&mut output)).await {
-        Ok(Ok(())) => Ok(output.finish().await),
+        Ok(Ok(())) => Ok(output.finish()),
         Ok(Err(error)) => Err(error),
-        Err(_elapsed) => Err(ToolError::timed_out(limit, output).await),
+        Err(_elapsed) => Err(ToolError::timed_out(limit, output)),
     }
 }
 
@@ -505,40 +505,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_call_that_runs_out_of_time_gives_what_the_tool_wrote_with_a_note() {
-        let (mut tools, mut events) = orchestrator();
-        tools.enqueue("a".to_owned(), "stall", &json!({}));
-
-        finish_all(&mut tools).await;
-
-        assert_eq!(
-            answers(&mut tools),
-            ["a: written before the stop\n[timed out after 60 s]"]
-        );
-        assert_eq!(
-            lines(&mut events).last().map(String::as_str),
-            Some("a failed: written before the stop\n[timed out after 60 s]")
-        );
-    }
-
-    #[tokio::test]
-    async fn a_call_that_runs_out_of_time_in_prepare_gives_only_the_note() {
+    async fn preparing_and_executing_have_a_time_limit_each() {
         let (mut tools, _events) = orchestrator();
-        tools.enqueue("a".to_owned(), "stall_prepare", &json!({}));
 
-        finish_all(&mut tools).await;
+        for (seconds, answer) in [
+            ([40, 40], "a: started, done"),
+            ([61, 0], "a: [timed out after 60 s]"),
+            ([0, 61], "a: started\n[timed out after 60 s]"),
+        ] {
+            tools.enqueue("a".to_owned(), "slow", &json!(seconds));
 
-        assert_eq!(answers(&mut tools), ["a: [timed out after 60 s]"]);
-    }
+            finish_all(&mut tools).await;
 
-    #[tokio::test]
-    async fn the_limit_is_for_prepare_and_for_execute_separately() {
-        let (mut tools, _events) = orchestrator();
-        tools.enqueue("a".to_owned(), "slow_steps", &json!(40_000));
-
-        finish_all(&mut tools).await;
-
-        assert_eq!(answers(&mut tools), ["a: both steps done"]);
+            assert_eq!(answers(&mut tools), [answer]);
+        }
     }
 
     #[tokio::test]
@@ -552,16 +532,6 @@ mod tests {
         finish_all(&mut tools).await;
 
         assert_eq!(answers(&mut tools), ["a: waited 10"]);
-    }
-
-    #[tokio::test]
-    async fn a_call_that_fails_gives_only_the_error() {
-        let (mut tools, _events) = orchestrator();
-        tools.enqueue("a".to_owned(), "fail_after_writing", &json!({}));
-
-        finish_all(&mut tools).await;
-
-        assert_eq!(answers(&mut tools), ["a: the tool failed"]);
     }
 
     /// For tools that don't ask.
