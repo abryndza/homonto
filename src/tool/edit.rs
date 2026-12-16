@@ -1,11 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio::fs;
 
-use crate::tool::{PreparedExecution, Preview, ToolError, ToolExecution, ToolOutput, ToolResult};
+use crate::tool::file::{Lines, read_lines};
+use crate::tool::{Output, PreparedExecution, Preview, ToolError, ToolExecution};
+
+const MAX_MEGABYTES: usize = 10;
 
 /// Replaces one fragment of a file. The model sees the doc comments of the fields.
 #[derive(Deserialize, JsonSchema)]
@@ -45,6 +48,16 @@ impl Edit {
         Ok(text.replacen(&self.old_text, &self.new_text, 1))
     }
 
+    /// The whole file or an error, never a part: the text is written back.
+    async fn read(&self) -> Result<String, ToolError> {
+        match read_lines(&self.path, 1..usize::MAX, MAX_MEGABYTES * 1024 * 1024).await? {
+            Lines::ToEnd(text) => Ok(text),
+            Lines::Cut { .. } => Err(self.error(&format!(
+                "the file is longer than {MAX_MEGABYTES} MB, which is too long to edit"
+            ))),
+        }
+    }
+
     fn error(&self, message: &str) -> ToolError {
         ToolError::Failed(format!("{}: {message}", self.path.display()))
     }
@@ -61,7 +74,7 @@ impl ToolExecution for Edit {
     }
 
     async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
-        let before = read(&self.path).await?;
+        let before = self.read().await?;
         let after = self.replace_in(&before)?;
 
         Ok(Box::new(PreparedEdit {
@@ -98,10 +111,10 @@ impl PreparedExecution for PreparedEdit {
         }
     }
 
-    async fn execute(self: Box<Self>) -> ToolResult {
+    async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
         let path = &self.edit.path;
         // The question may have waited for long, and somebody may have saved the file since.
-        if read(path).await? != self.before {
+        if self.edit.read().await? != self.before {
             return Err(self
                 .edit
                 .error("the file changed in the meantime and was not edited, read it again"));
@@ -110,14 +123,9 @@ impl PreparedExecution for PreparedEdit {
         fs::write(path, self.after)
             .await
             .map_err(|error| ToolError::file(path, &error))?;
-        Ok(ToolOutput(format!("edited {}", path.display())))
+        output.push(format!("edited {}", path.display()).as_bytes());
+        Ok(())
     }
-}
-
-async fn read(path: &Path) -> Result<String, ToolError> {
-    fs::read_to_string(path)
-        .await
-        .map_err(|error| ToolError::file(path, &error))
 }
 
 #[cfg(test)]
