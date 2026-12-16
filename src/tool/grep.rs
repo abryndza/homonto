@@ -57,7 +57,8 @@ impl Grep {
                 continue;
             }
             let path = entry.path();
-            let searched = searcher.search_path(&matcher, path, printer.sink_with_path(&matcher, path));
+            let searched =
+                searcher.search_path(&matcher, path, printer.sink_with_path(&matcher, path));
             if printer.get_mut().get_ref().is_full {
                 break;
             }
@@ -125,7 +126,9 @@ impl PreparedExecution for Grep {
 
         output.push(&found.text);
         if found.is_cut {
-            output.note("cut: there are more matches; narrow the pattern, the path or the glob".to_owned());
+            output.note(
+                "cut: there are more matches; narrow the pattern, the path or the glob".to_owned(),
+            );
         }
         Ok(())
     }
@@ -148,7 +151,11 @@ impl Limited {
     fn into_found(mut self) -> Found {
         // The printer writes a line in parts, so a full buffer can end inside one.
         if self.is_full {
-            let whole = self.bytes.iter().rposition(|&byte| byte == b'\n').map_or(0, |end| end + 1);
+            let whole = self
+                .bytes
+                .iter()
+                .rposition(|&byte| byte == b'\n')
+                .map_or(0, |end| end + 1);
             self.bytes.truncate(whole);
         }
         Found {
