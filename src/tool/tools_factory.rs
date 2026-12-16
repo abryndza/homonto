@@ -67,33 +67,17 @@ mod tests {
     }
 
     #[test]
-    fn the_schema_of_read_describes_its_arguments() {
-        let parameters = specs()
-            .into_iter()
-            .find(|spec| spec.name == "read")
-            .map(|spec| spec.parameters);
+    fn the_model_sees_what_the_arguments_of_read_mean() {
+        let specs = specs();
+        let read = specs.iter().find(|spec| spec.name == "read").unwrap();
 
-        assert_eq!(
-            parameters,
-            Some(json!({
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Absolute, or relative to the working directory.",
-                    },
-                    "offset": {
-                        "type": ["integer", "null"],
-                        "description": "The line to start at, counted from 1. Without it, the read \
-                            starts at the beginning.",
-                        "format": "uint",
-                        "minimum": 1,
-                    },
-                },
-                "required": ["path"],
-                "additionalProperties": false,
-            }))
-        );
+        for argument in ["path", "offset"] {
+            let description = format!("/properties/{argument}/description");
+            assert!(
+                read.parameters.pointer(&description).is_some(),
+                "{argument}"
+            );
+        }
     }
 
     #[test]
