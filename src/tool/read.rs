@@ -1,3 +1,4 @@
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use async_trait::async_trait;
@@ -11,24 +12,31 @@ const MAX_LINES: usize = 2000;
 /// A file can have one huge line, which the line limit would let through.
 const MAX_BYTES: usize = 256 * 1024;
 
-/// Reads the beginning of a text file. The model sees the doc comments of the fields.
+/// Reads a part of a text file. The model sees the doc comments of the fields.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Read {
     /// Absolute, or relative to the working directory.
     path: PathBuf,
+    /// The line to start at, counted from 1. Without it, the read starts at the beginning.
+    offset: Option<NonZeroUsize>,
 }
 
 impl Read {
     pub(super) const NAME: &str = "read";
-    pub(super) const DESCRIPTION: &str = "Reads a text file. A file longer than 2000 lines or \
-        256 KB is cut: only its beginning comes back, with a note at the end.";
+    pub(super) const DESCRIPTION: &str = "Reads a text file, at most 2000 lines or 256 KB \
+        at a time. A note at the end says at which line the file goes on: give it as `offset` to \
+        read further.";
 }
 
 #[async_trait]
 impl ToolExecution for Read {
     fn describe(&self) -> String {
-        format!("read {}", self.path.display())
+        let path = self.path.display();
+        match self.offset {
+            Some(line) => format!("read {path} from line {line}"),
+            None => format!("read {path}"),
+        }
     }
 
     fn is_concurrency_safe(&self) -> bool {
@@ -51,11 +59,24 @@ impl PreparedExecution for Read {
     }
 
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
-        match read_lines(&self.path, 1..MAX_LINES + 1, MAX_BYTES).await? {
+        let start = self.offset.map_or(1, NonZeroUsize::get);
+        let lines = start..start.saturating_add(MAX_LINES);
+
+        match read_lines(&self.path, lines, MAX_BYTES).await? {
+            Lines::ToEnd(text) if text.is_empty() && start > 1 => {
+                let path = self.path.display();
+                return Err(ToolError::Failed(format!(
+                    "{path}: there is no line {start}"
+                )));
+            }
             Lines::ToEnd(text) => output.push(text.as_bytes()),
             Lines::Cut { text, next_line } => {
                 output.push(text.as_bytes());
-                output.note(format!("cut: the file goes on at line {next_line}"));
+                output.note(if next_line > start {
+                    format!("cut: the file goes on at line {next_line}")
+                } else {
+                    format!("cut: line {start} is too long to read whole")
+                });
             }
         }
         Ok(())
@@ -67,20 +88,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_description_names_the_file() {
-        let read = Read {
-            path: PathBuf::from("src/main.rs"),
-        };
-
-        assert_eq!(read.describe(), "read src/main.rs");
+    fn the_description_names_the_file_and_where_the_read_starts() {
+        assert_eq!(read(None).describe(), "read src/main.rs");
+        assert_eq!(
+            read(NonZeroUsize::new(7)).describe(),
+            "read src/main.rs from line 7"
+        );
     }
 
     #[test]
     fn files_can_be_read_at_the_same_time() {
-        let read = Read {
-            path: PathBuf::from("src/main.rs"),
-        };
+        assert!(read(None).is_concurrency_safe());
+    }
 
-        assert!(read.is_concurrency_safe());
+    fn read(offset: Option<NonZeroUsize>) -> Read {
+        Read {
+            path: PathBuf::from("src/main.rs"),
+            offset,
+        }
     }
 }
