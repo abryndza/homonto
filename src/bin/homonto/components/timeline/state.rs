@@ -955,6 +955,22 @@ mod tests {
         assert!(timeline.has_question());
     }
 
+    #[test]
+    fn measure_draw_cost() {
+        for diff_lines in [10, 1000] {
+            let mut timeline = timeline_after(messages(50));
+            let before: String = (0..diff_lines).map(|i| format!("line {i} of the old file\n")).collect();
+            let after: String = (0..diff_lines).map(|i| format!("line {i} of the new file\n")).collect();
+            let _answer = ask(&mut timeline, "edit README.md", Preview::Diff { before, after });
+            let area = Rect::new(0, 0, 120, 40);
+            render_to_buffer(&mut timeline, area);
+            let n = 200;
+            let start = Instant::now();
+            for _ in 0..n { std::hint::black_box(render_to_buffer(&mut timeline, area)); }
+            eprintln!("BENCH diff {diff_lines}: draw {:?}", start.elapsed() / n);
+        }
+    }
+
     fn ask(timeline: &mut Timeline, description: &str, preview: Preview) -> Receiver<Answer> {
         let (request, answer) = permission_request(description, preview);
         timeline.open_question(request);
