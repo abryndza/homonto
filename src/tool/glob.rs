@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use globset::{GlobBuilder, GlobMatcher};
-use ignore::WalkBuilder;
+use ignore::{DirEntry, WalkBuilder};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio::sync::oneshot;
@@ -25,7 +25,8 @@ pub(super) struct Glob {
 impl Glob {
     pub(super) const NAME: &str = "glob";
     pub(super) const DESCRIPTION: &str = "Finds files whose paths match a glob pattern, one path \
-        per line, in the order of their names. Skips hidden files and what `.gitignore` ignores. \
+        per line, folder by folder, with the entries of each folder in the order of their names \
+        (so `a/x.rs` comes before `a.rs`). Skips hidden files and what `.gitignore` ignores. \
         Gives at most 100 paths, with a note at the end when there are more.";
 }
 
@@ -48,6 +49,7 @@ impl ToolExecution for Glob {
             .build()
             .map_err(|error| ToolError::InvalidArguments(error.to_string()))?
             .compile_matcher();
+
         let root = self.path.unwrap_or_else(|| PathBuf::from("."));
         let metadata = tokio::fs::metadata(&root)
             .await
@@ -81,15 +83,15 @@ impl PreparedExecution for PreparedGlob {
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
         let (sender, receiver) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
-            let found = find(&self.root, &self.matcher, || sender.is_closed());
+            let result = find(&self.root, &self.matcher, || sender.is_closed());
             // Fails only when nobody waits for the result any more.
-            drop(sender.send(found));
+            drop(sender.send(result));
         });
         // `spawn_blocking` can't be stopped from outside: `find` stops when this future is
         // dropped, since that closes the channel.
         let found = receiver
             .await
-            .map_err(|error| ToolError::Failed(format!("the search stopped: {error}")))?;
+            .map_err(|error| ToolError::Failed(format!("the search stopped: {error}")))??;
 
         output.push(found.paths.as_bytes());
         if found.is_cut {
@@ -101,7 +103,7 @@ impl PreparedExecution for PreparedGlob {
             output.note("no file matches".to_owned());
         }
         if found.unreadable > 0 {
-            output.note(format!("{} folders could not be read", found.unreadable));
+            output.note(format!("{} entries could not be read", found.unreadable));
         }
         Ok(())
     }
@@ -115,7 +117,11 @@ struct Found {
 }
 
 /// Walks `root` until `MAX_FILES` files match or `is_stopped` says so.
-fn find(root: &Path, matcher: &GlobMatcher, is_stopped: impl Fn() -> bool) -> Found {
+fn find(
+    root: &Path,
+    matcher: &GlobMatcher,
+    is_stopped: impl Fn() -> bool,
+) -> Result<Found, ToolError> {
     let mut found = Found {
         paths: String::new(),
         is_cut: false,
@@ -123,7 +129,11 @@ fn find(root: &Path, matcher: &GlobMatcher, is_stopped: impl Fn() -> bool) -> Fo
     };
     let mut count = 0;
 
-    for entry in WalkBuilder::new(root).sort_by_file_name(Ord::cmp).build() {
+    let walk = WalkBuilder::new(root)
+        .require_git(false)
+        .sort_by_file_name(Ord::cmp)
+        .build();
+    for entry in walk {
         if is_stopped() {
             break;
         }
@@ -131,13 +141,7 @@ fn find(root: &Path, matcher: &GlobMatcher, is_stopped: impl Fn() -> bool) -> Fo
             found.unreadable += 1;
             continue;
         };
-        let path = entry.path();
-        let is_file = entry.file_type().is_some_and(|kind| kind.is_file());
-        if !is_file
-            || !path
-                .strip_prefix(root)
-                .is_ok_and(|relative| matcher.is_match(relative))
-        {
+        if !is_matching_file(&entry, root, matcher)? {
             continue;
         }
 
@@ -146,14 +150,35 @@ fn find(root: &Path, matcher: &GlobMatcher, is_stopped: impl Fn() -> bool) -> Fo
             break;
         }
         count += 1;
-        found.paths.push_str(&shown(path).to_string_lossy());
+        found
+            .paths
+            .push_str(&without_dot_folder(entry.path()).to_string_lossy());
         found.paths.push('\n');
     }
-    found
+    Ok(found)
+}
+
+fn is_matching_file(
+    entry: &DirEntry,
+    root: &Path,
+    matcher: &GlobMatcher,
+) -> Result<bool, ToolError> {
+    if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+        return Ok(false);
+    }
+
+    // The walk starts at `root`, so every path it gives has it as a prefix.
+    let relative = entry.path().strip_prefix(root).map_err(|error| {
+        ToolError::Failed(format!(
+            "{}: outside the folder: {error}",
+            entry.path().display()
+        ))
+    })?;
+    Ok(matcher.is_match(relative))
 }
 
 /// The path without the `./` of the working directory, which says nothing to the model.
-fn shown(path: &Path) -> &Path {
+fn without_dot_folder(path: &Path) -> &Path {
     path.strip_prefix(".").unwrap_or(path)
 }
 
