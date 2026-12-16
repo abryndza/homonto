@@ -34,7 +34,9 @@ pub fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, T
 fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpec {
     // 2020-12 is a released version of JSON Schema, all of them are called drafts. It is named here
     // because `default()` may move to another version when schemars is updated.
-    let mut settings = SchemaSettings::draft2020_12();
+    // `for_serialize` makes every argument required: the API rejects a strict function that has
+    // others. The model gives `null` for an optional one.
+    let mut settings = SchemaSettings::draft2020_12().for_serialize();
     settings.meta_schema = None;
     let mut schema = settings.into_generator().into_root_schema_for::<T>();
     // The name and the doc comment of the Rust type are for us. The model gets `description`.
@@ -81,6 +83,21 @@ mod tests {
                 "{argument}"
             );
         }
+    }
+
+    #[test]
+    fn every_argument_is_required_also_one_that_can_be_null() {
+        for spec in specs() {
+            let names = |key| spec.parameters.get(key).cloned().unwrap();
+            let properties = names("properties");
+            let required = names("required");
+
+            for argument in properties.as_object().unwrap().keys() {
+                let is_required = required.as_array().unwrap().contains(&json!(argument));
+                assert!(is_required, "{argument} of {}", spec.name);
+            }
+        }
+        assert!(create("read", &json!({"path": "a", "offset": null})).is_ok());
     }
 
     #[test]
