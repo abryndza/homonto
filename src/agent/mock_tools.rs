@@ -1,20 +1,18 @@
 //! Tools for tests: they do nothing but take time.
 
-use std::future::pending;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use serde_json::Value;
+use serde_json::{Value, from_value};
 use tokio::time::sleep;
 
 use crate::permission::{Decision, Policy};
 use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
 
-/// `wait`, `wait_alone`, `ask`, `ask_alone`, `denied` and `slow_steps` take the milliseconds to
-/// wait as their argument; `slow_steps` waits that long in each of its two steps. The ones with
-/// `_alone` are not concurrency-safe. `failing_prepare` can't be prepared, `fail_after_writing`
-/// writes and then fails, `stall` writes and then never ends, `stall_prepare` is never prepared,
-/// `broken` panics, and any other tool is unknown. `MockPolicy` decides about them by their names.
+/// `wait`, `wait_alone`, `ask`, `ask_alone` and `denied` take the milliseconds to wait as their
+/// argument. The ones with `_alone` are not concurrency-safe. `slow` takes the seconds for each of
+/// its two steps, `failing_prepare` can't be prepared, `broken` panics, and any other tool is
+/// unknown. `MockPolicy` decides about them by their names.
 pub(super) fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, ToolError> {
     let wait = |name, is_concurrency_safe| {
         Box::new(Wait {
@@ -29,13 +27,10 @@ pub(super) fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecut
         "ask" => Ok(wait("ask", true)),
         "ask_alone" => Ok(wait("ask_alone", false)),
         "denied" => Ok(wait("denied", true)),
-        "slow_steps" => Ok(Box::new(SlowSteps {
-            milliseconds: arguments.as_u64().expect("not a number of milliseconds"),
+        "slow" => Ok(Box::new(Slow {
+            seconds: from_value(arguments.clone()).expect("not two numbers of seconds"),
         })),
         "failing_prepare" => Ok(Box::new(FailingPrepare)),
-        "fail_after_writing" => Ok(Box::new(Stopped { fails: true })),
-        "stall" => Ok(Box::new(Stopped { fails: false })),
-        "stall_prepare" => Ok(Box::new(StallPrepare)),
         "broken" => Ok(Box::new(Broken)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
     }
@@ -86,9 +81,7 @@ impl PreparedExecution for Wait {
 
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
         sleep(Duration::from_millis(self.milliseconds)).await;
-        output
-            .push(format!("waited {}", self.milliseconds).as_bytes())
-            .await;
+        output.push(format!("waited {}", self.milliseconds).as_bytes());
         Ok(())
     }
 }
@@ -142,15 +135,15 @@ impl ToolExecution for FailingPrepare {
     }
 }
 
-/// Each step is within the time limit when the milliseconds are, together they are over it.
-struct SlowSteps {
-    milliseconds: u64,
+/// Takes some seconds to prepare and some to execute. Writes before and after executing.
+struct Slow {
+    seconds: [u64; 2],
 }
 
 #[async_trait]
-impl ToolExecution for SlowSteps {
+impl ToolExecution for Slow {
     fn describe(&self) -> String {
-        format!("slow_steps {}", self.milliseconds)
+        "slow".to_owned()
     }
 
     fn is_concurrency_safe(&self) -> bool {
@@ -158,15 +151,15 @@ impl ToolExecution for SlowSteps {
     }
 
     async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
-        sleep(Duration::from_millis(self.milliseconds)).await;
+        sleep(Duration::from_secs(self.seconds[0])).await;
         Ok(self)
     }
 }
 
 #[async_trait]
-impl PreparedExecution for SlowSteps {
+impl PreparedExecution for Slow {
     fn name(&self) -> &'static str {
-        "slow_steps"
+        "slow"
     }
 
     fn is_read_only(&self) -> bool {
@@ -174,64 +167,9 @@ impl PreparedExecution for SlowSteps {
     }
 
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
-        sleep(Duration::from_millis(self.milliseconds)).await;
-        output.push(b"both steps done").await;
+        output.push(b"started");
+        sleep(Duration::from_secs(self.seconds[1])).await;
+        output.push(b", done");
         Ok(())
-    }
-}
-
-/// Writes "written before the stop", and then fails or never ends.
-struct Stopped {
-    fails: bool,
-}
-
-#[async_trait]
-impl ToolExecution for Stopped {
-    fn describe(&self) -> String {
-        "stopped".to_owned()
-    }
-
-    fn is_concurrency_safe(&self) -> bool {
-        true
-    }
-
-    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
-        Ok(self)
-    }
-}
-
-#[async_trait]
-impl PreparedExecution for Stopped {
-    fn name(&self) -> &'static str {
-        "stopped"
-    }
-
-    fn is_read_only(&self) -> bool {
-        true
-    }
-
-    async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
-        output.push(b"written before the stop").await;
-        if self.fails {
-            return Err(ToolError::Failed("the tool failed".to_owned()));
-        }
-        pending().await
-    }
-}
-
-struct StallPrepare;
-
-#[async_trait]
-impl ToolExecution for StallPrepare {
-    fn describe(&self) -> String {
-        "stall_prepare".to_owned()
-    }
-
-    fn is_concurrency_safe(&self) -> bool {
-        true
-    }
-
-    async fn prepare(self: Box<Self>) -> Result<Box<dyn PreparedExecution>, ToolError> {
-        pending().await
     }
 }

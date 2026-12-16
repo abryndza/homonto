@@ -91,11 +91,11 @@ pub enum ToolError {
 
 impl ToolError {
     /// For a call that ran out of time. `output` is what the tool wrote so far.
-    pub(crate) async fn timed_out(limit: Duration, mut output: Output) -> Self {
+    pub(crate) fn timed_out(limit: Duration, mut output: Output) -> Self {
         output.note(timed_out_note(limit));
         Self::TimedOut {
             limit,
-            output: output.finish().await,
+            output: output.finish(),
         }
     }
 

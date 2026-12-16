@@ -47,15 +47,14 @@ impl PreparedExecution for Read {
         true
     }
 
-    /// Reads only the lines that fit in `Output`, so a huge file costs no more than a small one
-    /// and `Output` does not save a copy of a file that the model can read.
+    /// Reads only the lines that fit in `Output`, so a huge file costs no more than a small one.
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
         let (bytes, next_line) = match read_lines(&self.path, 1..MAX_LINES + 1, MAX_BYTES).await? {
             Lines::ToEnd(bytes) => (bytes, None),
             Lines::Cut { bytes, next_line } => (bytes, Some(next_line)),
         };
 
-        output.push(into_text(&self.path, bytes)?.as_bytes()).await;
+        output.push(into_text(&self.path, bytes)?.as_bytes());
         if let Some(line) = next_line {
             output.note(format!("cut: the file goes on at line {line}"));
         }
