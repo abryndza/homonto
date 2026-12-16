@@ -77,7 +77,8 @@ impl Terminal {
 
     /// Lets `draw` draw on the whole screen.
     pub(crate) fn draw(&mut self, draw: impl FnOnce(Rect, &mut Buffer)) -> io::Result<()> {
-        self.screen.draw(|frame| draw(frame.area(), frame.buffer_mut()))?;
+        self.screen
+            .draw(|frame| draw(frame.area(), frame.buffer_mut()))?;
         Ok(())
     }
 

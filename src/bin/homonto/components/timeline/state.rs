@@ -204,9 +204,12 @@ impl Timeline {
             self.hits.add(header.to_screen(horse), Target::Horse);
         }
         if let Some((question, rows)) = drawn.question {
-            let buttons = Question::buttons(rows, self.area.width).into_iter().flatten();
+            let buttons = Question::buttons(rows, self.area.width)
+                .into_iter()
+                .flatten();
             for (button, answer) in buttons {
-                self.hits.add(question.to_screen(button), Target::Answer(answer));
+                self.hits
+                    .add(question.to_screen(button), Target::Answer(answer));
             }
         }
     }

@@ -150,7 +150,12 @@ mod tests {
     #[test]
     fn the_horse_can_be_clicked_only_where_the_banner_does_not_wrap() {
         let banner = Banner::default();
-        let width = banner.lines(None).iter().map(Line::width).max().unwrap_or_default();
+        let width = banner
+            .lines(None)
+            .iter()
+            .map(Line::width)
+            .max()
+            .unwrap_or_default();
         let width = u16::try_from(width).unwrap();
 
         assert_eq!(banner.horse_area(width), Some(HORSE_AREA));

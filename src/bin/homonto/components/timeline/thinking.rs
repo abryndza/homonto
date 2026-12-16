@@ -137,7 +137,10 @@ mod tests {
 
         thinking.line(30, Some(&mut clock));
 
-        assert_eq!(clock.next_redraw(), Some(epoch + Duration::from_millis(160)));
+        assert_eq!(
+            clock.next_redraw(),
+            Some(epoch + Duration::from_millis(160))
+        );
     }
 
     fn text(thinking: &Thinking, width: u16) -> String {
