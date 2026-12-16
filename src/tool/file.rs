@@ -75,7 +75,7 @@ fn read_range(
         if line_len > room {
             return Ok(cut_line(bytes, line_start, next_line, max_bytes));
         }
-        if !bytes.ends_with(b"\n") {
+        if line_len == 0 || !bytes.ends_with(b"\n") {
             return Ok(Lines::ToEnd(bytes));
         }
         next_line += 1;
@@ -130,7 +130,7 @@ mod tests {
             (file, 1..4, b"1\n2\n3\n", None),
             (file, 1..3, b"1\n2\n", Some(3)),
             (file, 2..3, b"2\n", Some(3)),
-            (file, 2..99, b"2\n3\n", None),
+            (file, 2..usize::MAX, b"2\n3\n", None),
             (file, 4..9, b"", None),
             (file, 99..120, b"", None),
             (b"", 1..99, b"", None),
