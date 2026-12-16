@@ -350,7 +350,7 @@ mod tests {
     fn the_results_take_bytes_up_to_exactly_the_limit() {
         let mut results = Limited::default();
 
-        assert!(results.write_all(&[b'a'; MAX_BYTES]).is_ok());
+        assert!(results.write_all(&vec![b'a'; MAX_BYTES]).is_ok());
         assert!(results.write_all(b"a").is_err());
     }
 
@@ -358,7 +358,7 @@ mod tests {
     fn results_cut_inside_a_line_keep_only_the_whole_lines() {
         let mut results = Limited::default();
         results.write_all(b"one\ntw").unwrap();
-        assert!(results.write_all(&[b'o'; MAX_BYTES]).is_err());
+        assert!(results.write_all(&vec![b'o'; MAX_BYTES]).is_err());
 
         let found = results.into_found(Warnings::default());
 
