@@ -118,3 +118,79 @@ pub(super) fn into_text(path: &Path, bytes: Vec<u8>) -> Result<String, ToolError
     String::from_utf8(bytes)
         .map_err(|error| ToolError::file(path, &io::Error::new(io::ErrorKind::InvalidData, error)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_range_decides_where_the_bytes_start_and_end() {
+        let file = b"1\n2\n3\n";
+        let cases: [(&[u8], Range<usize>, &[u8], Option<usize>); 8] = [
+            (file, 1..4, b"1\n2\n3\n", None),
+            (file, 1..3, b"1\n2\n", Some(3)),
+            (file, 2..3, b"2\n", Some(3)),
+            (file, 2..99, b"2\n3\n", None),
+            (file, 4..9, b"", None),
+            (file, 99..120, b"", None),
+            (b"", 1..99, b"", None),
+            (file, 0..2, b"1\n", Some(2)),
+        ];
+
+        for (file, lines, bytes, next_line) in cases {
+            assert_eq!(
+                read(file, lines.clone(), 99),
+                (bytes, next_line),
+                "{lines:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_last_line_without_a_line_break_is_a_line() {
+        assert_eq!(read(b"1\n2", 1..99, 99), (&b"1\n2"[..], None));
+        assert_eq!(read(b"1\n2", 2..3, 99), (&b"2"[..], None));
+    }
+
+    #[test]
+    fn a_line_that_does_not_fit_in_the_byte_limit_is_left_out() {
+        let cases: [(&[u8], &[u8], Option<usize>); 5] = [
+            (b"ab\ncd\n", b"ab\ncd\n", None),
+            (b"ab\ncd\nef", b"ab\ncd\n", Some(3)),
+            (b"a\nbcdef\n", b"a\n", Some(2)),
+            (b"ab\ncde", b"ab\n", Some(2)),
+            (b"abcd", b"abcd", None),
+        ];
+
+        for (file, bytes, next_line) in cases {
+            assert_eq!(read(file, 1..99, 6), (bytes, next_line), "{file:?}");
+        }
+    }
+
+    #[test]
+    fn a_first_line_over_the_byte_limit_is_cut_and_the_reader_goes_on_after_it() {
+        let cases: [(&[u8], &[u8]); 4] = [
+            (b"abcdef\nx\n", b"abcd"),
+            (b"abcd\nx\n", b"abcd"),
+            ("ąąąąą\nx\n".as_bytes(), "ąą".as_bytes()),
+            (b"\xff\xffabc\nx\n", b"\xff\xffa"),
+        ];
+
+        for (file, bytes) in cases {
+            assert_eq!(read(file, 1..99, 4), (bytes, Some(2)), "{file:?}");
+        }
+        assert_eq!(read(b"x\nabcdef\n", 2..99, 4), (&b"abcd"[..], Some(3)));
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_are_not_changed() {
+        assert_eq!(read(b"a\xff\n\xfe", 1..99, 99), (&b"a\xff\n\xfe"[..], None));
+    }
+
+    fn read(file: &[u8], lines: Range<usize>, max_bytes: usize) -> (&[u8], Option<usize>) {
+        match read_range(file, lines, max_bytes).unwrap() {
+            Lines::ToEnd(bytes) => (bytes.leak(), None),
+            Lines::Cut { bytes, next_line } => (bytes.leak(), Some(next_line)),
+        }
+    }
+}
