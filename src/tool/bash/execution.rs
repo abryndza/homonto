@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::tool::bash::process;
+use crate::tool::bash::{analysis, process};
 use crate::tool::{Output, PreparedExecution, Preview, ToolError, ToolExecution};
 
 const DEFAULT_SECONDS: u64 = 120;
@@ -55,7 +55,7 @@ impl PreparedExecution for Bash {
     }
 
     fn is_read_only(&self) -> bool {
-        false
+        analysis::is_read_only(&self.command)
     }
 
     fn preview(&self) -> Preview {
@@ -101,11 +101,19 @@ mod tests {
     }
 
     #[test]
-    fn a_command_is_never_taken_for_read_only() {
-        let bash = bash(None);
+    fn only_a_command_that_changes_nothing_is_read_only() {
+        let reading = Bash {
+            command: "ls".to_owned(),
+            ..bash(None)
+        };
 
-        assert_eq!(bash.name(), "bash");
-        assert!(!bash.is_read_only());
+        assert!(reading.is_read_only());
+        assert!(!bash(None).is_read_only());
+    }
+
+    #[test]
+    fn the_policy_sees_the_name_of_the_tool() {
+        assert_eq!(bash(None).name(), "bash");
     }
 
     #[test]

@@ -20,8 +20,9 @@ and no "ą") to make it easier to type in a terminal.
 - 📖 The model reads files on its own with the `read` tool.
 - ✏️ It changes existing files with the `edit` tool, but only after your approval: a
   question shows the change, `Enter` or a click on "Yes" allows it, `Esc` or "No" refuses.
-- 🐚 It runs commands with the `bash` tool, each one after your approval. A command that runs too
-  long is stopped (after 2 minutes, unless the model asks for more, up to 10).
+- 🐚 It runs commands with the `bash` tool after your approval. One that only reads (e.g. `ls` or
+  `git status`) is recognized and runs without a question. A command that runs too long is
+  stopped (after 2 minutes, unless the model asks for more, up to 10).
 - ⏳ A message sent while the model answers waits in a queue.
 - ✋ `Esc` stops the answer. If messages are queued, they are sent right away.
 - 📜 The timeline scrolls with the mouse wheel, `PageUp` and `PageDown`.
@@ -30,8 +31,6 @@ and no "ą") to make it easier to type in a terminal.
 
 - 🛠️ More tools: `write`, `glob`, `grep`.
 - 🔐 Creating files will need your approval too. Reading does not.
-- 🧠 Safe bash commands (e.g. `ls`, `git status`) are recognized
-  automatically and do not ask for approval.
 
 The whole scope is in [docs/plan.md](docs/plan.md).
 
