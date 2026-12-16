@@ -1,7 +1,4 @@
-use std::{
-    ops::Range,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use homonto::{
     agent::{Answer, PermissionRequest},
@@ -15,7 +12,7 @@ use ratatui::{
     widgets::{Block, Borders, Padding, Paragraph},
 };
 
-use crate::{components::timeline::entry::wrapped, terminal::Input};
+use crate::{components::timeline::question::diff, terminal::Input, ui::wrapped};
 
 /// The user may still be typing when the question appears, and an Enter meant for the chat input
 /// must not approve anything.
@@ -41,14 +38,14 @@ const NO_STYLE: Style = Style::new()
     .bg(Color::Rgb(68, 68, 68))
     .bold();
 /// A permission request on the screen, until it has an answer. Dropping it refuses the call.
-pub(super) struct Question {
+pub(in crate::components::timeline) struct Question {
     request: PermissionRequest,
     /// The last key, or the first draw if there was none since. `None` before the first draw.
     quiet_since: Option<Instant>,
 }
 
 impl Question {
-    pub(super) fn new(request: PermissionRequest) -> Self {
+    pub(in crate::components::timeline) fn new(request: PermissionRequest) -> Self {
         Self {
             request,
             quiet_since: None,
@@ -57,7 +54,7 @@ impl Question {
 
     /// A panel with a bar on the left. The space above and below the text is made of lines, not of
     /// padding, because padding doesn't scroll.
-    pub(super) fn paragraph(&self) -> Paragraph<'_> {
+    pub(in crate::components::timeline) fn paragraph(&self) -> Paragraph<'_> {
         let mut lines = vec![Line::default()];
         lines.extend(
             title(&self.request.description)
@@ -87,7 +84,7 @@ impl Question {
     }
 
     /// Rows of the paragraph in an area `width` columns wide.
-    pub(super) fn height(&self, width: u16) -> usize {
+    pub(in crate::components::timeline) fn height(&self, width: u16) -> usize {
         // `line_count` doesn't take the margins off the width.
         self.paragraph().line_count(text_width(width))
     }
@@ -95,7 +92,7 @@ impl Question {
     /// The buttons in the paragraph's own rows and columns, for a paragraph of `rows` rows in an
     /// area `width` columns wide, each with the answer it gives. `None` when `width` is so small
     /// that the buttons wrap.
-    pub(super) fn buttons(rows: usize, width: u16) -> Option<[(Rect, Answer); 2]> {
+    pub(in crate::components::timeline) fn buttons(rows: usize, width: u16) -> Option<[(Rect, Answer); 2]> {
         if BUTTONS_WIDTH > usize::from(text_width(width)) {
             return None;
         }
@@ -112,17 +109,17 @@ impl Question {
     }
 
     /// Call it at each draw: the first one starts the wait before Enter works.
-    pub(super) fn drawn(&mut self, now: Instant) {
+    pub(in crate::components::timeline) fn drawn(&mut self, now: Instant) {
         self.quiet_since.get_or_insert(now);
     }
 
     /// Finishes when nobody waits for the answer any more. Dropping the future loses nothing.
-    pub(super) async fn abandoned(&mut self) {
+    pub(in crate::components::timeline) async fn abandoned(&mut self) {
         self.request.reply.closed().await;
     }
 
     /// Returns the question if it still has no answer.
-    pub(super) fn handle(mut self, input: &Input, now: Instant) -> Option<Self> {
+    pub(in crate::components::timeline) fn handle(mut self, input: &Input, now: Instant) -> Option<Self> {
         if *input == Input::Cancel {
             self.answer(Answer::Refused);
             return None;
@@ -137,7 +134,7 @@ impl Question {
         Some(self)
     }
 
-    pub(super) fn answer(self, answer: Answer) {
+    pub(in crate::components::timeline) fn answer(self, answer: Answer) {
         // `Err` means that the call has just been aborted, so there is nothing left to answer.
         self.request.reply.send(answer).ok();
     }
