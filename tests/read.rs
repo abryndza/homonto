@@ -1,7 +1,7 @@
 //! The `read` tool on real files.
 
 use homonto::tool::{Output, ToolError, ToolOutput, ToolResult, tools_factory};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[tokio::test]
 async fn an_existing_file_gives_its_text() {
@@ -29,7 +29,7 @@ async fn a_huge_file_gives_its_beginning_and_says_it_was_cut() {
 
     assert!(output.starts_with("aąą"));
     assert!(output.len() < text.len(), "{} bytes", output.len());
-    assert!(output.ends_with("\n[cut: the file goes on at line 1]"));
+    assert!(output.ends_with("\n[cut: line 1 is too long to read whole]"));
 }
 
 #[tokio::test]
@@ -39,6 +39,16 @@ async fn a_file_with_many_lines_gives_the_first_2000() {
 
     let expected = "line\n".repeat(2000) + "[cut: the file goes on at line 2001]";
     assert_eq!(read(path).await, Ok(ToolOutput(expected)));
+}
+
+#[tokio::test]
+async fn a_read_from_an_offset_gives_the_lines_from_there() {
+    let path = concat!(env!("CARGO_TARGET_TMPDIR"), "/offset.txt");
+    tokio::fs::write(path, "one\ntwo\nthree\n").await.unwrap();
+
+    let from = |line| run(json!({ "path": path, "offset": line }));
+    assert_eq!(from(2).await, Ok(ToolOutput("two\nthree\n".to_owned())));
+    assert!(matches!(from(4).await, Err(ToolError::Failed(_))));
 }
 
 #[tokio::test]
@@ -60,8 +70,12 @@ async fn the_rest_of_a_huge_file_is_not_read() {
 }
 
 async fn read(path: &str) -> ToolResult {
+    run(json!({ "path": path })).await
+}
+
+async fn run(arguments: Value) -> ToolResult {
     let mut output = Output::default();
-    tools_factory::create("read", &json!({ "path": path }))?
+    tools_factory::create("read", &arguments)?
         .prepare()
         .await?
         .execute(&mut output)

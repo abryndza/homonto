@@ -82,6 +82,13 @@ mod tests {
                         "type": "string",
                         "description": "Absolute, or relative to the working directory.",
                     },
+                    "offset": {
+                        "type": ["integer", "null"],
+                        "description": "The line to start at, counted from 1. Without it, the read \
+                            starts at the beginning.",
+                        "format": "uint",
+                        "minimum": 1,
+                    },
                 },
                 "required": ["path"],
                 "additionalProperties": false,
