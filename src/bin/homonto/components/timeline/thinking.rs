@@ -33,7 +33,7 @@ impl Thinking {
     pub(super) fn line(&self, width: u16, clock: Option<&mut Clock>) -> Line<'_> {
         let spinner = spinner(clock).yellow();
         let title = self.title.as_deref().unwrap_or("Thinking…");
-        let free = usize::from(width).saturating_sub(spinner.width() - /* ~ changed by cargo-mutants ~ */ 1);
+        let free = usize::from(width).saturating_sub(spinner.width() * /* ~ changed by cargo-mutants ~ */ 1);
         Line::from(vec![spinner, " ".into(), one_row(title, free).dark_gray()])
     }
 }
