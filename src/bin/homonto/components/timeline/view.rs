@@ -102,7 +102,39 @@ impl TimelineView<'_> {
     /// screen are skipped. Only the entries on screen are wrapped, and only what is on screen asks
     /// `clock` to draw again.
     pub(super) fn draw(self, area: Rect, buf: &mut Buffer, clock: &mut Clock) -> Drawn {
-        Default::default() /* ~ changed by cargo-mutants ~ */
+        let height = self.height(area.width);
+        let top = self.top_of(height, area);
+        let used = fit(height.total(), area.height);
+        let mut free = BottomUp {
+            area: Rect {
+                height: used,
+                ..area
+            },
+            rows_below: height.last_top(area) - top,
+        };
+
+        let question = self.question.and_then(|question| {
+            let part = free.draw(height.question, || question.paragraph(), buf)?;
+            Some((part, height.question))
+        });
+        free.draw(
+            height.footer,
+            || self.footer(area.width, Some(&mut *clock)),
+            buf,
+        );
+        for (entry, &rows) in self.entries.iter().zip(self.layout.rows()).rev() {
+            if free.is_full() {
+                break;
+            }
+            free.draw(rows, || entry.paragraph(area.width, Some(&mut *clock)), buf);
+        }
+        let header = free.draw(height.header, || self.header(Some(clock)), buf);
+
+        Drawn {
+            newest_in_view: top == height.last_top(area),
+            header,
+            question,
+        }
     }
 }
 
