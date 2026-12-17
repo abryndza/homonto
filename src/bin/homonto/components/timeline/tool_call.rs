@@ -73,7 +73,7 @@ impl ToolCall {
             State::Aborted => ("●".dark_gray(), ABORTED.dark_gray(), ""),
         };
 
-        let free = usize::from(width).saturating_sub(marker.width() * /* ~ changed by cargo-mutants ~ */ 1 + suffix.width());
+        let free = usize::from(width).saturating_sub(marker.width() + 1 + suffix.width());
         let description = one_row(&self.description, free);
         let first = Line::from(vec![marker, " ".into(), description.into(), suffix]);
 
@@ -86,7 +86,5 @@ impl ToolCall {
 
 /// How long the call has run, once it is long enough to show.
 fn time(started: Instant, now: Instant) -> Option<Span<'static>> {
-    let elapsed = now.saturating_duration_since(started);
-    let shown = elapsed >= TIME_SHOWN_AFTER;
-    shown.then(|| format!("  {}s", elapsed.as_secs()).dark_gray())
+    None /* ~ changed by cargo-mutants ~ */
 }
