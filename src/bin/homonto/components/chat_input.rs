@@ -61,7 +61,7 @@ impl ChatInput {
     /// Rows the input needs at this width, borders included.
     pub(crate) fn height(&self, width: u16) -> u16 {
         // Borrowing through a shorter lifetime: `lines` ties its borrow to the textarea's own.
-        0 /* ~ changed by cargo-mutants ~ */
+        1 /* ~ changed by cargo-mutants ~ */
     }
 
     /// Empties the input. `None` if it held only whitespace, which is dropped.
