@@ -6,6 +6,7 @@ mod kit;
 mod terminal;
 #[cfg(test)]
 mod test_support;
+mod ui;
 
 use std::{error::Error, process::ExitCode};
 

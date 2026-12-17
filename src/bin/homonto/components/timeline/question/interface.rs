@@ -1,7 +1,4 @@
-use std::{
-    ops::Range,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use homonto::{
     agent::{Answer, PermissionRequest},
@@ -15,7 +12,7 @@ use ratatui::{
     widgets::{Block, Borders, Padding, Paragraph},
 };
 
-use crate::{components::timeline::entry::wrapped, terminal::Input};
+use crate::{components::timeline::question::diff, terminal::Input, ui::wrapped};
 
 /// The user may still be typing when the question appears, and an Enter meant for the chat input
 /// must not approve anything.
@@ -40,24 +37,15 @@ const NO_STYLE: Style = Style::new()
     .fg(Color::White)
     .bg(Color::Rgb(68, 68, 68))
     .bold();
-const REMOVED: Style = Style::new()
-    .fg(Color::White)
-    .bg(Color::Rgb(122, 42, 51))
-    .bold();
-const ADDED: Style = Style::new()
-    .fg(Color::White)
-    .bg(Color::Rgb(55, 102, 42))
-    .bold();
-
 /// A permission request on the screen, until it has an answer. Dropping it refuses the call.
-pub(super) struct Question {
+pub(in crate::components::timeline) struct Question {
     request: PermissionRequest,
     /// The last key, or the first draw if there was none since. `None` before the first draw.
     quiet_since: Option<Instant>,
 }
 
 impl Question {
-    pub(super) fn new(request: PermissionRequest) -> Self {
+    pub(in crate::components::timeline) fn new(request: PermissionRequest) -> Self {
         Self {
             request,
             quiet_since: None,
@@ -66,7 +54,7 @@ impl Question {
 
     /// A panel with a bar on the left. The space above and below the text is made of lines, not of
     /// padding, because padding doesn't scroll.
-    pub(super) fn paragraph(&self) -> Paragraph<'_> {
+    pub(in crate::components::timeline) fn paragraph(&self) -> Paragraph<'_> {
         let mut lines = vec![Line::default()];
         lines.extend(
             title(&self.request.description)
@@ -96,7 +84,7 @@ impl Question {
     }
 
     /// Rows of the paragraph in an area `width` columns wide.
-    pub(super) fn height(&self, width: u16) -> usize {
+    pub(in crate::components::timeline) fn height(&self, width: u16) -> usize {
         // `line_count` doesn't take the margins off the width.
         self.paragraph().line_count(text_width(width))
     }
@@ -104,7 +92,10 @@ impl Question {
     /// The buttons in the paragraph's own rows and columns, for a paragraph of `rows` rows in an
     /// area `width` columns wide, each with the answer it gives. `None` when `width` is so small
     /// that the buttons wrap.
-    pub(super) fn buttons(rows: usize, width: u16) -> Option<[(Rect, Answer); 2]> {
+    pub(in crate::components::timeline) fn buttons(
+        rows: usize,
+        width: u16,
+    ) -> Option<[(Rect, Answer); 2]> {
         if BUTTONS_WIDTH > usize::from(text_width(width)) {
             return None;
         }
@@ -121,17 +112,21 @@ impl Question {
     }
 
     /// Call it at each draw: the first one starts the wait before Enter works.
-    pub(super) fn drawn(&mut self, now: Instant) {
+    pub(in crate::components::timeline) fn drawn(&mut self, now: Instant) {
         self.quiet_since.get_or_insert(now);
     }
 
     /// Finishes when nobody waits for the answer any more. Dropping the future loses nothing.
-    pub(super) async fn abandoned(&mut self) {
+    pub(in crate::components::timeline) async fn abandoned(&mut self) {
         self.request.reply.closed().await;
     }
 
     /// Returns the question if it still has no answer.
-    pub(super) fn handle(mut self, input: &Input, now: Instant) -> Option<Self> {
+    pub(in crate::components::timeline) fn handle(
+        mut self,
+        input: &Input,
+        now: Instant,
+    ) -> Option<Self> {
         if *input == Input::Cancel {
             self.answer(Answer::Refused);
             return None;
@@ -146,7 +141,7 @@ impl Question {
         Some(self)
     }
 
-    pub(super) fn answer(self, answer: Answer) {
+    pub(in crate::components::timeline) fn answer(self, answer: Answer) {
         // `Err` means that the call has just been aborted, so there is nothing left to answer.
         self.request.reply.send(answer).ok();
     }
@@ -172,7 +167,7 @@ fn title(description: &str) -> String {
 fn push_preview<'a>(lines: &mut Vec<Line<'a>>, preview: &'a Preview) {
     let start = lines.len();
     match preview {
-        Preview::Diff { before, after } => push_diff(lines, before, after),
+        Preview::Diff { before, after } => diff::push(lines, before, after),
         Preview::Plain(text) => lines.extend(text.lines().map(Line::from)),
         Preview::None => {}
     }
@@ -181,82 +176,15 @@ fn push_preview<'a>(lines: &mut Vec<Line<'a>>, preview: &'a Preview) {
     }
 }
 
-/// Adds all the old lines, then all the new ones. When they differ in one line, the words changed
-/// in it are highlighted.
-fn push_diff<'a>(lines: &mut Vec<Line<'a>>, before: &'a str, after: &'a str) {
-    let before: Vec<Vec<&str>> = before.lines().map(words).collect();
-    let after: Vec<Vec<&str>> = after.lines().map(words).collect();
-
-    let (removed, added) = changed(&before, &after);
-    let (removed_words, added_words) = match (before.get(removed.clone()), after.get(added.clone()))
-    {
-        (Some([old]), Some([new])) => changed(old, new),
-        _ => (0..0, 0..0),
-    };
-
-    let sides = [
-        (before, "- ".red(), REMOVED, removed.start, removed_words),
-        (after, "+ ".green(), ADDED, added.start, added_words),
-    ];
-    for (side, sign, highlight, changed_line, changed_words) in sides {
-        lines.extend(side.iter().enumerate().map(|(index, words)| {
-            let changed_words = if index == changed_line {
-                changed_words.clone()
-            } else {
-                0..0
-            };
-            let mut line = Line::from(sign.clone());
-            line.extend(highlighted(words, &changed_words, highlight));
-            line
-        }));
-    }
-}
-
-/// Each word with the whitespace character after it.
-fn words(line: &str) -> Vec<&str> {
-    line.split_inclusive(char::is_whitespace).collect()
-}
-
-/// What is left of each side without their common start and their common end.
-fn changed<T: PartialEq>(before: &[T], after: &[T]) -> (Range<usize>, Range<usize>) {
-    let same = |(old, new): &(&T, &T)| old == new;
-    let start = before.iter().zip(after).take_while(same).count();
-    let end = before
-        .iter()
-        .skip(start)
-        .rev()
-        .zip(after.iter().skip(start).rev())
-        .take_while(same)
-        .count();
-    (start..before.len() - end, start..after.len() - end)
-}
-
-/// The words with those in `changed` in the style `highlight`, without the space after the last.
-fn highlighted<'a>(
-    words: &[&'a str],
-    changed: &Range<usize>,
-    highlight: Style,
-) -> impl Iterator<Item = Span<'a>> {
-    words.iter().enumerate().flat_map(move |(index, word)| {
-        let (word, space) = word.split_at(word.trim_end().len());
-        let style = |is_changed| if is_changed { highlight } else { Style::new() };
-        let space_is_changed = changed.contains(&index) && index + 1 < changed.end;
-        [
-            Span::styled(word, style(changed.contains(&index))),
-            Span::styled(space, style(space_is_changed)),
-        ]
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use crossterm::event::KeyCode;
     use futures_util::FutureExt;
-    use ratatui::{buffer::Cell, layout::Rect};
+    use ratatui::layout::Rect;
     use tokio::sync::oneshot::Receiver;
 
     use super::*;
-    use crate::test_support::{key, permission_request, render_to_buffer, render_to_text, rows};
+    use crate::test_support::{key, permission_request, render_to_text, rows};
 
     #[test]
     fn a_diff_shows_the_old_and_the_new_text() {
@@ -311,41 +239,6 @@ mod tests {
                     .as_slice()
             )
         );
-    }
-
-    #[test]
-    fn a_diff_highlights_only_the_changed_words() {
-        let cases = [
-            ("is alowed now", "is allowed now", "alowed", "allowed"),
-            ("alowed now", "allowed now", "alowed", "allowed"),
-            ("is alowed", "is allowed", "alowed", "allowed"),
-            ("is now", "is allowed now", "", "allowed"),
-            ("is so now", "is now", "so", ""),
-            ("a a", "a a a", "", "a"),
-            ("żółty kot", "żółta kot", "żółty", "żółta"),
-            ("one\r\ntwo\r\n", "one\r\nsix\r\n", "two", "six"),
-            ("one\ntwo x\nthree", "one\ntwo y\nthree", "x", "y"),
-            ("one\ntwo\nsame", "six\nten\nsame", "", ""),
-            ("one\ntwo\nsame", "six\nsame", "", ""),
-            ("same", "same", "", ""),
-            ("is not so now", "is it now", "not so", "it"),
-        ];
-
-        for (before, after, removed, added) in cases {
-            let question = diff(before, after);
-            let area = Rect::new(0, 0, 40, 14);
-            let buffer = render_to_buffer(question.paragraph(), area);
-            let highlighted = |style: Style| -> String {
-                let cells = buffer.content().iter();
-                cells
-                    .filter(|cell| Some(cell.bg) == style.bg)
-                    .map(Cell::symbol)
-                    .collect()
-            };
-
-            assert_eq!(highlighted(REMOVED), removed, "{before:?} -> {after:?}");
-            assert_eq!(highlighted(ADDED), added, "{before:?} -> {after:?}");
-        }
     }
 
     #[test]

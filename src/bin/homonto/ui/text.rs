@@ -1,10 +1,28 @@
 use std::borrow::Cow;
 
-use ratatui::text::Span;
+use ratatui::{
+    buffer::Buffer,
+    text::{Line, Span},
+    widgets::{Paragraph, Widget, Wrap},
+};
 use unicode_truncate::UnicodeTruncateStr;
 
+use crate::kit::Part;
+
+/// Wraps between words and keeps the indent of each line.
+pub(crate) fn wrapped(lines: Vec<Line<'_>>) -> Paragraph<'_> {
+    Paragraph::new(lines).wrap(Wrap { trim: false })
+}
+
+/// Draws the rows of `paragraph` that `part` shows.
+pub(crate) fn render_in(paragraph: Paragraph<'_>, part: Part, buf: &mut Buffer) {
+    paragraph
+        .scroll((part.hidden_rows, 0))
+        .render(part.area, buf);
+}
+
 /// The first line of `text`, cut to `width` columns. A `…` at the end says that there is more.
-pub(super) fn one_row(text: &str, width: usize) -> Cow<'_, str> {
+pub(crate) fn one_row(text: &str, width: usize) -> Cow<'_, str> {
     let line = text.lines().next().unwrap_or_default();
     if line.len() == text.len() && Span::raw(line).width() <= width {
         return line.into();
