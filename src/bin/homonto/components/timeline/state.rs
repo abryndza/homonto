@@ -153,7 +153,9 @@ impl Timeline {
     }
 
     fn start_tool_call(&mut self, call_id: String, description: String, now: Instant) {
-        () /* ~ changed by cargo-mutants ~ */
+        self.thinking = None;
+        let call = ToolCall::new(call_id, description, now);
+        self.entries.push(Entry::ToolCall(call));
     }
 
     fn finish_tool_call(&mut self, call_id: &str, result: ToolResult) {
