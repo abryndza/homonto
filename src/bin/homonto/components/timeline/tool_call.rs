@@ -1,7 +1,10 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use homonto::tool::ToolResult;
-use ratatui::{style::Stylize, text::Line};
+use ratatui::{
+    style::Stylize,
+    text::{Line, Span},
+};
 
 use crate::{
     components::timeline::{one_row::one_row, spinner::spinner},
@@ -9,6 +12,8 @@ use crate::{
 };
 
 const ABORTED: &str = " aborted";
+/// A short call ends before its time shows, so the row doesn't flicker.
+const TIME_SHOWN_AFTER: Duration = Duration::from_secs(1);
 
 /// A tool call as the timeline shows it: a spinner while it runs, then a dot with the color of how
 /// it ended, and what it does.
@@ -19,18 +24,18 @@ pub(super) struct ToolCall {
 }
 
 enum State {
-    Running,
+    Running { started: Instant },
     Done,
     Failed(String),
     Aborted,
 }
 
 impl ToolCall {
-    pub(super) fn new(call_id: String, description: String, _now: Instant) -> Self {
+    pub(super) fn new(call_id: String, description: String, started: Instant) -> Self {
         Self {
             call_id,
             description,
-            state: State::Running,
+            state: State::Running { started },
         }
     }
 
@@ -39,7 +44,7 @@ impl ToolCall {
     }
 
     pub(super) fn is_running(&self) -> bool {
-        matches!(self.state, State::Running)
+        matches!(self.state, State::Running { .. })
     }
 
     pub(super) fn finish(&mut self, result: ToolResult) {
@@ -53,27 +58,35 @@ impl ToolCall {
         self.state = State::Aborted;
     }
 
-    /// The description takes one row of `width` columns. Without a clock the spinner stands still.
+    /// The description takes one row of `width` columns. Without a clock the spinner stands still
+    /// and the time doesn't show.
     pub(super) fn lines(&self, width: u16, clock: Option<&mut Clock>) -> Vec<Line<'_>> {
-        let (marker, mark, error) = match &self.state {
-            State::Running => (spinner(clock).yellow(), "", ""),
-            State::Done => ("●".green(), "", ""),
-            State::Failed(error) => ("●".red(), "", error.as_str()),
-            State::Aborted => ("●".dark_gray(), ABORTED, ""),
+        let (marker, suffix, error) = match &self.state {
+            State::Running { started } => {
+                let time = clock
+                    .as_deref()
+                    .and_then(|clock| time(*started, clock.now()));
+                (spinner(clock).yellow(), time.unwrap_or_default(), "")
+            }
+            State::Done => ("●".green(), Span::default(), ""),
+            State::Failed(error) => ("●".red(), Span::default(), error.as_str()),
+            State::Aborted => ("●".dark_gray(), ABORTED.dark_gray(), ""),
         };
 
-        let free = usize::from(width).saturating_sub(marker.width() + 1 + mark.len());
+        let free = usize::from(width).saturating_sub(marker.width() + 1 + suffix.width());
         let description = one_row(&self.description, free);
-        let first = Line::from(vec![
-            marker,
-            " ".into(),
-            description.into(),
-            mark.dark_gray(),
-        ]);
+        let first = Line::from(vec![marker, " ".into(), description.into(), suffix]);
 
         let error = error
             .lines()
             .map(|line| Line::from(vec!["  ".into(), line.red()]));
         [first].into_iter().chain(error).collect()
     }
+}
+
+/// How long the call has run, once it is long enough to show.
+fn time(started: Instant, now: Instant) -> Option<Span<'static>> {
+    let elapsed = now.saturating_duration_since(started);
+    let shown = elapsed >= TIME_SHOWN_AFTER;
+    shown.then(|| format!("  {}s", elapsed.as_secs()).dark_gray())
 }
