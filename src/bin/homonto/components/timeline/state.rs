@@ -494,13 +494,14 @@ mod tests {
     }
 
     #[test]
-    fn the_dot_of_a_tool_call_turns_green_when_it_finishes() {
+    fn a_finished_tool_call_shows_a_green_dot_instead_of_the_spinner() {
         let mut timeline = timeline_after([started("a", "read a"), started("b", "read b")]);
-        assert_eq!(dots(&mut timeline), [Color::DarkGray, Color::DarkGray]);
+        assert_in_order(&mut timeline, &["⠋ read a", "⠋ read b"]);
 
         timeline.handle_agent_event(finished("b"), Instant::now());
 
-        assert_eq!(dots(&mut timeline), [Color::DarkGray, Color::Green]);
+        assert_in_order(&mut timeline, &["⠋ read a", "● read b"]);
+        assert_eq!(dots(&mut timeline), [Color::Green]);
     }
 
     #[test]
@@ -591,7 +592,7 @@ mod tests {
 
         assert_eq!(
             small_screen(&mut timeline),
-            ["Let me check.", "", "● read a/very/long/path/to/so…", ""]
+            ["Let me check.", "", "⠋ read a/very/long/path/to/so…", ""]
         );
     }
 
@@ -614,7 +615,7 @@ mod tests {
     fn a_tool_call_of_many_lines_shows_only_the_first() {
         let mut timeline = timeline_after([started("a", "bash\ncargo test")]);
 
-        assert_in_order(&mut timeline, &["● bash…"]);
+        assert_in_order(&mut timeline, &["⠋ bash…"]);
         assert!(!render(&mut timeline).contains("cargo test"));
     }
 
@@ -624,7 +625,7 @@ mod tests {
 
         let screen = render(&mut timeline);
 
-        assert!(screen.contains("● read [2Jfile"));
+        assert!(screen.contains("⠋ read [2Jfile"));
         assert!(!screen.contains(char::is_control), "{screen:?}");
     }
 
@@ -644,7 +645,6 @@ mod tests {
     fn the_model_thinks_below_the_message_until_something_comes() {
         let ends = [
             chunk("The answer."),
-            started("a", "read a"),
             AgentEvent::TurnDone,
             AgentEvent::TurnCancelled,
             AgentEvent::TurnFailed(ProviderError::StreamClosed),
@@ -659,6 +659,15 @@ mod tests {
             let now = Instant::now();
             assert_eq!(draw_at(&mut timeline, now, now).1, None);
         }
+    }
+
+    #[test]
+    fn the_model_stops_thinking_when_a_tool_call_starts() {
+        let mut timeline = timeline_after([sent("question")]);
+
+        timeline.handle_agent_event(started("a", "read a"), Instant::now());
+
+        assert!(!render(&mut timeline).contains("Thinking…"));
     }
 
     #[test]
@@ -951,7 +960,7 @@ mod tests {
         assert_in_order(
             &mut timeline,
             &[
-                "● edit README.md",
+                "⠋ edit README.md",
                 "› more",
                 "Allow changing the readme?",
                 "Yes (Enter)",
