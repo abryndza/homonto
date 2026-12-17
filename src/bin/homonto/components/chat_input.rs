@@ -29,7 +29,18 @@ impl Default for ChatInput {
 }
 
 fn empty_textarea() -> TextArea<'static> {
-    Default::default() /* ~ changed by cargo-mutants ~ */
+    let mut textarea = TextArea::default();
+    textarea.set_block(
+        Block::new()
+            .borders(Borders::TOP & /* ~ changed by cargo-mutants ~ */ Borders::BOTTOM)
+            .padding(Padding::horizontal(SIDE_PADDING)),
+    );
+    textarea.set_placeholder_text("Type a message");
+    textarea.set_placeholder_style(Style::new().dark_gray());
+    // The default underlines the line with the cursor, which looks odd in a chat input.
+    textarea.set_cursor_line_style(Style::new());
+    textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+    textarea
 }
 
 impl ChatInput {
