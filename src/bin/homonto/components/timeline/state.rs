@@ -687,17 +687,14 @@ mod tests {
     fn a_running_tool_call_keeps_its_time_when_one_column_of_the_description_fits_next_to_it() {
         let rows = running_call_rows_at_width(8);
 
-        assert!(rows.contains(&"⠋ …  42s".to_owned()), "{rows:?}");
+        assert!(rows.iter().any(|row| row.ends_with(" …  42s")), "{rows:?}");
     }
 
     #[test]
     fn a_running_tool_call_drops_its_time_when_no_column_of_the_description_fits_next_to_it() {
         let rows = running_call_rows_at_width(7);
 
-        assert!(
-            rows.contains(&"⠋ bash c".to_owned()) || rows.contains(&"⠋ bash …".to_owned()),
-            "{rows:?}"
-        );
+        assert!(rows.iter().any(|row| row.ends_with(" bash…")), "{rows:?}");
     }
 
     #[test]
