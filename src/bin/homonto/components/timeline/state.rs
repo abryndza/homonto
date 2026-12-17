@@ -105,8 +105,8 @@ impl Timeline {
                 self.abort_running_tool_calls();
                 self.entries.push(Entry::Error(error.to_string()));
             }
-            // Nothing to show for it yet.
-            AgentEvent::Usage(_) => {}
+            // Nothing to show for them yet.
+            AgentEvent::TextCompleted(_) | AgentEvent::Usage(_) => {}
         }
     }
 

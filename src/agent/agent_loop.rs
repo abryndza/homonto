@@ -173,6 +173,9 @@ fn handle_model_event(
             name,
             arguments,
         }) => tools.enqueue(call_id, &name, &arguments),
+        ModelEvent::ItemCompleted(ConversationItem::Assistant { text }) => {
+            send(events, AgentEvent::TextCompleted(text));
+        }
         // Other items stay inside the agent loop: the provider already keeps them.
         ModelEvent::ItemCompleted(_) | ModelEvent::Completed { .. } => {}
     }

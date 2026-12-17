@@ -28,6 +28,7 @@ async fn a_user_message_gets_the_answer_as_events() {
             "reasoning Thinking",
             "text Hel",
             "text lo",
+            "text completed Hello",
             "usage 7",
             "turn done"
         ]
