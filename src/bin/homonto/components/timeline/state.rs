@@ -678,7 +678,7 @@ mod tests {
         let buffer = draw_to_buffer(narrow, |area, buf| timeline.draw(area, buf, &mut clock));
 
         let rows = rows(&buffer_text(&buffer), usize::from(narrow.width));
-        let call = rows.iter().position(|row| row.starts_with('⠋'));
+        let call = rows.iter().position(|row| row.contains('…'));
         let call = call.expect("the call is not on screen");
         assert_eq!(rows[call + 1], "", "{rows:?}");
     }
