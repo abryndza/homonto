@@ -400,7 +400,7 @@ mod tests {
         timeline.handle_agent_event(completed(table));
 
         let screen = render_to_text(&mut timeline, 10, 3);
-        assert_eq!(rows(&screen, 10)[1..], ["end", ""]);
+        assert_eq!(rows(&screen, 10), ["", "end", ""]);
     }
 
     #[test]
