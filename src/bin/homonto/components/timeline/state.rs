@@ -647,12 +647,11 @@ mod tests {
         let mut timeline = Timeline::default();
         timeline.handle_agent_event(started("a", "bash cargo test"), start);
 
-        let (screen, _) = draw_at(&mut timeline, start, start + ms(999));
-        assert!(screen.contains("bash cargo test  "), "{screen:?}");
-        assert!(!screen.contains("0s"), "{screen:?}");
-
-        let (screen, _) = draw_at(&mut timeline, start, start + ms(42_500));
-        assert!(screen.contains("bash cargo test  42s"), "{screen:?}");
+        assert!(tool_call_row(&mut timeline, start, start + ms(999)).ends_with("bash cargo test"));
+        assert!(
+            tool_call_row(&mut timeline, start, start + ms(42_500))
+                .ends_with("bash cargo test  42s")
+        );
     }
 
     #[test]
@@ -1170,6 +1169,14 @@ mod tests {
 
     fn render(timeline: &mut Timeline) -> String {
         render_to_text(timeline, 60, 30)
+    }
+
+    /// The row of the only tool call, drawn at `now` with animations counted from `epoch`.
+    fn tool_call_row(timeline: &mut Timeline, epoch: Instant, now: Instant) -> String {
+        let (screen, _) = draw_at(timeline, epoch, now);
+        let rows = rows(&screen, usize::from(AREA.width));
+        let row = rows.into_iter().find(|row| row.contains(" bash "));
+        row.unwrap_or_default()
     }
 
     fn ms(millis: u64) -> Duration {
