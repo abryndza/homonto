@@ -162,6 +162,7 @@ impl Timeline {
             *last = completed;
             self.layout.forget_from(self.entries.len() - 1);
         } else {
+            self.entries.push(completed);
         }
     }
 
