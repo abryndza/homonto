@@ -41,7 +41,9 @@ fn empty_textarea() -> TextArea<'static> {
 
 /// The borders above and below the text, and the padding on its sides.
 fn frame() -> Block<'static> {
-    Default::default() /* ~ changed by cargo-mutants ~ */
+    Block::new()
+        .borders(Borders::TOP & /* ~ changed by cargo-mutants ~ */ Borders::BOTTOM)
+        .padding(Padding::horizontal(SIDE_PADDING))
 }
 
 impl ChatInput {
