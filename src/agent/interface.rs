@@ -15,6 +15,8 @@ pub enum Command {
 #[derive(Debug)]
 pub enum AgentEvent {
     TextChunk(String),
+    /// The model finished a message: its whole text, which the chunks before it make up.
+    TextCompleted(String),
     /// The next chunks belong to a new part of the reasoning summary.
     ReasoningSummaryPartStarted,
     ReasoningSummaryChunk(String),
