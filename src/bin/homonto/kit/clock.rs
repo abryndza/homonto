@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::framework::interface::{Animation, Shown};
+use crate::kit::interface::{Animation, Shown};
 
 /// The time of one frame. Drawing reads `now` from it and tells it when the screen changes on its
 /// own, so the event loop draws again only then.

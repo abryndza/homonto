@@ -9,16 +9,16 @@ mod interface;
 
 #[expect(
     unused_imports,
-    reason = "the front end starts to use the framework in the next step"
+    reason = "the front end starts to use the kit in the next step"
 )]
 pub(crate) use clock::Clock;
 #[expect(
     unused_imports,
-    reason = "the front end starts to use the framework in the next step"
+    reason = "the front end starts to use the kit in the next step"
 )]
 pub(crate) use hits::{Hits, Part};
 #[expect(
     unused_imports,
-    reason = "the front end starts to use the framework in the next step"
+    reason = "the front end starts to use the kit in the next step"
 )]
 pub(crate) use interface::{Animation, Handled, Shown};
