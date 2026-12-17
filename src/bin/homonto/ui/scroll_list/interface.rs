@@ -116,7 +116,7 @@ impl ScrollList {
         self.rows.measure(items, self.area.width);
         let top = new_top(self.top());
         self.anchor = if top < self.last_top() {
-            Anchor::at(top, &self.rows)
+            Anchor::for_row(top, &self.rows)
         } else {
             None
         };
