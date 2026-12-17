@@ -591,7 +591,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            without_spinner(small_screen(&mut timeline)),
+            without_spinner(&small_screen(&mut timeline)),
             ["Let me check.", "", " read a/very/long/path/to/so…", ""]
         );
     }
@@ -1154,7 +1154,7 @@ mod tests {
 
     /// The rows with the spinner of a running tool call cut off, so a test that is not about the
     /// spinner doesn't depend on its frame.
-    fn without_spinner(rows: Vec<String>) -> Vec<String> {
+    fn without_spinner(rows: &[String]) -> Vec<String> {
         let is_frame = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c);
         rows.iter()
             .map(|row| row.trim_start_matches(is_frame).to_owned())
