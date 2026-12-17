@@ -158,7 +158,7 @@ impl Timeline {
         let completed = Entry::CompletedAssistantMessage(text);
         if let Some(last @ Entry::AssistantMessage(_)) = self.entries.last_mut() {
             *last = completed;
-            self.layout.forget_from(self.entries.len() + 1);
+            self.layout.forget_from(self.entries.len() - 1);
         } else {
             self.entries.push(completed);
         }
