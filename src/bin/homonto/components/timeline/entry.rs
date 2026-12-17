@@ -25,7 +25,7 @@ impl Entry {
         let mut lines: Vec<Line> = match self {
             Self::UserMessage(text) => user_message_lines(text).collect(),
             Self::AssistantMessage(text) => text.lines().map(Line::from).collect(),
-            Self::CompletedAssistantMessage(text) => markdown::lines(text, width),
+            Self::CompletedAssistantMessage(text) => text.lines().map(Line::from).collect(),
             Self::ToolCall(call) => call.lines(width),
             Self::Error(text) => text.lines().map(|line| Line::from(line.red())).collect(),
             Self::Cancelled => vec![Line::from("Cancelled".dark_gray())],

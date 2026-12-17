@@ -13,7 +13,7 @@ pub(super) fn lines(text: &str, width: u16) -> Vec<Line<'_>> {
         | pulldown_cmark::Options::ENABLE_TASKLISTS
         | pulldown_cmark::Options::ENABLE_GFM;
     let events = Parser::new_ext(text, extensions).map(|event| match event {
-        Event::Rule => Event::Rule,
+        Event::SoftBreak => Event::HardBreak,
         event => event,
     });
     Options::default()
