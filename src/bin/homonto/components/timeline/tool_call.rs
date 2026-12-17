@@ -3,11 +3,15 @@ use std::time::Instant;
 use homonto::tool::ToolResult;
 use ratatui::{style::Stylize, text::Line};
 
-use crate::components::timeline::one_row::one_row;
+use crate::{
+    components::timeline::{one_row::one_row, spinner::spinner},
+    kit::Clock,
+};
 
 const ABORTED: &str = " aborted";
 
-/// A tool call as the timeline shows it: a dot with the color of its state, then what it does.
+/// A tool call as the timeline shows it: a spinner while it runs, then a dot with the color of how
+/// it ended, and what it does.
 pub(super) struct ToolCall {
     call_id: String,
     description: String,
@@ -49,18 +53,23 @@ impl ToolCall {
         self.state = State::Aborted;
     }
 
-    /// The description takes one row of `width` columns.
-    pub(super) fn lines(&self, width: u16) -> Vec<Line<'_>> {
-        let (dot, mark, error) = match &self.state {
-            State::Running => ("● ".dark_gray(), "", ""),
-            State::Done => ("● ".green(), "", ""),
-            State::Failed(error) => ("● ".red(), "", error.as_str()),
-            State::Aborted => ("● ".dark_gray(), ABORTED, ""),
+    /// The description takes one row of `width` columns. Without a clock the spinner stands still.
+    pub(super) fn lines(&self, width: u16, clock: Option<&mut Clock>) -> Vec<Line<'_>> {
+        let (marker, mark, error) = match &self.state {
+            State::Running => (spinner(clock).yellow(), "", ""),
+            State::Done => ("●".green(), "", ""),
+            State::Failed(error) => ("●".red(), "", error.as_str()),
+            State::Aborted => ("●".dark_gray(), ABORTED, ""),
         };
 
-        let free = usize::from(width).saturating_sub(dot.width() + mark.len());
+        let free = usize::from(width).saturating_sub(marker.width() + 1 + mark.len());
         let description = one_row(&self.description, free);
-        let first = Line::from(vec![dot, description.into(), mark.dark_gray()]);
+        let first = Line::from(vec![
+            marker,
+            " ".into(),
+            description.into(),
+            mark.dark_gray(),
+        ]);
 
         let error = error
             .lines()

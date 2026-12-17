@@ -19,7 +19,7 @@ impl Layout {
             self.forget_from(0);
         }
         for entry in entries.iter().skip(self.rows.len()) {
-            let rows = entry.paragraph(width).line_count(width);
+            let rows = entry.paragraph(width, None).line_count(width);
             self.rows.push(rows);
             self.total_height += rows;
         }
