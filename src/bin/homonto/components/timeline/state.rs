@@ -158,12 +158,10 @@ impl Timeline {
     /// The full text takes the place of the chunks, if any came.
     fn complete_text(&mut self, text: String) {
         let completed = Entry::CompletedAssistantMessage(text);
-        if false {
-            let last = self.entries.last_mut().unwrap();
+        if let Some(last @ Entry::AssistantMessage(_)) = self.entries.last_mut() {
             *last = completed;
             self.layout.forget_from(self.entries.len() - 1);
         } else {
-            self.entries.push(completed);
         }
     }
 
