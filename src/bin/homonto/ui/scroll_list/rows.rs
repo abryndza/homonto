@@ -7,7 +7,7 @@ pub(super) struct Rows {
     width: u16,
     /// `per_item[i]` is how many rows item `i` takes.
     per_item: Vec<usize>,
-    /// The sum of `per_item`.
+    /// The sum of `rows`.
     total: usize,
 }
 

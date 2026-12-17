@@ -10,7 +10,7 @@ pub(super) struct Anchor {
 
 impl Anchor {
     /// The anchor at `top`, a row of the whole list. `None` when `top` is past the last row.
-    pub(super) fn for_row(top: usize, rows: &Rows) -> Option<Self> {
+    pub(super) fn at(top: usize, rows: &Rows) -> Option<Self> {
         let mut row = top;
         for (index, &item_rows) in rows.per_item().iter().enumerate() {
             if row < item_rows {
