@@ -668,6 +668,22 @@ mod tests {
     }
 
     #[test]
+    fn a_running_tool_call_in_a_narrow_screen_drops_its_time_and_keeps_one_row() {
+        let start = Instant::now();
+        let mut timeline = Timeline::default();
+        timeline.handle_agent_event(started("a", "bash cargo test"), start);
+        let narrow = Rect::new(0, 0, 6, 30);
+        let mut clock = Clock::new(start, start + ms(42_000));
+
+        let buffer = draw_to_buffer(narrow, |area, buf| timeline.draw(area, buf, &mut clock));
+
+        let rows = rows(&buffer_text(&buffer), usize::from(narrow.width));
+        let call = rows.iter().position(|row| row.starts_with('⠋'));
+        let call = call.expect("the call is not on screen");
+        assert_eq!(rows[call + 1], "", "{rows:?}");
+    }
+
+    #[test]
     fn a_finished_tool_call_does_not_show_its_time() {
         let start = Instant::now();
         let mut timeline = Timeline::default();
