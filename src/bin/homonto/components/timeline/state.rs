@@ -629,6 +629,18 @@ mod tests {
     }
 
     #[test]
+    fn a_running_tool_call_shows_a_spinner_that_turns() {
+        let start = Instant::now();
+        let mut timeline = Timeline::default();
+        timeline.handle_agent_event(started("a", "read a"), start);
+
+        let (screen, next_redraw) = draw_at(&mut timeline, start, start + ms(100));
+
+        assert!(screen.contains("⠙ read a"), "{screen:?}");
+        assert_eq!(next_redraw, Some(start + ms(160)));
+    }
+
+    #[test]
     fn the_model_thinks_below_the_message_until_something_comes() {
         let ends = [
             chunk("The answer."),
@@ -1135,6 +1147,10 @@ mod tests {
 
     fn render(timeline: &mut Timeline) -> String {
         render_to_text(timeline, 60, 30)
+    }
+
+    fn ms(millis: u64) -> Duration {
+        Duration::from_millis(millis)
     }
 
     /// Draws in `AREA` at `now`, with looping animations counted from `epoch`. Returns the screen
