@@ -53,6 +53,45 @@ async fn the_answers_go_to_the_model_in_the_next_request_of_the_turn() {
 }
 
 #[tokio::test]
+async fn every_text_message_of_a_turn_is_completed_where_it_ends() {
+    let mut agent = start(vec![
+        Response::Streams(vec![
+            event(ModelEvent::TextChunk("Let me look".to_owned())),
+            event(ModelEvent::ItemCompleted(ConversationItem::Assistant {
+                text: "Let me look".to_owned(),
+            })),
+            tool_call("a", "wait", json!(10)),
+            completed(),
+        ]),
+        Response::Streams(vec![
+            event(ModelEvent::TextChunk("Done".to_owned())),
+            event(ModelEvent::ItemCompleted(ConversationItem::Assistant {
+                text: "Done".to_owned(),
+            })),
+            completed(),
+        ]),
+    ]);
+
+    agent.send(Command::UserMessage("Hi".to_owned())).await;
+
+    assert_eq!(
+        agent.events_until_turn_ends().await,
+        [
+            "sent Hi",
+            "text Let me look",
+            "text completed Let me look",
+            "a started: wait 10",
+            "usage 0",
+            "a finished: waited 10",
+            "text Done",
+            "text completed Done",
+            "usage 0",
+            "turn done",
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_turn_goes_on_as_long_as_the_model_calls_tools() {
     let mut agent = start(vec![
         Response::Streams(vec![tool_call("a", "wait", json!(10)), completed()]),
