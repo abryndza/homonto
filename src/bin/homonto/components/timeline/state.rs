@@ -85,6 +85,10 @@ impl Timeline {
                 self.thinking = None;
                 self.push_text(text);
             }
+            AgentEvent::TextCompleted(text) => {
+                self.thinking = None;
+                self.complete_text(text);
+            }
             AgentEvent::ToolCallStarted {
                 call_id,
                 description,
@@ -105,8 +109,8 @@ impl Timeline {
                 self.abort_running_tool_calls();
                 self.entries.push(Entry::Error(error.to_string()));
             }
-            // Nothing to show for them yet.
-            AgentEvent::TextCompleted(_) | AgentEvent::Usage(_) => {}
+            // Nothing to show for it yet.
+            AgentEvent::Usage(_) => {}
         }
     }
 
@@ -148,6 +152,17 @@ impl Timeline {
             self.layout.forget_from(self.entries.len() - 1);
         } else {
             self.entries.push(Entry::AssistantMessage(chunk));
+        }
+    }
+
+    /// The full text takes the place of the chunks, if any came.
+    fn complete_text(&mut self, text: String) {
+        let completed = Entry::CompletedAssistantMessage(text);
+        if let Some(last @ Entry::AssistantMessage(_)) = self.entries.last_mut() {
+            *last = completed;
+            self.layout.forget_from(self.entries.len() - 1);
+        } else {
+            self.entries.push(completed);
         }
     }
 
