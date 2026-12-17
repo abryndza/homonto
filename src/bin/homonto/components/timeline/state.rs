@@ -59,56 +59,7 @@ enum Target {
 impl Timeline {
     /// `now` is when the event came.
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent, now: Instant) {
-        match event {
-            AgentEvent::UserMessageSent(text) => {
-                self.entries.push(Entry::UserMessage(text));
-                self.thinking = Some(Thinking::default());
-                self.anchor = None;
-            }
-            AgentEvent::UserMessageQueued(text) => {
-                self.queued_messages.push(text);
-                self.anchor = None;
-            }
-            AgentEvent::QueuedMessagesSent => {
-                // After a steer, nothing else says that the response was cancelled.
-                self.abort_running_tool_calls();
-                let messages = self.queued_messages.drain(..);
-                self.entries.extend(messages.map(Entry::UserMessage));
-                self.thinking = Some(Thinking::default());
-            }
-            AgentEvent::ReasoningSummaryPartStarted => {
-                self.thinking.get_or_insert_default().start_part();
-            }
-            AgentEvent::ReasoningSummaryChunk(text) => {
-                self.thinking.get_or_insert_default().push_chunk(&text);
-            }
-            AgentEvent::TextChunk(text) => {
-                self.thinking = None;
-                self.push_text(text);
-            }
-            AgentEvent::ToolCallStarted {
-                call_id,
-                description,
-            } => {
-                self.start_tool_call(call_id, description, now);
-            }
-            AgentEvent::ToolCallFinished { call_id, result } => {
-                self.finish_tool_call(&call_id, result);
-            }
-            AgentEvent::TurnDone => self.thinking = None,
-            AgentEvent::TurnCancelled => {
-                self.thinking = None;
-                self.abort_running_tool_calls();
-                self.entries.push(Entry::Cancelled);
-            }
-            AgentEvent::TurnFailed(error) => {
-                self.thinking = None;
-                self.abort_running_tool_calls();
-                self.entries.push(Entry::Error(error.to_string()));
-            }
-            // Nothing to show for it yet.
-            AgentEvent::Usage(_) => {}
-        }
+        () /* ~ changed by cargo-mutants ~ */
     }
 
     /// Also scrolls down to the buttons.
