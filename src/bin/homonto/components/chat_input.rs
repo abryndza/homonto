@@ -42,7 +42,7 @@ fn empty_textarea() -> TextArea<'static> {
 /// The borders above and below the text, and the padding on its sides.
 fn frame() -> Block<'static> {
     Block::new()
-        .borders(Borders::TOP & /* ~ changed by cargo-mutants ~ */ Borders::BOTTOM)
+        .borders(Borders::TOP | Borders::BOTTOM)
         .padding(Padding::horizontal(SIDE_PADDING))
 }
 
@@ -64,18 +64,7 @@ impl ChatInput {
     /// Rows the input needs at this width, borders included.
     pub(crate) fn height(&self, width: u16) -> u16 {
         // Borrowing through a shorter lifetime: `lines` ties its borrow to the textarea's own.
-        let textarea: &TextArea<'_> = &self.textarea;
-        let text = Text::from_iter(textarea.lines().iter().map(String::as_str));
-
-        // The textarea doesn't expose its wrapped row count, so ratatui's word wrap stands in.
-        // Where the two differ by a row, the textarea scrolls to the cursor and nothing is lost.
-        let rows = Paragraph::new(text)
-            .wrap(Wrap { trim: false })
-            .line_count(frame().inner(Rect::new(0, 0, width, 0)).width);
-        u16::try_from(rows)
-            .unwrap_or(u16::MAX)
-            .clamp(1, MAX_TEXT_ROWS)
-            + BORDER_ROWS
+        0 /* ~ changed by cargo-mutants ~ */
     }
 
     /// Empties the input. `None` if it held only whitespace, which is dropped.
