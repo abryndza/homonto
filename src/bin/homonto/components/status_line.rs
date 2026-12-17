@@ -27,12 +27,15 @@ impl StatusLine {
 impl Widget for &StatusLine {
     fn render(self, area: Rect, buf: &mut Buffer) {
         if let Some(Tokens { context, session }) = &self.tokens {
-            let text = format!(
-                "context {} · session {} tokens",
-                grouped(*context),
-                grouped(*session)
-            );
-            Line::from(text).dark_gray().render(area, buf);
+            Line::from(vec![
+                "context ".into(),
+                grouped(*context).cyan(),
+                " · session ".into(),
+                grouped(*session).magenta(),
+                " tokens".into(),
+            ])
+            .dark_gray()
+            .render(area, buf);
         }
     }
 }

@@ -39,9 +39,9 @@ impl Thinking {
         let title = self.title.as_deref().unwrap_or("Thinking…");
         let free = usize::from(width).saturating_sub("⠋ ".chars().count());
         Line::from(vec![
-            spinner.yellow(),
+            spinner.light_magenta(),
             " ".into(),
-            one_row(title, free).dark_gray(),
+            one_row(title, free).magenta().italic(),
         ])
     }
 }
