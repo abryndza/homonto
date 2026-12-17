@@ -65,11 +65,11 @@ impl App {
         None
     }
 
-    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent, now: Instant) {
+    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
         if let AgentEvent::Usage(usage) = &event {
             self.status_line.add(usage);
         }
-        self.timeline.handle_agent_event(event, now);
+        self.timeline.handle_agent_event(event);
     }
 
     pub(crate) fn open_question(&mut self, request: PermissionRequest) {
@@ -175,7 +175,7 @@ mod tests {
     fn message_sent_by_the_agent_shows_in_timeline() {
         let mut app = App::default();
 
-        handle_event(&mut app, AgentEvent::UserMessageSent("Hello".to_owned()));
+        app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
 
         assert!(render(&mut app).contains("› Hello"));
     }
@@ -265,9 +265,9 @@ mod tests {
     fn clicking_where_the_horse_was_after_it_scrolled_away_does_nothing() {
         let mut app = App::default();
         for _ in 0..10 {
-            handle_event(&mut app, AgentEvent::UserMessageSent("Hello".to_owned()));
+            app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
         }
-        handle_event(&mut app, AgentEvent::TurnDone);
+        app.handle_agent_event(AgentEvent::TurnDone);
         render_buffer(&mut app);
 
         handle(&mut app, Input::Click(Position::new(6, 3)));
@@ -374,8 +374,8 @@ mod tests {
     fn the_status_line_under_the_chat_input_shows_the_context_and_the_session_tokens() {
         let mut app = App::default();
 
-        handle_event(&mut app, AgentEvent::Usage(usage(1_000, 200)));
-        handle_event(&mut app, AgentEvent::Usage(usage(1_500, 300)));
+        app.handle_agent_event(AgentEvent::Usage(usage(1_000, 200)));
+        app.handle_agent_event(AgentEvent::Usage(usage(1_500, 300)));
 
         let screen = screen_rows(&mut app);
         let chat_input = screen.iter().position(|row| row.contains("Type a message"));
@@ -418,12 +418,9 @@ mod tests {
     fn app_with_messages(count: usize) -> App {
         let mut app = App::default();
         for number in 0..count {
-            handle_event(
-                &mut app,
-                AgentEvent::UserMessageSent(format!("message {number}")),
-            );
+            app.handle_agent_event(AgentEvent::UserMessageSent(format!("message {number}")));
         }
-        handle_event(&mut app, AgentEvent::TurnDone);
+        app.handle_agent_event(AgentEvent::TurnDone);
         app
     }
 
@@ -451,10 +448,6 @@ mod tests {
             |key| assert_eq!(handle(app, Input::Key(key)), None),
             "Hello",
         );
-    }
-
-    fn handle_event(app: &mut App, event: AgentEvent) {
-        app.handle_agent_event(event, Instant::now());
     }
 
     fn handle(app: &mut App, input: Input) -> Option<Effect> {

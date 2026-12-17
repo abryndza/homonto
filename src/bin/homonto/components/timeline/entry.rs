@@ -4,7 +4,7 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use crate::{components::timeline::tool_call::ToolCall, kit::Clock};
+use crate::components::timeline::tool_call::ToolCall;
 
 /// One thing the timeline shows below the banner.
 pub(super) enum Entry {
@@ -19,11 +19,11 @@ pub(super) enum Entry {
 impl Entry {
     /// For an area `width` columns wide. With a blank line after it, to set it apart from the next
     /// one.
-    pub(super) fn paragraph(&self, width: u16, clock: Option<&mut Clock>) -> Paragraph<'_> {
+    pub(super) fn paragraph(&self, width: u16) -> Paragraph<'_> {
         let mut lines: Vec<Line> = match self {
             Self::UserMessage(text) => user_message_lines(text).collect(),
             Self::AssistantMessage(text) => text.lines().map(Line::from).collect(),
-            Self::ToolCall(call) => call.lines(width, clock),
+            Self::ToolCall(call) => call.lines(width),
             Self::Error(text) => text.lines().map(|line| Line::from(line.red())).collect(),
             Self::Cancelled => vec![Line::from("Cancelled".dark_gray())],
         };

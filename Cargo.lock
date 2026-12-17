@@ -1059,6 +1059,7 @@ dependencies = [
  "fake-responses-api",
  "fastrand",
  "futures-util",
+ "globset",
  "grep-printer",
  "grep-regex",
  "grep-searcher",
