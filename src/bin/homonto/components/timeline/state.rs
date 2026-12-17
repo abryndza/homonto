@@ -681,8 +681,8 @@ mod tests {
 
         let rows = rows(&buffer_text(&buffer), usize::from(narrow.width));
         let call = rows.iter().position(|row| row.contains('…'));
-        let call = call.expect("the call is not on screen");
-        assert_eq!(rows[call + 1], "", "{rows:?}");
+        let below = rows.get(call.expect("the call is not on screen") + 1);
+        assert_eq!(below.map(String::as_str), Some(""), "{rows:?}");
     }
 
     #[test]
