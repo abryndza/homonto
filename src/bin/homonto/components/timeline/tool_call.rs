@@ -61,7 +61,7 @@ impl ToolCall {
     /// The description takes one row of `width` columns. Without a clock the spinner stands still
     /// and the time doesn't show.
     pub(super) fn lines(&self, width: u16, clock: Option<&mut Clock>) -> Vec<Line<'_>> {
-        vec![] /* ~ changed by cargo-mutants ~ */
+        vec![Default::default()] /* ~ changed by cargo-mutants ~ */
     }
 }
 
