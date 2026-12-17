@@ -87,6 +87,6 @@ impl ToolCall {
 /// How long the call has run, once it is long enough to show.
 fn time(started: Instant, now: Instant) -> Option<Span<'static>> {
     let elapsed = now.saturating_duration_since(started);
-    let shown = elapsed < /* ~ changed by cargo-mutants ~ */ TIME_SHOWN_AFTER;
+    let shown = elapsed >= TIME_SHOWN_AFTER;
     shown.then(|| format!("  {}s", elapsed.as_secs()).dark_gray())
 }
