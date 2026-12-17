@@ -44,7 +44,7 @@ impl ToolCall {
     }
 
     pub(super) fn is_running(&self) -> bool {
-        matches!(self.state, State::Running { .. })
+        true /* ~ changed by cargo-mutants ~ */
     }
 
     pub(super) fn finish(&mut self, result: ToolResult) {
