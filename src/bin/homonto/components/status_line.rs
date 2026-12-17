@@ -27,15 +27,12 @@ impl StatusLine {
 impl Widget for &StatusLine {
     fn render(self, area: Rect, buf: &mut Buffer) {
         if let Some(Tokens { context, session }) = &self.tokens {
-            Line::from(vec![
-                "context ".into(),
-                grouped(*context).cyan(),
-                " · session ".into(),
-                grouped(*session).magenta(),
-                " tokens".into(),
-            ])
-            .dark_gray()
-            .render(area, buf);
+            let text = format!(
+                "context {} · session {} tokens",
+                grouped(*context),
+                grouped(*session)
+            );
+            Line::from(text).dark_gray().render(area, buf);
         }
     }
 }
@@ -55,10 +52,8 @@ fn grouped(number: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ratatui::style::Color;
-
     use super::*;
-    use crate::test_support::{render_to_buffer, render_to_text};
+    use crate::test_support::render_to_text;
 
     #[test]
     fn large_numbers_are_split_into_groups_of_three_digits() {
@@ -74,26 +69,6 @@ mod tests {
             render_to_text(&status_line, 50, 1).trim_end(),
             "context 1 234 567 · session 1 234 568 tokens"
         );
-    }
-
-    #[test]
-    fn the_context_is_cyan_the_session_magenta_and_the_words_dark_gray() {
-        let mut status_line = StatusLine::default();
-        status_line.add(&Usage {
-            input_tokens: 999,
-            output_tokens: 0,
-            ..Usage::default()
-        });
-
-        let buf = render_to_buffer(&status_line, Rect::new(0, 0, 50, 1));
-
-        // "context 999 · session 999 tokens"
-        let color = |column: u16| buf[(column, 0)].fg;
-        assert_eq!(color(0), Color::DarkGray);
-        assert_eq!(color(8), Color::Cyan);
-        assert_eq!(color(12), Color::DarkGray);
-        assert_eq!(color(22), Color::Magenta);
-        assert_eq!(color(26), Color::DarkGray);
     }
 
     #[test]
