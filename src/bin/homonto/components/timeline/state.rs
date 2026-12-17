@@ -656,6 +656,30 @@ mod tests {
     }
 
     #[test]
+    fn a_long_running_tool_call_is_cut_to_keep_its_time_in_the_row() {
+        let start = Instant::now();
+        let mut timeline = Timeline::default();
+        let description = format!("bash cargo test {}", "--some-flag ".repeat(10));
+        timeline.handle_agent_event(started("a", &description), start);
+
+        let row = row_with(&mut timeline, "cargo test", start, start + ms(42_000));
+
+        assert!(row.ends_with("…  42s"), "{row:?}");
+    }
+
+    #[test]
+    fn a_finished_tool_call_does_not_show_its_time() {
+        let start = Instant::now();
+        let mut timeline = Timeline::default();
+        timeline.handle_agent_event(started("a", "bash cargo test"), start);
+        timeline.handle_agent_event(finished("a"), start + ms(5_000));
+
+        let row = row_with(&mut timeline, "cargo test", start, start + ms(5_000));
+
+        assert_eq!(row, "● bash cargo test");
+    }
+
+    #[test]
     fn the_model_thinks_below_the_message_until_something_comes() {
         let ends = [
             chunk("The answer."),
