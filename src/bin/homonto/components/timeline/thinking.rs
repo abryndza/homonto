@@ -1,10 +1,7 @@
 use ratatui::{style::Stylize, text::Line};
 
 use crate::{
-    components::timeline::{
-        one_row::one_row,
-        spinner::{self, spinner},
-    },
+    components::timeline::{one_row::one_row, spinner::spinner},
     kit::Clock,
 };
 
@@ -34,13 +31,10 @@ impl Thinking {
     /// One row of `width` columns, with the spinner at the time of `clock`, which then draws
     /// again when the spinner turns. Without a clock the spinner stands still.
     pub(super) fn line(&self, width: u16, clock: Option<&mut Clock>) -> Line<'_> {
+        let spinner = spinner(clock).yellow();
         let title = self.title.as_deref().unwrap_or("Thinking…");
-        let free = usize::from(width).saturating_sub(spinner::WIDTH + 1);
-        Line::from(vec![
-            spinner(clock).yellow(),
-            " ".into(),
-            one_row(title, free).dark_gray(),
-        ])
+        let free = usize::from(width).saturating_sub(spinner.width() + 1);
+        Line::from(vec![spinner, " ".into(), one_row(title, free).dark_gray()])
     }
 }
 
