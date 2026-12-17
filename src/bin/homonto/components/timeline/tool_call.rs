@@ -61,7 +61,26 @@ impl ToolCall {
     /// The description takes one row of `width` columns. Without a clock the spinner stands still
     /// and the time doesn't show.
     pub(super) fn lines(&self, width: u16, clock: Option<&mut Clock>) -> Vec<Line<'_>> {
-        vec![Default::default()] /* ~ changed by cargo-mutants ~ */
+        let (marker, suffix, error) = match &self.state {
+            State::Running { started } => {
+                let time = clock
+                    .as_deref()
+                    .and_then(|clock| time(*started, clock.now()));
+                (spinner(clock).yellow(), time.unwrap_or_default(), "")
+            }
+            State::Done => ("●".green(), Span::default(), ""),
+            State::Failed(error) => ("●".red(), Span::default(), error.as_str()),
+            State::Aborted => ("●".dark_gray(), ABORTED.dark_gray(), ""),
+        };
+
+        let free = usize::from(width).saturating_sub(marker.width() + 1 - /* ~ changed by cargo-mutants ~ */ suffix.width());
+        let description = one_row(&self.description, free);
+        let first = Line::from(vec![marker, " ".into(), description.into(), suffix]);
+
+        let error = error
+            .lines()
+            .map(|line| Line::from(vec!["  ".into(), line.red()]));
+        [first].into_iter().chain(error).collect()
     }
 }
 
