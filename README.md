@@ -18,6 +18,8 @@ and no "ą") to make it easier to type in a terminal.
 - 💬 Chat in a TUI with live response streaming.
 - 💭 While the model thinks, the title of its current thought shows below the chat.
 - 📖 The model reads files on its own with the `read` tool.
+- 🔎 It finds files by a pattern such as `**/*.rs` with the `glob` tool, without a question. Hidden
+  files and what `.gitignore` ignores are skipped.
 - ✏️ It changes existing files with the `edit` tool, but only after your approval: a
   question shows the change, `Enter` or a click on "Yes" allows it, `Esc` or "No" refuses.
 - 🐚 It runs commands with the `bash` tool after your approval. One that only reads (e.g. `ls` or
@@ -29,7 +31,7 @@ and no "ą") to make it easier to type in a terminal.
 
 ## 🚧 Planned
 
-- 🛠️ More tools: `write`, `glob`, `grep`.
+- 🛠️ More tools: `write`, `grep`.
 - 🔐 Creating files will need your approval too. Reading does not.
 
 The whole scope is in [docs/plan.md](docs/plan.md).
