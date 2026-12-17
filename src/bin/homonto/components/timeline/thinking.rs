@@ -153,8 +153,8 @@ mod tests {
         let line = thinking.line(30, None);
 
         let styles: Vec<Style> = line.spans.iter().map(|span| span.style).collect();
-        assert_eq!(styles[0], Style::new().light_magenta());
-        assert_eq!(styles[2], Style::new().magenta().italic());
+        assert_eq!(styles.first(), Some(&Style::new().light_magenta()));
+        assert_eq!(styles.get(2), Some(&Style::new().magenta().italic()));
     }
 
     fn text(thinking: &Thinking, width: u16) -> String {
