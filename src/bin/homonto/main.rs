@@ -2,6 +2,11 @@ mod agent;
 mod app;
 mod components;
 mod event_loop;
+#[expect(
+    dead_code,
+    reason = "the front end starts to use the kit in the next step"
+)]
+mod kit;
 mod terminal;
 #[cfg(test)]
 mod test_support;
