@@ -10,8 +10,8 @@ pub(super) fn lines(text: &str, width: u16) -> Vec<Line<'_>> {
     // Only tables and strikethrough: the rest of what `tui-markdown` turns on (footnotes,
     // metadata blocks, sub- and superscript, ...) is rare in answers and stays plain text. Not
     // math either: it would take `$HOME` in a command for a formula.
-    let extensions = pulldown_cmark::Options::ENABLE_TABLES
-        .union(pulldown_cmark::Options::ENABLE_STRIKETHROUGH);
+    let extensions =
+        pulldown_cmark::Options::ENABLE_TABLES.union(pulldown_cmark::Options::ENABLE_STRIKETHROUGH);
     let events = Parser::new_ext(text, extensions).map(|event| {
         if event == Event::SoftBreak {
             Event::HardBreak
