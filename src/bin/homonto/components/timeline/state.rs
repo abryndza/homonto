@@ -388,7 +388,13 @@ mod tests {
 
         let screen = render_to_text(&mut timeline, 20, 30);
 
-        panic!("{:#?}", rows(&screen, 20));
+        // Wrapped cells keep the columns side by side; a table at its natural width would not.
+        assert!(
+            rows(&screen, 20)
+                .iter()
+                .any(|row| row.contains("first") && row.contains("second")),
+            "{screen:?}"
+        );
     }
 
     #[test]
