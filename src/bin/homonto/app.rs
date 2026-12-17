@@ -100,17 +100,7 @@ impl App {
     }
 
     fn layout(&self, area: Rect) -> [Rect; 3] {
-        let chat_input_height = self.chat_input.height(area.width);
-        let [timeline, chat_input, status_line] = Layout::vertical([
-            Constraint::Fill(1),
-            Constraint::Length(chat_input_height),
-            Constraint::Length(1),
-        ])
-        .areas(area);
-
-        // The chat input pads its own text, inside the borders.
-        let padded = |area: Rect| area.inner(Margin::new(SIDE_PADDING, 0));
-        [padded(timeline), chat_input, padded(status_line)]
+        [Default::default(); 3] /* ~ changed by cargo-mutants ~ */
     }
 
     fn interrupt(&mut self) -> Effect {
