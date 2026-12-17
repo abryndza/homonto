@@ -15,7 +15,7 @@ use crate::{
         items::{BANNER, TimelineItems},
         question::Question,
     },
-    framework::{Clock, Handled, Hits},
+    kit::{Clock, Handled, Hits},
     terminal::{Input, Scroll},
     ui::ScrollList,
 };
@@ -119,7 +119,7 @@ impl Timeline {
     /// A click on a button of the question answers it, and one on the banner horse plays one of
     /// its animations. It hits what the last draw showed.
     pub(crate) fn click(&mut self, position: Position, now: Instant) {
-        match self.hits.at(position) {
+        match self.hits.target_at(position) {
             Some(Target::Horse) => self.banner.play_random(now),
             Some(Target::Answer(answer)) => self.answer(answer),
             None => {}

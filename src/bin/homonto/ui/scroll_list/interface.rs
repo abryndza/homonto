@@ -1,7 +1,7 @@
 use ratatui::{buffer::Buffer, layout::Rect};
 
 use crate::{
-    framework::{Clock, Part},
+    kit::{Clock, Part},
     ui::scroll_list::{
         anchor::Anchor,
         bottom_up::{BottomUp, fit},

@@ -6,7 +6,7 @@ use ratatui::style::Color;
 
 use crate::{
     components::timeline::banner::art::{BLINK, EAR_TWITCH, HEAD_UP, Horse, STILL},
-    framework,
+    kit::{self, Shown},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,14 +110,14 @@ impl Playback {
     }
 }
 
-impl framework::Animation for Playback {
+impl kit::Animation for Playback {
     type Frame = &'static Frame;
 
-    fn at(&self, now: Instant) -> Option<(&'static Frame, Instant)> {
-        let mut frame_ends = self.started;
+    fn frame_at(&self, now: Instant) -> Option<Shown<&'static Frame>> {
+        let mut until = self.started;
         self.frames.iter().find_map(|frame| {
-            frame_ends += frame.duration;
-            (now < frame_ends).then_some((frame, frame_ends))
+            until += frame.duration;
+            (now < until).then_some(Shown { frame, until })
         })
     }
 }

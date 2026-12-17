@@ -7,7 +7,7 @@ use ratatui::{
 };
 use unicode_truncate::UnicodeTruncateStr;
 
-use crate::framework::Part;
+use crate::kit::Part;
 
 /// Wraps between words and keeps the indent of each line.
 pub(crate) fn wrapped(lines: Vec<Line<'_>>) -> Paragraph<'_> {

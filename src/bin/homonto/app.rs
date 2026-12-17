@@ -9,7 +9,7 @@ use ratatui::{
 
 use crate::{
     components::{ChatInput, StatusLine, Timeline},
-    framework::{Clock, Handled},
+    kit::{Clock, Handled},
     terminal::Input,
 };
 

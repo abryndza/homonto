@@ -12,7 +12,13 @@ pub(crate) enum Handled {
 pub(crate) trait Animation {
     type Frame;
 
-    /// The frame that shows at `now` and the moment it stops showing. `None` once the animation
-    /// has ended.
-    fn at(&self, now: Instant) -> Option<(Self::Frame, Instant)>;
+    /// The frame that shows at `now`. `None` once the animation has ended.
+    fn frame_at(&self, now: Instant) -> Option<Shown<Self::Frame>>;
+}
+
+/// A frame of an animation and the moment it stops showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Shown<F> {
+    pub(crate) frame: F,
+    pub(crate) until: Instant,
 }
