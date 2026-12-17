@@ -6,7 +6,7 @@ exclude_globs = ["src/bin/homonto/main.rs"]
 
 exclude_re = [
     # The border flags don't overlap, so `^` gives the same value as `|`.
-    'replace \| with \^ in empty_textarea',
+    'replace \| with \^ in frame',
     # They write escape codes to the real terminal on the way out; a test sees no screen
     # change and can't read the terminal's mode.
     '<impl Drop for (KeyboardEnhancement|BracketedPaste)>::drop',
