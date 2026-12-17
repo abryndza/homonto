@@ -2,6 +2,7 @@ mod agent;
 mod app;
 mod components;
 mod event_loop;
+mod kit;
 mod terminal;
 #[cfg(test)]
 mod test_support;

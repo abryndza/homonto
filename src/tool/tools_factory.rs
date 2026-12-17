@@ -7,7 +7,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::provider::ToolSpec;
+use crate::tool::bash::Bash;
 use crate::tool::edit::Edit;
+use crate::tool::grep::Grep;
 use crate::tool::read::Read;
 use crate::tool::{ToolError, ToolExecution};
 
@@ -15,6 +17,8 @@ pub fn specs() -> Vec<ToolSpec> {
     vec![
         spec::<Read>(Read::NAME, Read::DESCRIPTION),
         spec::<Edit>(Edit::NAME, Edit::DESCRIPTION),
+        spec::<Bash>(Bash::NAME, Bash::DESCRIPTION),
+        spec::<Grep>(Grep::NAME, Grep::DESCRIPTION),
     ]
 }
 
@@ -22,6 +26,8 @@ pub fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, T
     match name {
         Read::NAME => Ok(Box::new(parse::<Read>(arguments)?)),
         Edit::NAME => Ok(Box::new(parse::<Edit>(arguments)?)),
+        Bash::NAME => Ok(Box::new(parse::<Bash>(arguments)?)),
+        Grep::NAME => Ok(Box::new(parse::<Grep>(arguments)?)),
         _ => Err(ToolError::UnknownTool(name.to_owned())),
     }
 }
@@ -31,7 +37,9 @@ pub fn create(name: &str, arguments: &Value) -> Result<Box<dyn ToolExecution>, T
 fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpec {
     // 2020-12 is a released version of JSON Schema, all of them are called drafts. It is named here
     // because `default()` may move to another version when schemars is updated.
-    let mut settings = SchemaSettings::draft2020_12();
+    // `for_serialize` makes every argument required: the API rejects a strict function that has
+    // others. The model gives `null` for an optional one.
+    let mut settings = SchemaSettings::draft2020_12().for_serialize();
     settings.meta_schema = None;
     let mut schema = settings.into_generator().into_root_schema_for::<T>();
     // The name and the doc comment of the Rust type are for us. The model gets `description`.
@@ -67,26 +75,32 @@ mod tests {
     }
 
     #[test]
-    fn the_schema_of_read_describes_its_arguments() {
-        let parameters = specs()
-            .into_iter()
-            .find(|spec| spec.name == "read")
-            .map(|spec| spec.parameters);
+    fn the_model_sees_what_the_arguments_of_read_mean() {
+        let specs = specs();
+        let read = specs.iter().find(|spec| spec.name == "read").unwrap();
 
-        assert_eq!(
-            parameters,
-            Some(json!({
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Absolute, or relative to the working directory.",
-                    },
-                },
-                "required": ["path"],
-                "additionalProperties": false,
-            }))
-        );
+        for argument in ["path", "offset"] {
+            let description = format!("/properties/{argument}/description");
+            assert!(
+                read.parameters.pointer(&description).is_some(),
+                "{argument}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_argument_is_required_also_one_that_can_be_null() {
+        for spec in specs() {
+            let names = |key| spec.parameters.get(key).cloned().unwrap();
+            let properties = names("properties");
+            let required = names("required");
+
+            for argument in properties.as_object().unwrap().keys() {
+                let is_required = required.as_array().unwrap().contains(&json!(argument));
+                assert!(is_required, "{argument} of {}", spec.name);
+            }
+        }
+        assert!(create("read", &json!({"path": "a", "offset": null})).is_ok());
     }
 
     #[test]

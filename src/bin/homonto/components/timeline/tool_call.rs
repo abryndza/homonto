@@ -39,7 +39,7 @@ impl ToolCall {
     pub(super) fn finish(&mut self, result: ToolResult) {
         self.state = match result {
             Ok(_) => State::Done,
-            Err(error) => State::Failed(error.to_string()),
+            Err(error) => State::Failed(error.short_message()),
         };
     }
 

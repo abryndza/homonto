@@ -7,7 +7,7 @@ use serde_json::Value;
 use tokio::time::sleep;
 
 use crate::permission::{Decision, Policy};
-use crate::tool::{PreparedExecution, ToolError, ToolExecution, ToolOutput, ToolResult};
+use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
 
 /// `wait`, `wait_alone`, `ask`, `ask_alone` and `denied` take the milliseconds to wait as their
 /// argument. The ones with `_alone` are not concurrency-safe. `failing_prepare` can't be prepared,
@@ -75,9 +75,11 @@ impl PreparedExecution for Wait {
         true
     }
 
-    async fn execute(self: Box<Self>) -> ToolResult {
+    async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
+        output.push(b"waited");
         sleep(Duration::from_millis(self.milliseconds)).await;
-        Ok(ToolOutput(format!("waited {}", self.milliseconds)))
+        output.push(format!(" {}", self.milliseconds).as_bytes());
+        Ok(())
     }
 }
 
@@ -108,7 +110,7 @@ impl PreparedExecution for Broken {
         true
     }
 
-    async fn execute(self: Box<Self>) -> ToolResult {
+    async fn execute(self: Box<Self>, _output: &mut Output) -> Result<(), ToolError> {
         panic!("a bug in the tool")
     }
 }

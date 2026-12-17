@@ -3,17 +3,15 @@ use std::time::Instant;
 use homonto::agent::{AgentEvent, PermissionRequest};
 use ratatui::{
     buffer::Buffer,
-    layout::{Constraint, Layout, Position, Rect},
+    layout::{Constraint, Layout, Rect},
     widgets::Widget,
 };
 
 use crate::{
-    components::{ChatInput, Timeline},
-    terminal::{Input, Scroll},
+    components::{ChatInput, StatusLine, Timeline},
+    kit::{Clock, Handled},
+    terminal::Input,
 };
-
-/// How far one turn of the mouse wheel scrolls the timeline.
-const WHEEL_ROWS: usize = 1;
 
 /// What the event loop has to do after the app handled an input.
 #[derive(Debug, PartialEq, Eq)]
@@ -28,29 +26,49 @@ pub(crate) enum Effect {
 pub(crate) struct App {
     timeline: Timeline,
     chat_input: ChatInput,
+    status_line: StatusLine,
 }
 
 impl App {
-    /// `screen` is the area the app was last drawn in.
-    pub(crate) fn handle(&mut self, input: Input, screen: Rect, now: Instant) -> Option<Effect> {
+    pub(crate) fn handle(&mut self, input: Input, now: Instant) -> Option<Effect> {
         match input {
             Input::Interrupt => return Some(self.interrupt()),
-            Input::Click(position) => self.click(position, screen, now),
-            Input::Scroll(scroll) => self.scroll(scroll, screen),
+            // Only the timeline reacts to clicks.
+            Input::Click(position) => self.timeline.click(position, now),
+            Input::Scroll(scroll) => self.timeline.scroll(scroll),
             // The redraw that follows every input is enough.
             Input::Resize => {}
-            // An open question takes the rest of the input.
-            input if self.has_question() => self.timeline.handle_question_input(&input, now),
+            key @ (Input::Submit
+            | Input::Cancel
+            | Input::InsertNewline
+            | Input::Key(_)
+            | Input::Paste(_)) => return self.key(key, now),
+        }
+        None
+    }
+
+    /// The timeline goes first: an open question takes the keys before the chat input.
+    fn key(&mut self, key: Input, now: Instant) -> Option<Effect> {
+        if self.timeline.key(&key, now) == Handled::Consumed {
+            return None;
+        }
+
+        match key {
             Input::Submit => return self.submit(),
             Input::Cancel => return Some(Effect::Cancel),
             Input::InsertNewline => self.chat_input.insert_newline(),
             Input::Key(key) => self.chat_input.handle_key(key),
             Input::Paste(text) => self.chat_input.insert_text(&text),
+            // Not keys: `handle` takes them.
+            Input::Interrupt | Input::Click(_) | Input::Scroll(_) | Input::Resize => {}
         }
         None
     }
 
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+        if let AgentEvent::Usage(usage) = &event {
+            self.status_line.add(usage);
+        }
         self.timeline.handle_agent_event(event);
     }
 
@@ -72,17 +90,23 @@ impl App {
         self.timeline.close_question();
     }
 
-    pub(crate) fn advance_animations(&mut self, now: Instant) {
-        self.timeline.advance_animations(now);
+    /// Animations drawn now ask `clock` to draw again when they move.
+    pub(crate) fn draw(&mut self, area: Rect, buf: &mut Buffer, clock: &mut Clock) {
+        let [timeline, chat_input, status_line] = self.layout(area);
+
+        self.timeline.draw(timeline, buf, clock);
+        self.chat_input.render(chat_input, buf);
+        self.status_line.render(status_line, buf);
     }
 
-    pub(crate) fn is_animating(&self) -> bool {
-        self.timeline.is_animating()
-    }
-
-    fn layout(&self, area: Rect) -> [Rect; 2] {
+    fn layout(&self, area: Rect) -> [Rect; 3] {
         let chat_input_height = self.chat_input.height(area.width);
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(chat_input_height)]).areas(area)
+        Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(chat_input_height),
+            Constraint::Length(1),
+        ])
+        .areas(area)
     }
 
     fn interrupt(&mut self) -> Effect {
@@ -93,36 +117,8 @@ impl App {
         }
     }
 
-    /// Only the timeline reacts to clicks.
-    fn click(&mut self, position: Position, screen: Rect, now: Instant) {
-        let [timeline, _] = self.layout(screen);
-        self.timeline.click(position, timeline, now);
-    }
-
-    /// Only the timeline scrolls.
-    fn scroll(&mut self, scroll: Scroll, screen: Rect) {
-        let [timeline, _] = self.layout(screen);
-        let page = usize::from(timeline.height);
-
-        match scroll {
-            Scroll::PageUp => self.timeline.scroll_up(page, timeline),
-            Scroll::PageDown => self.timeline.scroll_down(page, timeline),
-            Scroll::WheelUp => self.timeline.scroll_up(WHEEL_ROWS, timeline),
-            Scroll::WheelDown => self.timeline.scroll_down(WHEEL_ROWS, timeline),
-        }
-    }
-
     fn submit(&mut self) -> Option<Effect> {
         self.chat_input.take_text().map(Effect::SendMessage)
-    }
-}
-
-impl Widget for &mut App {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        let [timeline, chat_input] = self.layout(area);
-
-        self.timeline.render(timeline, buf);
-        self.chat_input.render(chat_input, buf);
     }
 }
 
@@ -132,13 +128,26 @@ mod tests {
 
     use crossterm::event::KeyCode;
     use futures_util::FutureExt;
-    use homonto::{agent::Answer, tool::Preview};
+    use homonto::{agent::Answer, provider::Usage, tool::Preview};
+    use ratatui::layout::Position;
     use tokio::sync::oneshot::Receiver;
 
     use super::*;
-    use crate::test_support::{
-        permission_request, render_to_buffer, render_to_text, rows, shift, type_text,
+    use crate::{
+        terminal::Scroll,
+        test_support::{
+            draw_to_buffer, permission_request, render_to_buffer, render_to_text, rows, shift,
+            type_text,
+        },
     };
+
+    /// Draws at the current time, for tests that don't look at animations.
+    impl Widget for &mut App {
+        fn render(self, area: Rect, buf: &mut Buffer) {
+            let now = Instant::now();
+            self.draw(area, buf, &mut Clock::new(now, now));
+        }
+    }
 
     #[test]
     fn chat_input_sits_below_timeline() {
@@ -248,7 +257,7 @@ mod tests {
 
         handle(&mut app, Input::Click(Position::new(6, 3)));
 
-        assert!(app.is_animating());
+        assert!(draw_at(&mut app, Instant::now()).is_some());
         assert_ne!(render_buffer(&mut app), still);
     }
 
@@ -259,19 +268,21 @@ mod tests {
             app.handle_agent_event(AgentEvent::UserMessageSent("Hello".to_owned()));
         }
         app.handle_agent_event(AgentEvent::TurnDone);
+        render_buffer(&mut app);
 
         handle(&mut app, Input::Click(Position::new(6, 3)));
 
-        assert!(!app.is_animating());
+        assert_eq!(draw_at(&mut app, Instant::now()), None);
     }
 
     #[test]
     fn clicking_beside_the_horse_does_nothing() {
         let mut app = App::default();
+        render_buffer(&mut app);
 
         handle(&mut app, Input::Click(Position::new(40, 3)));
 
-        assert!(!app.is_animating());
+        assert_eq!(draw_at(&mut app, Instant::now()), None);
     }
 
     #[test]
@@ -309,7 +320,7 @@ mod tests {
         type_hello(&mut app);
         let (mut answer, drawn) = ask(&mut app);
 
-        let effect = app.handle(Input::Submit, SCREEN, drawn + Duration::from_millis(500));
+        let effect = app.handle(Input::Submit, drawn + Duration::from_millis(500));
 
         assert_eq!(effect, None);
         assert_eq!(answer.try_recv(), Ok(Answer::Approved));
@@ -359,16 +370,50 @@ mod tests {
         assert!(!render(&mut app).contains("Yes (Enter)"));
     }
 
+    #[test]
+    fn the_status_line_under_the_chat_input_shows_the_context_and_the_session_tokens() {
+        let mut app = App::default();
+
+        app.handle_agent_event(AgentEvent::Usage(usage(1_000, 200)));
+        app.handle_agent_event(AgentEvent::Usage(usage(1_500, 300)));
+
+        let screen = screen_rows(&mut app);
+        let chat_input = screen.iter().position(|row| row.contains("Type a message"));
+        assert!(chat_input < Some(screen.len() - 1), "{screen:#?}");
+        assert_eq!(
+            screen.last().map(|row| row.trim()),
+            Some("context 1 500 · session 3 000 tokens")
+        );
+    }
+
+    #[test]
+    fn the_status_line_is_empty_before_the_first_response() {
+        let mut app = App::default();
+
+        let screen = screen_rows(&mut app);
+
+        assert_eq!(screen.last().map(String::as_str), Some(""));
+    }
+
+    fn usage(input_tokens: u64, output_tokens: u64) -> Usage {
+        Usage {
+            input_tokens,
+            output_tokens,
+            ..Usage::default()
+        }
+    }
+
     /// Opens a question and draws it. Returns where its answer arrives, and when it was drawn.
     fn ask(app: &mut App) -> (Receiver<Answer>, Instant) {
         let (request, answer) = permission_request("edit README.md", Preview::None);
         app.open_question(request);
         let drawn = Instant::now();
-        app.advance_animations(drawn);
+        draw_at(app, drawn);
         (answer, drawn)
     }
 
-    const SCREEN: Rect = Rect::new(0, 0, 60, 12);
+    /// The timeline gets 9 rows, under them the chat input and the status line.
+    const SCREEN: Rect = Rect::new(0, 0, 60, 13);
 
     fn app_with_messages(count: usize) -> App {
         let mut app = App::default();
@@ -381,13 +426,17 @@ mod tests {
 
     /// The rows of the screen above the chat input.
     fn timeline_rows(app: &mut App) -> Vec<String> {
-        let [timeline, _] = app.layout(SCREEN);
-        let mut screen = rows(
-            &render_to_text(app, SCREEN.width, SCREEN.height),
-            usize::from(SCREEN.width),
-        );
+        let [timeline, ..] = app.layout(SCREEN);
+        let mut screen = screen_rows(app);
         screen.truncate(usize::from(timeline.height));
         screen
+    }
+
+    fn screen_rows(app: &mut App) -> Vec<String> {
+        rows(
+            &render_to_text(app, SCREEN.width, SCREEN.height),
+            usize::from(SCREEN.width),
+        )
     }
 
     fn render_buffer(app: &mut App) -> Buffer {
@@ -402,7 +451,14 @@ mod tests {
     }
 
     fn handle(app: &mut App, input: Input) -> Option<Effect> {
-        app.handle(input, SCREEN, Instant::now())
+        app.handle(input, Instant::now())
+    }
+
+    /// Draws on `SCREEN` at `now`. Returns when the app asks to be drawn again.
+    fn draw_at(app: &mut App, now: Instant) -> Option<Instant> {
+        let mut clock = Clock::new(now, now);
+        draw_to_buffer(SCREEN, |area, buf| app.draw(area, buf, &mut clock));
+        clock.next_redraw()
     }
 
     fn render(app: &mut App) -> String {

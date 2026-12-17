@@ -4,7 +4,10 @@ use std::time::{Duration, Instant};
 
 use ratatui::style::Color;
 
-use crate::components::timeline::banner::art::{BLINK, EAR_TWITCH, HEAD_UP, Horse, STILL};
+use crate::{
+    components::timeline::banner::art::{BLINK, EAR_TWITCH, HEAD_UP, Horse, STILL},
+    kit::{self, Shown},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Animation {
@@ -92,36 +95,29 @@ const fn overlay(row: usize, column: usize, text: &'static str, color: Color) ->
     }
 }
 
-/// Where an animation is: which frame shows and since when.
+/// An animation and when it started.
 pub(super) struct Playback {
     frames: &'static [Frame],
-    index: usize,
-    frame_started: Instant,
+    started: Instant,
 }
 
 impl Playback {
     pub(super) fn new(animation: Animation, now: Instant) -> Self {
         Self {
             frames: animation.frames(),
-            index: 0,
-            frame_started: now,
+            started: now,
         }
     }
+}
 
-    /// Moves to the frame that shows at `now`. Returns `false` once the last one has ended.
-    pub(super) fn advance(&mut self, now: Instant) -> bool {
-        while let Some(frame) = self.frames.get(self.index) {
-            let frame_ends = self.frame_started + frame.duration;
-            if now < frame_ends {
-                return true;
-            }
-            self.index += 1;
-            self.frame_started = frame_ends;
-        }
-        false
-    }
+impl kit::Animation for Playback {
+    type Frame = &'static Frame;
 
-    pub(super) fn frame(&self) -> Option<&'static Frame> {
-        self.frames.get(self.index)
+    fn frame_at(&self, now: Instant) -> Option<Shown<&'static Frame>> {
+        let mut until = self.started;
+        self.frames.iter().find_map(|frame| {
+            until += frame.duration;
+            (now < until).then_some(Shown { frame, until })
+        })
     }
 }

@@ -8,6 +8,7 @@ use homonto::{
     tool::Preview,
 };
 use ratatui::{
+    layout::Rect,
     style::{Color, Style, Stylize},
     symbols::border,
     text::{Line, Span},
@@ -100,27 +101,27 @@ impl Question {
         self.paragraph().line_count(text_width(width))
     }
 
-    /// The button at `column` of the question, in the row with `rows_below` rows of the question
-    /// under it. `None` when `width` is so small that the buttons wrap.
-    pub(super) fn button_at(column: u16, rows_below: usize, width: u16) -> Option<Answer> {
-        // One blank line is below the buttons.
-        if rows_below != 1 || BUTTONS_WIDTH > usize::from(text_width(width)) {
+    /// The buttons in the paragraph's own rows and columns, for a paragraph of `rows` rows in an
+    /// area `width` columns wide, each with the answer it gives. `None` when `width` is so small
+    /// that the buttons wrap.
+    pub(super) fn buttons(rows: usize, width: u16) -> Option<[(Rect, Answer); 2]> {
+        if BUTTONS_WIDTH > usize::from(text_width(width)) {
             return None;
         }
 
-        let column = usize::from(column.checked_sub(LEFT_MARGIN)?);
-        let no_start = YES.len() + GAP.len();
-        if column < YES.len() {
-            Some(Answer::Approved)
-        } else if (no_start..BUTTONS_WIDTH).contains(&column) {
-            Some(Answer::Refused)
-        } else {
-            None
-        }
+        // One blank line is below the buttons.
+        let row = u16::try_from(rows.checked_sub(2)?).ok()?;
+        let yes_width = u16::try_from(YES.len()).ok()?;
+        let no_start = LEFT_MARGIN + u16::try_from(YES.len() + GAP.len()).ok()?;
+        let no_width = u16::try_from(NO.len()).ok()?;
+        Some([
+            (Rect::new(LEFT_MARGIN, row, yes_width, 1), Answer::Approved),
+            (Rect::new(no_start, row, no_width, 1), Answer::Refused),
+        ])
     }
 
-    /// Call it before each draw: the first one starts the wait before Enter works.
-    pub(super) fn advance(&mut self, now: Instant) {
+    /// Call it at each draw: the first one starts the wait before Enter works.
+    pub(super) fn drawn(&mut self, now: Instant) {
         self.quiet_since.get_or_insert(now);
     }
 
@@ -416,32 +417,23 @@ mod tests {
     }
 
     #[test]
-    fn each_button_answers_in_all_its_cells_and_nowhere_else() {
+    fn the_buttons_are_in_the_last_row_but_one() {
         // The margin is columns 0 and 1, " Yes (Enter) " 2 to 14, " No (Esc) " 17 to 26.
-        let answers =
-            [0, 1, 2, 14, 15, 16, 17, 26, 27].map(|column| Question::button_at(column, 1, WIDTH));
+        let buttons = Question::buttons(6, WIDTH);
 
         assert_eq!(
-            answers,
-            [
-                None,
-                None,
-                Some(Answer::Approved),
-                Some(Answer::Approved),
-                None,
-                None,
-                Some(Answer::Refused),
-                Some(Answer::Refused),
-                None,
-            ]
+            buttons,
+            Some([
+                (Rect::new(2, 4, 13, 1), Answer::Approved),
+                (Rect::new(17, 4, 10, 1), Answer::Refused),
+            ])
         );
     }
 
     #[test]
-    fn only_the_row_with_the_buttons_answers() {
-        let answers = [0, 1, 2].map(|rows_below| Question::button_at(2, rows_below, WIDTH));
-
-        assert_eq!(answers, [None, Some(Answer::Approved), None]);
+    fn buttons_that_wrap_are_not_clickable() {
+        assert!(Question::buttons(6, WIDTH).is_some());
+        assert_eq!(Question::buttons(6, WIDTH - 1), None);
     }
 
     /// The buttons and the margins just fit.
@@ -468,7 +460,7 @@ mod tests {
         let (request, answer) = permission_request("edit README.md", Preview::None);
         let mut question = Question::new(request);
         let drawn = Instant::now();
-        question.advance(drawn);
+        question.drawn(drawn);
         (question, answer, drawn)
     }
 

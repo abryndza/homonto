@@ -6,11 +6,12 @@ use std::sync::Arc;
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinSet;
+use tokio::time::timeout;
 
 use crate::agent::{AgentEvent, Permissions};
 use crate::permission::Decision;
 use crate::provider::Input;
-use crate::tool::{ToolError, ToolExecution, ToolResult};
+use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution, ToolResult};
 
 const ABORTED: &str = "aborted before the tool finished";
 
@@ -183,7 +184,7 @@ impl ToolsOrchestrator {
 }
 
 async fn run_tool(execution: Box<dyn ToolExecution>, permissions: &Permissions) -> ToolResult {
-    let description = execution.describe();
+    let description = execution.describe_in_question();
     let prepared = execution.prepare().await?;
 
     match permissions.policy.evaluate(&*prepared) {
@@ -192,7 +193,18 @@ async fn run_tool(execution: Box<dyn ToolExecution>, permissions: &Permissions) 
         Decision::Deny => return Err(ToolError::Denied),
     }
 
-    prepared.execute().await
+    execute(prepared).await
+}
+
+async fn execute(prepared: Box<dyn PreparedExecution>) -> ToolResult {
+    let limit = prepared.timeout();
+    let mut output = Output::default();
+
+    match timeout(limit, prepared.execute(&mut output)).await {
+        Ok(Ok(())) => Ok(output.finish()),
+        Ok(Err(error)) => Err(error),
+        Err(_elapsed) => Err(ToolError::timed_out(limit, output)),
+    }
 }
 
 #[cfg(test)]
@@ -485,6 +497,29 @@ mod tests {
 
         let closed = timeout(Duration::from_secs(5), request.reply.closed()).await;
         assert!(closed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_call_that_runs_out_of_time_gives_what_the_tool_wrote_with_a_note() {
+        let (mut tools, _events) = orchestrator();
+        tools.enqueue("a".to_owned(), "wait", &json!(61_000));
+
+        finish_all(&mut tools).await;
+
+        assert_eq!(answers(&mut tools), ["a: waited\n[timed out after 60 s]"]);
+    }
+
+    #[tokio::test]
+    async fn the_time_the_user_takes_to_answer_is_not_counted() {
+        let (mut tools, _events, mut requests) = asking_orchestrator();
+        tools.enqueue("a".to_owned(), "ask", &json!(10));
+
+        let request = next_request(&mut requests).await;
+        sleep(Duration::from_secs(600)).await;
+        request.reply.send(Answer::Approved).expect("nobody waits");
+        finish_all(&mut tools).await;
+
+        assert_eq!(answers(&mut tools), ["a: waited 10"]);
     }
 
     /// For tools that don't ask.
