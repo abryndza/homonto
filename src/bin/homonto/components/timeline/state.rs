@@ -376,6 +376,32 @@ mod tests {
     }
 
     #[test]
+    fn the_completed_text_takes_the_place_of_the_chunks() {
+        let mut timeline = timeline_after([sent("question"), chunk("Hel"), completed("Hello")]);
+
+        let screen = render(&mut timeline);
+
+        assert!(screen.contains("Hello"));
+        assert_eq!(screen.matches("Hel").count(), 1, "{screen:?}");
+    }
+
+    #[test]
+    fn a_completed_text_without_chunks_shows() {
+        let mut timeline = timeline_after([sent("question"), completed("Hello")]);
+
+        assert_in_order(&mut timeline, &["› question", "Hello"]);
+    }
+
+    #[test]
+    fn a_single_line_break_in_a_completed_answer_stays() {
+        let mut timeline = timeline_after([sent("question"), completed("one\ntwo")]);
+
+        let screen = render_to_text(&mut timeline, 10, 3);
+
+        assert_eq!(rows(&screen, 10), ["one", "two", ""]);
+    }
+
+    #[test]
     fn a_message_after_the_first_frame_shows_below_the_banner() {
         let mut timeline = Timeline::default();
         render(&mut timeline);
