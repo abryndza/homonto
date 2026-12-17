@@ -22,6 +22,7 @@ pub(super) fn lines(text: &str, width: u16) -> Vec<Line<'_>> {
         }
     });
     Options::default()
+        .table_width(width)
         .render_events(events)
         .lines
 }
