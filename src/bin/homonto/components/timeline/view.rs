@@ -15,7 +15,7 @@ use crate::{
         question::Question,
         thinking::Thinking,
     },
-    framework::{Clock, Part},
+    kit::{Clock, Part},
 };
 
 /// Draws the timeline in an area and tells where its parts are there: the header (the

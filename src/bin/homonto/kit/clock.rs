@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::framework::interface::Animation;
+use crate::kit::interface::{Animation, Shown};
 
 /// The time of one frame. Drawing reads `now` from it and tells it when the screen changes on its
 /// own, so the event loop draws again only then.
@@ -32,8 +32,8 @@ impl Clock {
     /// The frame of `animation` at the time of this frame. The screen is drawn again when that
     /// frame stops showing.
     pub(crate) fn frame<A: Animation>(&mut self, animation: &A) -> Option<A::Frame> {
-        let (frame, ends) = animation.at(self.now)?;
-        self.redraw_at(ends);
+        let Shown { frame, until } = animation.frame_at(self.now)?;
+        self.redraw_at(until);
         Some(frame)
     }
 
@@ -71,13 +71,19 @@ mod tests {
     impl Animation for Blink {
         type Frame = &'static str;
 
-        fn at(&self, now: Instant) -> Option<(&'static str, Instant)> {
+        fn frame_at(&self, now: Instant) -> Option<Shown<&'static str>> {
             let on_ends = self.started + ms(100);
             let off_ends = on_ends + ms(100);
             if now < on_ends {
-                Some(("on", on_ends))
+                Some(Shown {
+                    frame: "on",
+                    until: on_ends,
+                })
             } else if now < off_ends {
-                Some(("off", off_ends))
+                Some(Shown {
+                    frame: "off",
+                    until: off_ends,
+                })
             } else {
                 None
             }

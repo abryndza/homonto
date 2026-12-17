@@ -12,7 +12,7 @@ use tokio::time;
 use crate::{
     agent::Agent,
     app::{App, Effect},
-    framework::Clock,
+    kit::Clock,
     terminal::{Input, Terminal},
 };
 

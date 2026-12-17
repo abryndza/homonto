@@ -9,4 +9,4 @@ mod interface;
 
 pub(crate) use clock::Clock;
 pub(crate) use hits::{Hits, Part};
-pub(crate) use interface::{Animation, Handled};
+pub(crate) use interface::{Animation, Handled, Shown};

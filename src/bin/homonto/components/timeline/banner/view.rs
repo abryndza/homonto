@@ -11,7 +11,7 @@ use crate::{
         animation::{Animation, Overlay, Playback},
         art::{self, MARGIN, STILL, WIDTH},
     },
-    framework::Clock,
+    kit::Clock,
 };
 
 /// Space between the art and the text.
