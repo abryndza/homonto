@@ -61,7 +61,18 @@ impl ChatInput {
     /// Rows the input needs at this width, borders included.
     pub(crate) fn height(&self, width: u16) -> u16 {
         // Borrowing through a shorter lifetime: `lines` ties its borrow to the textarea's own.
-        1 /* ~ changed by cargo-mutants ~ */
+        let textarea: &TextArea<'_> = &self.textarea;
+        let text = Text::from_iter(textarea.lines().iter().map(String::as_str));
+
+        // The textarea doesn't expose its wrapped row count, so ratatui's word wrap stands in.
+        // Where the two differ by a row, the textarea scrolls to the cursor and nothing is lost.
+        let rows = Paragraph::new(text)
+            .wrap(Wrap { trim: false })
+            .line_count(width.saturating_sub(2 + /* ~ changed by cargo-mutants ~ */ SIDE_PADDING));
+        u16::try_from(rows)
+            .unwrap_or(u16::MAX)
+            .clamp(1, MAX_TEXT_ROWS)
+            + BORDER_ROWS
     }
 
     /// Empties the input. `None` if it held only whitespace, which is dropped.
