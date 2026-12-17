@@ -27,7 +27,33 @@ pub(crate) async fn run(
     agent: &mut Agent,
     requests: &mut Receiver<PermissionRequest>,
 ) -> Result<(), Box<dyn Error>> {
-    Ok(()) /* ~ changed by cargo-mutants ~ */
+    let mut app = App::default();
+    let mut frames = Frames::new(Instant::now());
+
+    loop {
+        tokio::select! {
+            input = terminal.next_input() => {
+                if on_input(terminal, agent, &mut app, input).await? == Flow::Quit {
+                    return Ok(());
+                }
+                frames.changed();
+            }
+            event = agent.next_event() => {
+                app.handle_agent_event(event?, Instant::now());
+                frames.changed();
+            }
+            // The next request waits in the channel, so there is one question at a time.
+            Some(request) = requests.recv(), if !app.has_question() => {
+                app.open_question(request);
+                frames.changed();
+            }
+            () = app.question_abandoned() => {
+                app.close_question();
+                frames.changed();
+            }
+            () = frames.due() => on_frame(terminal, &mut app, &mut frames)?,
+        }
+    }
 }
 
 async fn on_input(
