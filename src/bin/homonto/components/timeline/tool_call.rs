@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use homonto::tool::ToolResult;
 use ratatui::{style::Stylize, text::Line};
 
@@ -20,7 +22,7 @@ enum State {
 }
 
 impl ToolCall {
-    pub(super) fn new(call_id: String, description: String) -> Self {
+    pub(super) fn new(call_id: String, description: String, _now: Instant) -> Self {
         Self {
             call_id,
             description,

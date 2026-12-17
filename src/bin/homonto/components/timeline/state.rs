@@ -57,7 +57,8 @@ enum Target {
 }
 
 impl Timeline {
-    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
+    /// `now` is when the event came.
+    pub(crate) fn handle_agent_event(&mut self, event: AgentEvent, now: Instant) {
         match event {
             AgentEvent::UserMessageSent(text) => {
                 self.entries.push(Entry::UserMessage(text));
@@ -89,7 +90,7 @@ impl Timeline {
                 call_id,
                 description,
             } => {
-                self.start_tool_call(call_id, description);
+                self.start_tool_call(call_id, description, now);
             }
             AgentEvent::ToolCallFinished { call_id, result } => {
                 self.finish_tool_call(&call_id, result);
@@ -151,9 +152,9 @@ impl Timeline {
         }
     }
 
-    fn start_tool_call(&mut self, call_id: String, description: String) {
+    fn start_tool_call(&mut self, call_id: String, description: String, now: Instant) {
         self.thinking = None;
-        let call = ToolCall::new(call_id, description);
+        let call = ToolCall::new(call_id, description, now);
         self.entries.push(Entry::ToolCall(call));
     }
 
@@ -331,7 +332,7 @@ mod tests {
     fn clicking_where_the_horse_was_does_nothing_after_it_scrolled_away() {
         let mut timeline = Timeline::default();
         for event in messages(10) {
-            timeline.handle_agent_event(event);
+            timeline.handle_agent_event(event, Instant::now());
         }
         let now = Instant::now();
         draw_at(&mut timeline, now, now);
@@ -354,7 +355,7 @@ mod tests {
         let mut timeline = Timeline::default();
         render(&mut timeline);
 
-        timeline.handle_agent_event(sent("Hello"));
+        timeline.handle_agent_event(sent("Hello"), Instant::now());
 
         assert_in_order(&mut timeline, &["homonto v", "› Hello"]);
     }
@@ -364,7 +365,7 @@ mod tests {
         let mut timeline = timeline_after([sent("question"), chunk("one")]);
         render_to_text(&mut timeline, 10, 3);
 
-        timeline.handle_agent_event(chunk("\ntwo\nthree\nfour"));
+        timeline.handle_agent_event(chunk("\ntwo\nthree\nfour"), Instant::now());
 
         let screen = render_to_text(&mut timeline, 10, 3);
         assert_eq!(rows(&screen, 10), ["three", "four", ""]);
@@ -373,7 +374,7 @@ mod tests {
     #[test]
     fn queued_messages_stay_at_the_bottom_of_a_full_screen() {
         let mut timeline = timeline_after([sent("question"), chunk("one\ntwo\nthree")]);
-        timeline.handle_agent_event(queued("more"));
+        timeline.handle_agent_event(queued("more"), Instant::now());
 
         let screen = render_to_text(&mut timeline, 10, 4);
 
@@ -497,7 +498,7 @@ mod tests {
         let mut timeline = timeline_after([started("a", "read a"), started("b", "read b")]);
         assert_eq!(dots(&mut timeline), [Color::DarkGray, Color::DarkGray]);
 
-        timeline.handle_agent_event(finished("b"));
+        timeline.handle_agent_event(finished("b"), Instant::now());
 
         assert_eq!(dots(&mut timeline), [Color::DarkGray, Color::Green]);
     }
@@ -507,11 +508,14 @@ mod tests {
         let mut timeline = timeline_after([started("a", "fly {}")]);
         render(&mut timeline);
 
-        timeline.handle_agent_event(AgentEvent::ToolCallFinished {
-            call_id: "a".to_owned(),
-            result: Err(ToolError::UnknownTool("fly".to_owned())),
-        });
-        timeline.handle_agent_event(AgentEvent::TurnDone);
+        timeline.handle_agent_event(
+            AgentEvent::ToolCallFinished {
+                call_id: "a".to_owned(),
+                result: Err(ToolError::UnknownTool("fly".to_owned())),
+            },
+            Instant::now(),
+        );
+        timeline.handle_agent_event(AgentEvent::TurnDone, Instant::now());
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -526,14 +530,17 @@ mod tests {
         render(&mut timeline);
         let output = ToolOutput("some\nlines\n[timed out after 60 s]".to_owned());
 
-        timeline.handle_agent_event(AgentEvent::ToolCallFinished {
-            call_id: "a".to_owned(),
-            result: Err(ToolError::TimedOut {
-                limit: Duration::from_secs(60),
-                output,
-            }),
-        });
-        timeline.handle_agent_event(AgentEvent::TurnDone);
+        timeline.handle_agent_event(
+            AgentEvent::ToolCallFinished {
+                call_id: "a".to_owned(),
+                result: Err(ToolError::TimedOut {
+                    limit: Duration::from_secs(60),
+                    output,
+                }),
+            },
+            Instant::now(),
+        );
+        timeline.handle_agent_event(AgentEvent::TurnDone, Instant::now());
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -634,7 +641,7 @@ mod tests {
             let mut timeline = timeline_after([sent("question")]);
             assert_in_order(&mut timeline, &["› question", "Thinking…"]);
 
-            timeline.handle_agent_event(end);
+            timeline.handle_agent_event(end, Instant::now());
 
             assert!(!render(&mut timeline).contains("Thinking…"));
             let now = Instant::now();
@@ -666,7 +673,7 @@ mod tests {
         ]);
         assert!(!render(&mut timeline).contains("Thinking…"));
 
-        timeline.handle_agent_event(finished("b"));
+        timeline.handle_agent_event(finished("b"), Instant::now());
 
         assert_in_order(&mut timeline, &["● read b", "Thinking…"]);
     }
@@ -780,12 +787,12 @@ mod tests {
     #[test]
     fn a_growing_answer_does_not_move_a_view_scrolled_up() {
         let mut timeline = timeline_after(messages(10));
-        timeline.handle_agent_event(chunk("one"));
+        timeline.handle_agent_event(chunk("one"), Instant::now());
         small_screen(&mut timeline);
         timeline.scroll_up(3);
         let before = small_screen(&mut timeline);
 
-        timeline.handle_agent_event(chunk("\ntwo\nthree"));
+        timeline.handle_agent_event(chunk("\ntwo\nthree"), Instant::now());
 
         assert_eq!(small_screen(&mut timeline), before);
     }
@@ -793,12 +800,12 @@ mod tests {
     #[test]
     fn a_view_scrolled_back_down_follows_the_growing_answer() {
         let mut timeline = timeline_after(messages(10));
-        timeline.handle_agent_event(chunk("one"));
+        timeline.handle_agent_event(chunk("one"), Instant::now());
         small_screen(&mut timeline);
         timeline.scroll_up(3);
 
         timeline.scroll_down(3);
-        timeline.handle_agent_event(chunk("\ntwo\nthree\nfour"));
+        timeline.handle_agent_event(chunk("\ntwo\nthree\nfour"), Instant::now());
 
         assert_eq!(small_screen(&mut timeline), ["two", "three", "four", ""]);
     }
@@ -809,8 +816,8 @@ mod tests {
         render_to_buffer(&mut timeline, AREA);
         timeline.scroll_up(3);
 
-        timeline.handle_agent_event(chunk(&"\nmore".repeat(20)));
-        timeline.handle_agent_event(chunk("\nlast"));
+        timeline.handle_agent_event(chunk(&"\nmore".repeat(20)), Instant::now());
+        timeline.handle_agent_event(chunk("\nlast"), Instant::now());
 
         let screen = render_to_text(&mut timeline, AREA.width, AREA.height);
         assert!(screen.contains("last"));
@@ -822,8 +829,8 @@ mod tests {
         small_screen(&mut timeline);
         timeline.scroll_up(6);
 
-        timeline.handle_agent_event(sent("new"));
-        timeline.handle_agent_event(AgentEvent::TurnDone);
+        timeline.handle_agent_event(sent("new"), Instant::now());
+        timeline.handle_agent_event(AgentEvent::TurnDone, Instant::now());
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -837,7 +844,7 @@ mod tests {
         small_screen(&mut timeline);
         timeline.scroll_up(6);
 
-        timeline.handle_agent_event(queued("new"));
+        timeline.handle_agent_event(queued("new"), Instant::now());
 
         assert_eq!(small_screen(&mut timeline), ["", "Queued", "› new", ""]);
     }
@@ -845,12 +852,12 @@ mod tests {
     #[test]
     fn queued_messages_joining_the_conversation_do_not_move_a_view_scrolled_up() {
         let mut timeline = timeline_after(messages(10));
-        timeline.handle_agent_event(queued("new"));
+        timeline.handle_agent_event(queued("new"), Instant::now());
         small_screen(&mut timeline);
         timeline.scroll_up(6);
         let before = small_screen(&mut timeline);
 
-        timeline.handle_agent_event(AgentEvent::QueuedMessagesSent);
+        timeline.handle_agent_event(AgentEvent::QueuedMessagesSent, Instant::now());
 
         assert_eq!(small_screen(&mut timeline), before);
     }
@@ -896,12 +903,12 @@ mod tests {
     #[test]
     fn a_screen_tall_enough_for_the_newest_row_follows_the_answer_again() {
         let mut timeline = timeline_after(messages(10));
-        timeline.handle_agent_event(chunk("one"));
+        timeline.handle_agent_event(chunk("one"), Instant::now());
         small_screen(&mut timeline);
         timeline.scroll_up(2);
         render_to_text(&mut timeline, 30, 8);
 
-        timeline.handle_agent_event(chunk("\ntwo\nthree\nfour"));
+        timeline.handle_agent_event(chunk("\ntwo\nthree\nfour"), Instant::now());
 
         assert_eq!(small_screen(&mut timeline), ["two", "three", "four", ""]);
     }
@@ -910,7 +917,7 @@ mod tests {
     fn a_queue_taller_than_the_screen_scrolls_too() {
         let mut timeline = timeline_after(messages(1));
         for number in 0..5 {
-            timeline.handle_agent_event(queued(&format!("queued {number}")));
+            timeline.handle_agent_event(queued(&format!("queued {number}")), Instant::now());
         }
 
         small_screen(&mut timeline);
@@ -1073,7 +1080,7 @@ mod tests {
     fn timeline_after(events: impl IntoIterator<Item = AgentEvent>) -> Timeline {
         let mut timeline = Timeline::default();
         for event in events {
-            timeline.handle_agent_event(event);
+            timeline.handle_agent_event(event, Instant::now());
         }
         timeline
     }
