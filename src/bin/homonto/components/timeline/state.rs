@@ -350,6 +350,17 @@ mod tests {
     }
 
     #[test]
+    fn a_completed_answer_shows_as_markdown_and_a_streaming_one_as_it_came() {
+        let table = "| a |\n|---|\n| b |";
+        let mut timeline = timeline_after([sent("question"), chunk(table)]);
+        assert_in_order(&mut timeline, &["| a |", "|---|", "| b |"]);
+
+        timeline.handle_agent_event(completed(table));
+
+        assert_in_order(&mut timeline, &["│ a │", "│ b │"]);
+    }
+
+    #[test]
     fn a_message_after_the_first_frame_shows_below_the_banner() {
         let mut timeline = Timeline::default();
         render(&mut timeline);
@@ -1092,6 +1103,10 @@ mod tests {
 
     fn chunk(text: &str) -> AgentEvent {
         AgentEvent::TextChunk(text.to_owned())
+    }
+
+    fn completed(text: &str) -> AgentEvent {
+        AgentEvent::TextCompleted(text.to_owned())
     }
 
     fn started(call_id: &str, description: &str) -> AgentEvent {
