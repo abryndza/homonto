@@ -57,6 +57,7 @@ enum Target {
 }
 
 impl Timeline {
+    /// `now` is when the event came.
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent, now: Instant) {
         match event {
             AgentEvent::UserMessageSent(text) => {
@@ -589,13 +590,10 @@ mod tests {
             started("a", "read a/very/long/path/to/some/file.rs"),
         ]);
 
-        let screen = small_screen(&mut timeline);
-        let [first, blank, call, last] = screen.as_slice() else {
-            panic!("expected four rows: {screen:?}");
-        };
-        assert_eq!((first.as_str(), blank.as_str()), ("Let me check.", ""));
-        assert!(call.ends_with(" read a/very/long/path/to/so…"), "{call:?}");
-        assert_eq!(last, "");
+        assert_eq!(
+            without_spinner(&small_screen(&mut timeline)),
+            ["Let me check.", "", " read a/very/long/path/to/so…", ""]
+        );
     }
 
     #[test]
@@ -683,6 +681,20 @@ mod tests {
         let call = rows.iter().position(|row| row.contains('…'));
         let below = rows.get(call.expect("the call is not on screen") + 1);
         assert_eq!(below.map(String::as_str), Some(""), "{rows:?}");
+    }
+
+    #[test]
+    fn a_running_tool_call_keeps_its_time_when_one_column_of_the_description_fits_next_to_it() {
+        let rows = running_call_rows_at_width(8);
+
+        assert!(rows.iter().any(|row| row.ends_with(" …  42s")), "{rows:?}");
+    }
+
+    #[test]
+    fn a_running_tool_call_drops_its_time_when_no_column_of_the_description_fits_next_to_it() {
+        let rows = running_call_rows_at_width(7);
+
+        assert!(rows.iter().any(|row| row.ends_with(" bash…")), "{rows:?}");
     }
 
     #[test]
@@ -1140,6 +1152,15 @@ mod tests {
     /// Shows the last two messages of `messages`, each with the blank line after it.
     const SMALL: Rect = Rect::new(0, 0, 30, 4);
 
+    /// The rows with the spinner of a running tool call cut off, so a test that is not about the
+    /// spinner doesn't depend on its frame.
+    fn without_spinner(rows: &[String]) -> Vec<String> {
+        let is_frame = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c);
+        rows.iter()
+            .map(|row| row.trim_start_matches(is_frame).to_owned())
+            .collect()
+    }
+
     fn small_screen(timeline: &mut Timeline) -> Vec<String> {
         rows(
             &render_to_text(timeline, SMALL.width, SMALL.height),
@@ -1224,6 +1245,19 @@ mod tests {
         let rows = rows(&screen, usize::from(AREA.width));
         let row = rows.into_iter().find(|row| row.contains(text));
         row.unwrap_or_default()
+    }
+
+    /// The rows of a screen `width` columns wide with a tool call that has run for 42 s.
+    fn running_call_rows_at_width(width: u16) -> Vec<String> {
+        let start = Instant::now();
+        let mut timeline = Timeline::default();
+        timeline.handle_agent_event(started("a", "bash cargo test"), start);
+        let area = Rect::new(0, 0, width, 30);
+        let mut clock = Clock::new(start, start + ms(42_000));
+
+        let buffer = draw_to_buffer(area, |area, buf| timeline.draw(area, buf, &mut clock));
+
+        rows(&buffer_text(&buffer), usize::from(width))
     }
 
     fn ms(millis: u64) -> Duration {

@@ -18,7 +18,7 @@ pub(super) enum Entry {
 
 impl Entry {
     /// For an area `width` columns wide. With a blank line after it, to set it apart from the next
-    /// one. Without a clock what moves stands still, in as many rows.
+    /// one.
     pub(super) fn paragraph(&self, width: u16, clock: Option<&mut Clock>) -> Paragraph<'_> {
         let mut lines: Vec<Line> = match self {
             Self::UserMessage(text) => user_message_lines(text).collect(),
