@@ -86,5 +86,5 @@ impl ToolCall {
 
 /// How long the call has run, once it is long enough to show.
 fn time(started: Instant, now: Instant) -> Option<Span<'static>> {
-    None /* ~ changed by cargo-mutants ~ */
+    Some(Default::default()) /* ~ changed by cargo-mutants ~ */
 }
