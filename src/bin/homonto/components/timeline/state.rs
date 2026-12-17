@@ -85,6 +85,7 @@ impl Timeline {
                 self.thinking = None;
                 self.push_text(text);
             }
+            AgentEvent::TextCompleted(text) => self.complete_text(text),
             AgentEvent::ToolCallStarted {
                 call_id,
                 description,
@@ -105,8 +106,8 @@ impl Timeline {
                 self.abort_running_tool_calls();
                 self.entries.push(Entry::Error(error.to_string()));
             }
-            // Nothing to show for them yet.
-            AgentEvent::TextCompleted(_) | AgentEvent::Usage(_) => {}
+            // Nothing to show for it yet.
+            AgentEvent::Usage(_) => {}
         }
     }
 
@@ -148,6 +149,18 @@ impl Timeline {
             self.layout.forget_from(self.entries.len() - 1);
         } else {
             self.entries.push(Entry::AssistantMessage(chunk));
+        }
+    }
+
+    /// The full text takes the place of the chunks, if any came.
+    fn complete_text(&mut self, text: String) {
+        self.thinking = None;
+        let completed = Entry::CompletedAssistantMessage(text);
+        if let Some(last @ Entry::AssistantMessage(_)) = self.entries.last_mut() {
+            *last = completed;
+            self.layout.forget_from(self.entries.len() - 1);
+        } else {
+            self.entries.push(completed);
         }
     }
 
@@ -347,6 +360,116 @@ mod tests {
         let mut timeline = timeline_after([sent("question"), chunk("The ans"), chunk("wer.")]);
 
         assert_in_order(&mut timeline, &["› question", "The answer."]);
+    }
+
+    #[test]
+    fn a_streaming_answer_shows_as_it_came() {
+        let table = "| a |\n|---|\n| b |";
+        let mut timeline = timeline_after([sent("question"), chunk(table)]);
+
+        assert_in_order(&mut timeline, &["| a |", "|---|", "| b |"]);
+    }
+
+    #[test]
+    fn a_completed_answer_shows_as_markdown() {
+        let table = "| a |\n|---|\n| b |";
+        let mut timeline = timeline_after([sent("question"), chunk(table), completed(table)]);
+
+        let screen = render(&mut timeline);
+
+        assert!(!screen.contains("|---|"), "{screen:?}");
+        assert_in_order(&mut timeline, &["a", "b"]);
+    }
+
+    #[test]
+    fn a_completed_answer_shows_strikethrough_without_its_tildes() {
+        let mut timeline = timeline_after([sent("question"), completed("~~old~~ new")]);
+
+        let screen = render(&mut timeline);
+
+        assert!(!screen.contains("~~"), "{screen:?}");
+        assert_in_order(&mut timeline, &["old new"]);
+    }
+
+    #[test]
+    fn a_completed_answer_after_a_frame_keeps_its_end_in_view() {
+        let table = "| a |\n|---|\n| b |\n\nend";
+        let mut timeline = timeline_after([sent("question"), chunk(table)]);
+        render_to_text(&mut timeline, 10, 3);
+
+        timeline.handle_agent_event(completed(table));
+
+        let screen = render_to_text(&mut timeline, 10, 3);
+        assert_eq!(rows(&screen, 10), ["", "end", ""]);
+    }
+
+    #[test]
+    fn a_completed_table_wraps_to_the_width() {
+        let table = "| first column | second column |\n|---|---|\n| aaaaaaaaaaaa | bbbbbbbbbbbb |";
+        let mut timeline = timeline_after([sent("question"), completed(table)]);
+
+        let screen = render_to_text(&mut timeline, 20, 30);
+
+        // Wrapped cells keep the columns side by side; a table at its natural width would not.
+        assert!(
+            rows(&screen, 20)
+                .iter()
+                .any(|row| row.contains("first") && row.contains("second")),
+            "{screen:?}"
+        );
+    }
+
+    #[test]
+    fn a_message_after_a_tool_call_shows_after_it() {
+        let mut timeline = timeline_after([
+            sent("question"),
+            chunk("First"),
+            completed("First"),
+            started("a", "run it"),
+            finished("a"),
+            chunk("Second"),
+            completed("Second"),
+        ]);
+
+        assert_in_order(&mut timeline, &["First", "run it", "Second"]);
+    }
+
+    #[test]
+    fn a_completed_text_without_chunks_after_a_tool_call_shows_after_it() {
+        let mut timeline = timeline_after([
+            sent("question"),
+            started("a", "run it"),
+            finished("a"),
+            completed("Done"),
+        ]);
+
+        assert_in_order(&mut timeline, &["run it", "Done"]);
+    }
+
+    #[test]
+    fn the_completed_text_takes_the_place_of_the_chunks() {
+        let mut timeline = timeline_after([sent("question"), chunk("Hel"), completed("Hello")]);
+
+        let screen = render(&mut timeline);
+
+        assert!(screen.contains("Hello"));
+        assert_eq!(screen.matches("Hel").count(), 1, "{screen:?}");
+    }
+
+    #[test]
+    fn a_completed_text_without_chunks_shows() {
+        let mut timeline = timeline_after([sent("question"), completed("Hello")]);
+
+        assert_in_order(&mut timeline, &["› question", "Hello"]);
+    }
+
+    #[test]
+    fn a_single_line_break_in_a_completed_answer_stays() {
+        let mut timeline = timeline_after([sent("question"), completed("one\ntwo")]);
+
+        let screen = render_to_text(&mut timeline, 10, 3);
+
+        assert_eq!(rows(&screen, 10), ["one", "two", ""]);
     }
 
     #[test]
@@ -1092,6 +1215,10 @@ mod tests {
 
     fn chunk(text: &str) -> AgentEvent {
         AgentEvent::TextChunk(text.to_owned())
+    }
+
+    fn completed(text: &str) -> AgentEvent {
+        AgentEvent::TextCompleted(text.to_owned())
     }
 
     fn started(call_id: &str, description: &str) -> AgentEvent {
