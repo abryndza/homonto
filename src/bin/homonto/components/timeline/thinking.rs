@@ -56,6 +56,8 @@ fn title(part: &str) -> Option<&str> {
 mod tests {
     use std::time::Instant;
 
+    use ratatui::style::Style;
+
     use super::*;
 
     #[test]
@@ -141,6 +143,18 @@ mod tests {
             clock.next_redraw(),
             Some(epoch + Duration::from_millis(160))
         );
+    }
+
+    #[test]
+    fn the_spinner_is_light_magenta_and_the_title_magenta_in_italics() {
+        let mut thinking = Thinking::default();
+        thinking.push_chunk("**Reading**");
+
+        let line = thinking.line(30, None);
+
+        let styles: Vec<Style> = line.spans.iter().map(|span| span.style).collect();
+        assert_eq!(styles[0], Style::new().light_magenta());
+        assert_eq!(styles[2], Style::new().magenta().italic());
     }
 
     fn text(thinking: &Thinking, width: u16) -> String {
