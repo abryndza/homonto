@@ -2,7 +2,6 @@ mod anchor;
 mod banner;
 mod entry;
 mod layout;
-mod markdown;
 mod one_row;
 mod question;
 mod state;

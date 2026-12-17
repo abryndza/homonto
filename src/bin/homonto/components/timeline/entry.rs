@@ -4,15 +4,13 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use crate::components::timeline::{markdown, tool_call::ToolCall};
+use crate::components::timeline::tool_call::ToolCall;
 
 /// One thing the timeline shows below the banner.
 pub(super) enum Entry {
     UserMessage(String),
-    /// Grows while the response streams. Shown as it came.
+    /// Grows while the response streams.
     AssistantMessage(String),
-    /// Shown as markdown.
-    CompletedAssistantMessage(String),
     ToolCall(ToolCall),
     Error(String),
     Cancelled,
@@ -25,7 +23,6 @@ impl Entry {
         let mut lines: Vec<Line> = match self {
             Self::UserMessage(text) => user_message_lines(text).collect(),
             Self::AssistantMessage(text) => text.lines().map(Line::from).collect(),
-            Self::CompletedAssistantMessage(text) => markdown::lines(text, width),
             Self::ToolCall(call) => call.lines(width),
             Self::Error(text) => text.lines().map(|line| Line::from(line.red())).collect(),
             Self::Cancelled => vec![Line::from("Cancelled".dark_gray())],
