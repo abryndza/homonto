@@ -2,7 +2,7 @@ use ratatui::{buffer::Buffer, text::Line, widgets::Paragraph};
 
 use crate::{
     components::timeline::{banner::Banner, conversation::Conversation, question::Question},
-    framework::{Clock, Part},
+    kit::{Clock, Part},
     ui::{Items, render_in, wrapped},
 };
 

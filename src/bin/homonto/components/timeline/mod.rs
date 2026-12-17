@@ -1,12 +1,7 @@
-mod anchor;
 mod banner;
-mod entry;
-mod layout;
-mod one_row;
+mod conversation;
+mod items;
 mod question;
 mod state;
-mod thinking;
-mod tool_call;
-mod view;
 
 pub(crate) use state::Timeline;

@@ -1,6 +1,6 @@
 use ratatui::layout::Rect;
 
-use crate::framework::Part;
+use crate::kit::Part;
 
 /// The part of an area not drawn yet. It shrinks from the bottom up.
 pub(super) struct BottomUp {

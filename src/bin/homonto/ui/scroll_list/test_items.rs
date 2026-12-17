@@ -3,7 +3,7 @@
 use ratatui::{buffer::Buffer, widgets::Paragraph};
 
 use crate::{
-    framework::{Clock, Part},
+    kit::{Clock, Part},
     ui::{render_in, scroll_list::interface::Items, wrapped},
 };
 

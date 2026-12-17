@@ -7,7 +7,7 @@ use crate::{
         thinking::Thinking,
         tool_call::ToolCall,
     },
-    framework::{Clock, Part},
+    kit::{Clock, Part},
     ui::{Items, render_in, wrapped},
 };
 
