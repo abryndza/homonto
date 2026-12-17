@@ -642,6 +642,20 @@ mod tests {
     }
 
     #[test]
+    fn a_running_tool_call_shows_how_long_it_has_run_after_a_second() {
+        let start = Instant::now();
+        let mut timeline = Timeline::default();
+        timeline.handle_agent_event(started("a", "bash cargo test"), start);
+
+        let (screen, _) = draw_at(&mut timeline, start, start + ms(999));
+        assert!(screen.contains("bash cargo test  "), "{screen:?}");
+        assert!(!screen.contains("0s"), "{screen:?}");
+
+        let (screen, _) = draw_at(&mut timeline, start, start + ms(42_500));
+        assert!(screen.contains("bash cargo test  42s"), "{screen:?}");
+    }
+
+    #[test]
     fn the_model_thinks_below_the_message_until_something_comes() {
         let ends = [
             chunk("The answer."),
