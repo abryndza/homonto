@@ -3,12 +3,12 @@ use std::time::Instant;
 use homonto::agent::{AgentEvent, PermissionRequest};
 use ratatui::{
     buffer::Buffer,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Margin, Rect},
     widgets::Widget,
 };
 
 use crate::{
-    components::{ChatInput, StatusLine, Timeline},
+    components::{ChatInput, SIDE_PADDING, StatusLine, Timeline},
     kit::{Clock, Handled},
     terminal::Input,
 };
@@ -101,12 +101,16 @@ impl App {
 
     fn layout(&self, area: Rect) -> [Rect; 3] {
         let chat_input_height = self.chat_input.height(area.width);
-        Layout::vertical([
+        let [timeline, chat_input, status_line] = Layout::vertical([
             Constraint::Fill(1),
             Constraint::Length(chat_input_height),
             Constraint::Length(1),
         ])
-        .areas(area)
+        .areas(area);
+
+        // The chat input pads its own text, inside the borders.
+        let padded = |area: Rect| area.inner(Margin::new(SIDE_PADDING, 0));
+        [padded(timeline), chat_input, padded(status_line)]
     }
 
     fn interrupt(&mut self) -> Effect {
@@ -295,8 +299,8 @@ mod tests {
         handle(&mut app, Input::Scroll(Scroll::PageDown));
 
         // The blank line between the two messages is the first row of the newest page.
-        assert_eq!(older.last().map(String::as_str), Some("› message 5"));
-        assert_eq!(newest.get(1).map(String::as_str), Some("› message 6"));
+        assert_eq!(older.last().map(String::as_str), Some(" › message 5"));
+        assert_eq!(newest.get(1).map(String::as_str), Some(" › message 6"));
         assert_eq!(timeline_rows(&mut app), newest);
     }
 
@@ -393,6 +397,50 @@ mod tests {
         let screen = screen_rows(&mut app);
 
         assert_eq!(screen.last().map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn the_chat_leaves_the_first_and_the_last_column_empty() {
+        let mut app = App::default();
+        app.handle_agent_event(AgentEvent::UserMessageSent("x".repeat(200)));
+        app.handle_agent_event(AgentEvent::Usage(usage(1_000, 200)));
+        type_text(|key| app.chat_input.handle_key(key), &"y".repeat(100));
+
+        let buf = render_buffer(&mut app);
+
+        let rows = buffer_rows(&buf);
+        for row in rows.iter().filter(|row| !is_border(row)) {
+            assert_eq!(row.first().map(String::as_str), Some(" "), "{rows:#?}");
+            assert_eq!(row.last().map(String::as_str), Some(" "), "{rows:#?}");
+        }
+    }
+
+    #[test]
+    fn the_chat_input_borders_reach_both_edges() {
+        let mut app = App::default();
+
+        let buf = render_buffer(&mut app);
+
+        assert_eq!(
+            buffer_rows(&buf)
+                .iter()
+                .filter(|row| is_border(row))
+                .count(),
+            2
+        );
+    }
+
+    /// The cells of `buf`, row after row.
+    fn buffer_rows(buf: &Buffer) -> Vec<Vec<String>> {
+        buf.content()
+            .chunks(usize::from(buf.area.width))
+            .map(|row| row.iter().map(|cell| cell.symbol().to_owned()).collect())
+            .collect()
+    }
+
+    /// A row of the chat input's border, from one edge of the screen to the other.
+    fn is_border(row: &[String]) -> bool {
+        row.iter().all(|symbol| symbol == "─")
     }
 
     fn usage(input_tokens: u64, output_tokens: u64) -> Usage {
