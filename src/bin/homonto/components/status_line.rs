@@ -26,7 +26,17 @@ impl StatusLine {
 
 impl Widget for &StatusLine {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        () /* ~ changed by cargo-mutants ~ */
+        if let Some(Tokens { context, session }) = &self.tokens {
+            Line::from(vec![
+                "context ".into(),
+                grouped(*context).cyan(),
+                " · session ".into(),
+                grouped(*session).magenta(),
+                " tokens".into(),
+            ])
+            .dark_gray()
+            .render(area, buf);
+        }
     }
 }
 

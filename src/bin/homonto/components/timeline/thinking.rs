@@ -33,16 +33,7 @@ impl Thinking {
     /// One row of `width` columns, with the spinner at the time of `clock`, which then draws
     /// again when the spinner turns. Without a clock the spinner stands still.
     pub(super) fn line(&self, width: u16, clock: Option<&mut Clock>) -> Line<'_> {
-        let spinner = clock
-            .and_then(|clock| clock.cycle(&SPINNER, FRAME_DURATION))
-            .unwrap_or(&SPINNER[0]);
-        let title = self.title.as_deref().unwrap_or("Thinking…");
-        let free = usize::from(width).saturating_sub("⠋ ".chars().count());
-        Line::from(vec![
-            spinner.light_magenta(),
-            " ".into(),
-            one_row(title, free).magenta().italic(),
-        ])
+        Default::default() /* ~ changed by cargo-mutants ~ */
     }
 }
 
