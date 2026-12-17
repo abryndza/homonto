@@ -39,7 +39,7 @@ fn shift_enter_breaks_the_line() {
     send_two_lines(&tui, "Shift+Enter");
 
     tui.wait_for("› Hello");
-    assert_line_after(&tui.screen(), "› Hello", "  world");
+    assert_line_after(&tui.screen(), "› Hello", "   world");
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn ctrl_j_breaks_the_line() {
     send_two_lines(&tui, "Ctrl+J");
 
     tui.wait_for("› Hello");
-    assert_line_after(&tui.screen(), "› Hello", "  world");
+    assert_line_after(&tui.screen(), "› Hello", "   world");
 }
 
 #[test]
@@ -60,7 +60,7 @@ fn pasted_lines_stay_in_the_chat_input() {
 
     tui.wait_for("second");
     let screen = tui.screen();
-    assert_line_after(&screen, "first", "second");
+    assert_line_after(&screen, "first", " second");
     assert!(screen.contains("No messages yet"));
 }
 
@@ -76,8 +76,8 @@ fn chat_input_grows_to_show_every_line() {
 
     tui.wait_for("three");
     let screen = tui.screen();
-    assert_line_after(&screen, "one", "two");
-    assert_line_after(&screen, "two", "three");
+    assert_line_after(&screen, "one", " two");
+    assert_line_after(&screen, "two", " three");
 }
 
 #[test]

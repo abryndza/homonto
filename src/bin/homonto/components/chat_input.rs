@@ -6,9 +6,11 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::Text,
-    widgets::{Block, Borders, Paragraph, Widget, Wrap},
+    widgets::{Block, Borders, Padding, Paragraph, Widget, Wrap},
 };
 use ratatui_textarea::{TextArea, WrapMode};
+
+use super::SIDE_PADDING;
 
 /// The input grows with its text up to this many rows; past that it scrolls to the cursor.
 const MAX_TEXT_ROWS: u16 = 8;
@@ -28,13 +30,20 @@ impl Default for ChatInput {
 
 fn empty_textarea() -> TextArea<'static> {
     let mut textarea = TextArea::default();
-    textarea.set_block(Block::new().borders(Borders::TOP | Borders::BOTTOM));
+    textarea.set_block(frame());
     textarea.set_placeholder_text("Type a message");
     textarea.set_placeholder_style(Style::new().dark_gray());
     // The default underlines the line with the cursor, which looks odd in a chat input.
     textarea.set_cursor_line_style(Style::new());
     textarea.set_wrap_mode(WrapMode::WordOrGlyph);
     textarea
+}
+
+/// The borders above and below the text, and the padding on its sides.
+fn frame() -> Block<'static> {
+    Block::new()
+        .borders(Borders::TOP | Borders::BOTTOM)
+        .padding(Padding::horizontal(SIDE_PADDING))
 }
 
 impl ChatInput {
@@ -62,7 +71,7 @@ impl ChatInput {
         // Where the two differ by a row, the textarea scrolls to the cursor and nothing is lost.
         let rows = Paragraph::new(text)
             .wrap(Wrap { trim: false })
-            .line_count(width);
+            .line_count(frame().inner(Rect::new(0, 0, width, 0)).width);
         u16::try_from(rows)
             .unwrap_or(u16::MAX)
             .clamp(1, MAX_TEXT_ROWS)
@@ -213,6 +222,24 @@ mod tests {
         let screen = render_to_text(&input, 20, height);
         assert!(screen.contains("a message longer"));
         assert!(screen.contains("than the input"));
+    }
+
+    #[test]
+    fn a_line_as_wide_as_the_space_between_the_paddings_takes_one_row() {
+        let mut input = ChatInput::default();
+
+        input.insert_text(&"x".repeat(18));
+
+        assert_eq!(input.height(20), 3);
+    }
+
+    #[test]
+    fn a_line_that_reaches_into_the_padding_wraps() {
+        let mut input = ChatInput::default();
+
+        input.insert_text(&"x".repeat(19));
+
+        assert_eq!(input.height(20), 4);
     }
 
     #[test]
