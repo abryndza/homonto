@@ -395,6 +395,44 @@ mod tests {
         assert_eq!(screen.last().map(String::as_str), Some(""));
     }
 
+    #[test]
+    fn the_chat_leaves_the_first_and_the_last_column_empty() {
+        let mut app = App::default();
+        app.handle_agent_event(AgentEvent::UserMessageSent("x".repeat(200)));
+        app.handle_agent_event(AgentEvent::Usage(usage(1_000, 200)));
+        type_text(|key| app.chat_input.handle_key(key), &"y".repeat(100));
+
+        let buf = render_buffer(&mut app);
+
+        let rows = buffer_rows(&buf);
+        for row in rows.iter().filter(|row| !is_border(row)) {
+            assert_eq!(row.first().map(String::as_str), Some(" "), "{rows:#?}");
+            assert_eq!(row.last().map(String::as_str), Some(" "), "{rows:#?}");
+        }
+    }
+
+    #[test]
+    fn the_chat_input_borders_reach_both_edges() {
+        let mut app = App::default();
+
+        let buf = render_buffer(&mut app);
+
+        assert_eq!(buffer_rows(&buf).iter().filter(|row| is_border(row)).count(), 2);
+    }
+
+    /// The cells of `buf`, row after row.
+    fn buffer_rows(buf: &Buffer) -> Vec<Vec<String>> {
+        buf.content()
+            .chunks(usize::from(buf.area.width))
+            .map(|row| row.iter().map(|cell| cell.symbol().to_owned()).collect())
+            .collect()
+    }
+
+    /// A row of the chat input's border, from one edge of the screen to the other.
+    fn is_border(row: &[String]) -> bool {
+        row.iter().all(|symbol| symbol == "─")
+    }
+
     fn usage(input_tokens: u64, output_tokens: u64) -> Usage {
         Usage {
             input_tokens,
