@@ -1,11 +1,9 @@
-use std::time::Duration;
-
 use ratatui::{style::Stylize, text::Line};
 
-use crate::{components::timeline::one_row::one_row, kit::Clock};
-
-const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-const FRAME_DURATION: Duration = Duration::from_millis(80);
+use crate::{
+    components::timeline::{one_row::one_row, spinner::spinner},
+    kit::Clock,
+};
 
 /// Shows that the model works while it has nothing else to show: a spinner and the title of the
 /// newest part of its reasoning summary.
@@ -33,16 +31,10 @@ impl Thinking {
     /// One row of `width` columns, with the spinner at the time of `clock`, which then draws
     /// again when the spinner turns. Without a clock the spinner stands still.
     pub(super) fn line(&self, width: u16, clock: Option<&mut Clock>) -> Line<'_> {
-        let spinner = clock
-            .and_then(|clock| clock.cycle(&SPINNER, FRAME_DURATION))
-            .unwrap_or(&SPINNER[0]);
+        let spinner = spinner(clock).yellow();
         let title = self.title.as_deref().unwrap_or("Thinking…");
-        let free = usize::from(width).saturating_sub("⠋ ".chars().count());
-        Line::from(vec![
-            spinner.yellow(),
-            " ".into(),
-            one_row(title, free).dark_gray(),
-        ])
+        let free = usize::from(width).saturating_sub(spinner.width() + 1);
+        Line::from(vec![spinner, " ".into(), one_row(title, free).dark_gray()])
     }
 }
 
@@ -54,7 +46,7 @@ fn title(part: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::*;
 
