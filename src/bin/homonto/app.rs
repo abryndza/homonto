@@ -66,10 +66,7 @@ impl App {
     }
 
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent, now: Instant) {
-        if let AgentEvent::Usage(usage) = &event {
-            self.status_line.add(usage);
-        }
-        self.timeline.handle_agent_event(event, now);
+        () /* ~ changed by cargo-mutants ~ */
     }
 
     pub(crate) fn open_question(&mut self, request: PermissionRequest) {
