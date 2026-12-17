@@ -29,7 +29,7 @@ impl<T: Copy> Hits<T> {
     }
 
     /// Where parts overlap, the one added last wins, so a part inside another is added after it.
-    pub(crate) fn at(&self, position: Position) -> Option<T> {
+    pub(crate) fn target_at(&self, position: Position) -> Option<T> {
         self.0
             .iter()
             .rev()
@@ -73,8 +73,8 @@ mod tests {
     fn a_click_on_a_part_gives_its_target() {
         let hits = hits([(BUTTON, Target::Button)]);
 
-        assert_eq!(hits.at(Position::new(12, 7)), Some(Target::Button));
-        assert_eq!(hits.at(Position::new(17, 7)), Some(Target::Button));
+        assert_eq!(hits.target_at(Position::new(12, 7)), Some(Target::Button));
+        assert_eq!(hits.target_at(Position::new(17, 7)), Some(Target::Button));
     }
 
     #[test]
@@ -82,7 +82,7 @@ mod tests {
         let hits = hits([(BUTTON, Target::Button)]);
 
         for beside in [(11, 7), (18, 7), (12, 6), (12, 8)] {
-            assert_eq!(hits.at(beside.into()), None, "{beside:?}");
+            assert_eq!(hits.target_at(beside.into()), None, "{beside:?}");
         }
     }
 
@@ -90,8 +90,8 @@ mod tests {
     fn where_parts_overlap_the_one_added_last_wins() {
         let hits = hits([(PANEL, Target::Panel), (BUTTON, Target::Button)]);
 
-        assert_eq!(hits.at(Position::new(12, 7)), Some(Target::Button));
-        assert_eq!(hits.at(Position::new(10, 5)), Some(Target::Panel));
+        assert_eq!(hits.target_at(Position::new(12, 7)), Some(Target::Button));
+        assert_eq!(hits.target_at(Position::new(10, 5)), Some(Target::Panel));
     }
 
     #[test]
@@ -100,7 +100,7 @@ mod tests {
 
         hits.clear();
 
-        assert_eq!(hits.at(Position::new(12, 7)), None);
+        assert_eq!(hits.target_at(Position::new(12, 7)), None);
     }
 
     #[test]
