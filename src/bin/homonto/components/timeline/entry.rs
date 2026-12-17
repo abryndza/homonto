@@ -20,7 +20,16 @@ impl Entry {
     /// For an area `width` columns wide. With a blank line after it, to set it apart from the next
     /// one. Without a clock what moves stands still, in as many rows.
     pub(super) fn paragraph(&self, width: u16, clock: Option<&mut Clock>) -> Paragraph<'_> {
-        Default::default() /* ~ changed by cargo-mutants ~ */
+        let mut lines: Vec<Line> = match self {
+            Self::UserMessage(text) => user_message_lines(text).collect(),
+            Self::AssistantMessage(text) => text.lines().map(Line::from).collect(),
+            Self::ToolCall(call) => call.lines(width, clock),
+            Self::Error(text) => text.lines().map(|line| Line::from(line.red())).collect(),
+            Self::Cancelled => vec![Line::from("Cancelled".dark_gray())],
+        };
+        // The blank line before the next entry. It counts as one of this entry's rows.
+        lines.push(Line::default());
+        wrapped(lines)
     }
 }
 

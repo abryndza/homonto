@@ -14,15 +14,7 @@ pub(super) struct Layout {
 impl Layout {
     /// Counts the entries not counted yet. At a new width, counts all of them again.
     pub(super) fn measure(&mut self, entries: &[Entry], width: u16) {
-        if width != self.width {
-            self.width = width;
-            self.forget_from(0);
-        }
-        for entry in entries.iter().skip(self.rows.len()) {
-            let rows = entry.paragraph(width, None).line_count(width);
-            self.rows.push(rows);
-            self.total_height += rows;
-        }
+        () /* ~ changed by cargo-mutants ~ */
     }
 
     /// Forgets entry `index` and every entry after it, because it changed.
