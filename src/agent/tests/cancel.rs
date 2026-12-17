@@ -81,17 +81,20 @@ async fn items_completed_before_escape_stay_in_the_conversation() {
     let release = Arc::new(Notify::new());
     let mut agent = start(vec![
         Response::Streams(vec![
+            event(ModelEvent::TextChunk("Hel".to_owned())),
             event(ModelEvent::ItemCompleted(ConversationItem::Assistant {
                 text: "Hel".to_owned(),
             })),
-            event(ModelEvent::TextChunk("Hel".to_owned())),
             Step::Hold(release),
         ]),
         Response::Streams(vec![completed()]),
     ]);
 
     agent.send(Command::UserMessage("Hi".to_owned())).await;
-    assert_eq!(agent.next_lines(2).await, ["sent Hi", "text Hel"]);
+    assert_eq!(
+        agent.next_lines(3).await,
+        ["sent Hi", "text Hel", "text completed Hel"]
+    );
     agent.send(Command::Cancel).await;
     agent.events_until_turn_ends().await;
     agent.send(Command::UserMessage("Next".to_owned())).await;
