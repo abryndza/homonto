@@ -421,7 +421,13 @@ mod tests {
 
         let buf = render_buffer(&mut app);
 
-        assert_eq!(buffer_rows(&buf).iter().filter(|row| is_border(row)).count(), 2);
+        assert_eq!(
+            buffer_rows(&buf)
+                .iter()
+                .filter(|row| is_border(row))
+                .count(),
+            2
+        );
     }
 
     /// The cells of `buf`, row after row.
