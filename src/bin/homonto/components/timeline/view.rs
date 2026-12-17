@@ -126,7 +126,7 @@ impl TimelineView<'_> {
             if free.is_full() {
                 break;
             }
-            free.draw(rows, || entry.paragraph(area.width), buf);
+            free.draw(rows, || entry.paragraph(area.width, Some(&mut *clock)), buf);
         }
         let header = free.draw(height.header, || self.header(Some(clock)), buf);
 

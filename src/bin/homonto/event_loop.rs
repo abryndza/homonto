@@ -39,7 +39,7 @@ pub(crate) async fn run(
                 frames.changed();
             }
             event = agent.next_event() => {
-                app.handle_agent_event(event?);
+                app.handle_agent_event(event?, Instant::now());
                 frames.changed();
             }
             // The next request waits in the channel, so there is one question at a time.
