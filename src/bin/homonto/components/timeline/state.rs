@@ -363,14 +363,65 @@ mod tests {
     }
 
     #[test]
-    fn a_completed_answer_shows_as_markdown_and_a_streaming_one_as_it_came() {
+    fn a_streaming_answer_shows_as_it_came() {
         let table = "| a |\n|---|\n| b |";
         let mut timeline = timeline_after([sent("question"), chunk(table)]);
+
         assert_in_order(&mut timeline, &["| a |", "|---|", "| b |"]);
+    }
 
-        timeline.handle_agent_event(completed(table));
+    #[test]
+    fn a_completed_answer_shows_as_markdown() {
+        let table = "| a |\n|---|\n| b |";
+        let mut timeline = timeline_after([sent("question"), chunk(table), completed(table)]);
 
-        assert_in_order(&mut timeline, &["│ a │", "│ b │"]);
+        let screen = render(&mut timeline);
+
+        assert!(!screen.contains("|---|"), "{screen:?}");
+        assert_in_order(&mut timeline, &["a", "b"]);
+    }
+
+    #[test]
+    fn a_completed_table_wraps_to_the_width() {
+        let table = "| first column | second column |\n|---|---|\n| aaaaaaaaaaaa | bbbbbbbbbbbb |";
+        let mut timeline = timeline_after([sent("question"), completed(table)]);
+
+        let screen = render_to_text(&mut timeline, 20, 30);
+
+        // Wrapped cells keep the columns side by side; a table at its natural width would not.
+        assert!(
+            rows(&screen, 20)
+                .iter()
+                .any(|row| row.contains("first") && row.contains("second")),
+            "{screen:?}"
+        );
+    }
+
+    #[test]
+    fn a_message_after_a_tool_call_shows_after_it() {
+        let mut timeline = timeline_after([
+            sent("question"),
+            chunk("First"),
+            completed("First"),
+            started("a", "run it"),
+            finished("a"),
+            chunk("Second"),
+            completed("Second"),
+        ]);
+
+        assert_in_order(&mut timeline, &["First", "run it", "Second"]);
+    }
+
+    #[test]
+    fn a_completed_text_without_chunks_after_a_tool_call_shows_after_it() {
+        let mut timeline = timeline_after([
+            sent("question"),
+            started("a", "run it"),
+            finished("a"),
+            completed("Done"),
+        ]);
+
+        assert_in_order(&mut timeline, &["run it", "Done"]);
     }
 
     #[test]
