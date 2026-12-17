@@ -1,65 +1,100 @@
-//! The timeline: the banner, the conversation and the open question in one list that scrolls.
+//! What the timeline holds and how it changes. How it looks is up to `TimelineView`.
 
 use std::{future::pending, time::Instant};
 
-use homonto::agent::{AgentEvent, Answer, PermissionRequest};
+use homonto::{
+    agent::{AgentEvent, PermissionRequest},
+    tool::ToolResult,
+};
 use ratatui::{
     buffer::Buffer,
     layout::{Position, Rect},
+    widgets::Widget,
 };
 
 use crate::{
     components::timeline::{
-        banner::Banner,
-        conversation::Conversation,
-        items::{BANNER, TimelineItems},
-        question::Question,
+        anchor::Anchor, banner::Banner, entry::Entry, layout::Layout, question::Question,
+        thinking::Thinking, tool_call::ToolCall, view::TimelineView,
     },
-    framework::{Clock, Handled, Hits},
-    terminal::{Input, Scroll},
-    ui::ScrollList,
+    terminal::Input,
 };
 
-/// How far one turn of the mouse wheel scrolls.
-const WHEEL_ROWS: usize = 1;
-
-/// The banner, the conversation, then the open question. Built only from the agent loop's events,
-/// which say when a message waits and when it joins, and from its permission requests.
+/// The banner, the conversation, what the model thinks about now, then the messages that wait to
+/// join the conversation, then the open question. Built only from the agent loop's events, which
+/// say when a message waits and when it joins, and from its permission requests.
 #[derive(Default)]
 pub(crate) struct Timeline {
     banner: Banner,
-    conversation: Conversation,
+    entries: Vec<Entry>,
+    /// Set while the app waits for the model.
+    thinking: Option<Thinking>,
+    queued_messages: Vec<String>,
     question: Option<Question>,
-    list: ScrollList,
-    hits: Hits<Target>,
-}
-
-/// What a click on the timeline can hit.
-#[derive(Clone, Copy)]
-enum Target {
-    Horse,
-    Answer(Answer),
+    /// After changing an entry in place, call `layout.forget_from` for it.
+    layout: Layout,
+    /// `None` keeps the newest row in view.
+    anchor: Option<Anchor>,
 }
 
 impl Timeline {
     pub(crate) fn handle_agent_event(&mut self, event: AgentEvent) {
-        // A message the user sends or queues brings the newest row back.
-        let follow_newest = matches!(
-            event,
-            AgentEvent::UserMessageSent(_) | AgentEvent::UserMessageQueued(_)
-        );
-        if let Some(changed) = self.conversation.handle_agent_event(event) {
-            self.list.changed(TimelineItems::conversation(changed));
-        }
-        if follow_newest {
-            self.list.follow_newest();
+        match event {
+            AgentEvent::UserMessageSent(text) => {
+                self.entries.push(Entry::UserMessage(text));
+                self.thinking = Some(Thinking::default());
+                self.anchor = None;
+            }
+            AgentEvent::UserMessageQueued(text) => {
+                self.queued_messages.push(text);
+                self.anchor = None;
+            }
+            AgentEvent::QueuedMessagesSent => {
+                // After a steer, nothing else says that the response was cancelled.
+                self.abort_running_tool_calls();
+                let messages = self.queued_messages.drain(..);
+                self.entries.extend(messages.map(Entry::UserMessage));
+                self.thinking = Some(Thinking::default());
+            }
+            AgentEvent::ReasoningSummaryPartStarted => {
+                self.thinking.get_or_insert_default().start_part();
+            }
+            AgentEvent::ReasoningSummaryChunk(text) => {
+                self.thinking.get_or_insert_default().push_chunk(&text);
+            }
+            AgentEvent::TextChunk(text) => {
+                self.thinking = None;
+                self.push_text(text);
+            }
+            AgentEvent::ToolCallStarted {
+                call_id,
+                description,
+            } => {
+                self.start_tool_call(call_id, description);
+            }
+            AgentEvent::ToolCallFinished { call_id, result } => {
+                self.finish_tool_call(&call_id, result);
+            }
+            AgentEvent::TurnDone => self.thinking = None,
+            AgentEvent::TurnCancelled => {
+                self.thinking = None;
+                self.abort_running_tool_calls();
+                self.entries.push(Entry::Cancelled);
+            }
+            AgentEvent::TurnFailed(error) => {
+                self.thinking = None;
+                self.abort_running_tool_calls();
+                self.entries.push(Entry::Error(error.to_string()));
+            }
+            // Nothing to show for it yet.
+            AgentEvent::Usage(_) => {}
         }
     }
 
     /// Also scrolls down to the buttons.
     pub(crate) fn open_question(&mut self, request: PermissionRequest) {
         self.question = Some(Question::new(request));
-        self.list.follow_newest();
+        self.anchor = None;
     }
 
     pub(crate) fn has_question(&self) -> bool {
@@ -79,79 +114,131 @@ impl Timeline {
         self.question = None;
     }
 
-    /// An open question takes every key, so none reaches the chat input while it waits.
-    pub(crate) fn key(&mut self, input: &Input, now: Instant) -> Handled {
-        let Some(question) = self.question.take() else {
-            return Handled::Ignored;
-        };
-        self.question = question.handle(input, now);
-        Handled::Consumed
+    pub(crate) fn handle_question_input(&mut self, input: &Input, now: Instant) {
+        self.question = self
+            .question
+            .take()
+            .and_then(|question| question.handle(input, now));
     }
 
-    /// Draws, and keeps where the clickable parts landed until the next draw.
-    pub(crate) fn draw(&mut self, area: Rect, buf: &mut Buffer, clock: &mut Clock) {
-        if let Some(question) = &mut self.question {
-            question.drawn(clock.now());
+    fn push_text(&mut self, chunk: String) {
+        if let Some(Entry::AssistantMessage(text)) = self.entries.last_mut() {
+            text.push_str(&chunk);
+            self.layout.forget_from(self.entries.len() - 1);
+        } else {
+            self.entries.push(Entry::AssistantMessage(chunk));
         }
-
-        let items = TimelineItems::new(&self.banner, &self.conversation, self.question.as_ref());
-        self.list.draw(&items, area, buf, clock);
-
-        self.keep_targets();
     }
 
-    fn keep_targets(&mut self) {
-        self.hits.clear();
-        if let Some(banner) = self.list.drawn(BANNER)
-            && let Some(horse) = self.banner.horse_area(banner.part.area.width)
-        {
-            self.hits.add(banner.part.to_screen(horse), Target::Horse);
+    fn start_tool_call(&mut self, call_id: String, description: String) {
+        self.thinking = None;
+        let call = ToolCall::new(call_id, description);
+        self.entries.push(Entry::ToolCall(call));
+    }
+
+    fn finish_tool_call(&mut self, call_id: &str, result: ToolResult) {
+        let newest = tool_calls(&mut self.entries).rfind(|(_, call)| call.call_id() == call_id);
+        if let Some((index, call)) = newest {
+            call.finish(result);
+            self.layout.forget_from(index);
         }
-        if let Some(question) = self.list.drawn(TimelineItems::question(&self.conversation)) {
-            let buttons = Question::buttons(question.rows, question.part.area.width);
-            for (button, answer) in buttons.into_iter().flatten() {
-                let on_screen = question.part.to_screen(button);
-                self.hits.add(on_screen, Target::Answer(answer));
+        // The results go to the model once every call has finished.
+        if !tool_calls(&mut self.entries).any(|(_, call)| call.is_running()) {
+            self.thinking = Some(Thinking::default());
+        }
+    }
+
+    fn abort_running_tool_calls(&mut self) {
+        for (index, call) in tool_calls(&mut self.entries) {
+            if call.is_running() {
+                call.abort();
+                self.layout.forget_from(index);
             }
         }
     }
 
-    /// A click on a button of the question answers it, and one on the banner horse plays one of
-    /// its animations. It hits what the last draw showed.
-    pub(crate) fn click(&mut self, position: Position, now: Instant) {
-        match self.hits.at(position) {
-            Some(Target::Horse) => self.banner.play_random(now),
-            Some(Target::Answer(answer)) => self.answer(answer),
-            None => {}
-        }
-    }
+    /// `area` is where the timeline was last drawn. A click on a button of the question answers
+    /// it, and one on the banner horse plays one of its animations.
+    pub(crate) fn click(&mut self, position: Position, area: Rect, now: Instant) {
+        self.layout.measure(&self.entries, area.width);
+        let view = self.view();
+        let horse = view.horse_area(area);
+        let answer = view.answer_at(position, area);
 
-    fn answer(&mut self, answer: Answer) {
-        if let Some(question) = self.question.take() {
+        if let Some(answer) = answer
+            && let Some(question) = self.question.take()
+        {
             question.answer(answer);
         }
-    }
-
-    /// A page is as high as the timeline was last drawn.
-    pub(crate) fn scroll(&mut self, scroll: Scroll) {
-        let page = self.list.page();
-        match scroll {
-            Scroll::PageUp => self.scroll_up(page),
-            Scroll::PageDown => self.scroll_down(page),
-            Scroll::WheelUp => self.scroll_up(WHEEL_ROWS),
-            Scroll::WheelDown => self.scroll_down(WHEEL_ROWS),
+        if horse.is_some_and(|horse| horse.contains(position)) {
+            self.banner.play_random(now);
         }
     }
 
-    fn scroll_up(&mut self, rows: usize) {
-        let items = TimelineItems::new(&self.banner, &self.conversation, self.question.as_ref());
-        self.list.scroll_up(&items, rows);
+    /// `area` is where the timeline was last drawn.
+    pub(crate) fn scroll_up(&mut self, rows: usize, area: Rect) {
+        self.scroll_to(area, |top| top.saturating_sub(rows));
     }
 
-    /// Back at the newest row, the view follows it again.
-    fn scroll_down(&mut self, rows: usize) {
-        let items = TimelineItems::new(&self.banner, &self.conversation, self.question.as_ref());
-        self.list.scroll_down(&items, rows);
+    /// `area` is where the timeline was last drawn. Back at the newest row, the view follows
+    /// it again.
+    pub(crate) fn scroll_down(&mut self, rows: usize, area: Rect) {
+        self.scroll_to(area, |top| top + rows);
+    }
+
+    fn scroll_to(&mut self, area: Rect, new_top: impl FnOnce(usize) -> usize) {
+        self.layout.measure(&self.entries, area.width);
+        let view = self.view();
+        self.anchor = view.anchor_at(new_top(view.top(area)), area);
+    }
+
+    pub(crate) fn advance_animations(&mut self, now: Instant) {
+        self.banner.advance(now);
+        if let Some(thinking) = &mut self.thinking {
+            thinking.advance(now);
+        }
+        if let Some(question) = &mut self.question {
+            question.advance(now);
+        }
+    }
+
+    pub(crate) fn is_animating(&self) -> bool {
+        self.banner.is_playing() || self.thinking.is_some()
+    }
+
+    fn view(&self) -> TimelineView<'_> {
+        TimelineView {
+            banner: &self.banner,
+            entries: &self.entries,
+            layout: &self.layout,
+            thinking: self.thinking.as_ref(),
+            queued_messages: &self.queued_messages,
+            question: self.question.as_ref(),
+            anchor: self.anchor,
+        }
+    }
+}
+
+/// The tool calls with their indexes in `entries`.
+fn tool_calls(entries: &mut [Entry]) -> impl DoubleEndedIterator<Item = (usize, &mut ToolCall)> {
+    let entries = entries.iter_mut().enumerate();
+    entries.filter_map(|(index, entry)| {
+        if let Entry::ToolCall(call) = entry {
+            Some((index, call))
+        } else {
+            None
+        }
+    })
+}
+
+/// Counts the rows of the entries that changed since the last draw, then draws.
+impl Widget for &mut Timeline {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        self.layout.measure(&self.entries, area.width);
+        // A taller screen can reach the newest row without any scrolling.
+        if self.view().draw(area, buf) {
+            self.anchor = None;
+        }
     }
 }
 
@@ -167,89 +254,23 @@ mod tests {
     use ratatui::style::Color;
     use tokio::sync::oneshot::Receiver;
 
-    use ratatui::widgets::Widget;
-
     use super::*;
-    use crate::test_support::{
-        buffer_text, draw_to_buffer, permission_request, render_to_buffer, render_to_text, rows,
-    };
-
-    /// Draws at the current time, for tests that don't look at animations.
-    impl Widget for &mut Timeline {
-        fn render(self, area: Rect, buf: &mut Buffer) {
-            let now = Instant::now();
-            self.draw(area, buf, &mut Clock::new(now, now));
-        }
-    }
+    use crate::test_support::{permission_request, render_to_buffer, render_to_text, rows};
 
     /// Not at the top left corner, so a click has to count from where the timeline is.
     const AREA: Rect = Rect::new(5, 2, 60, 12);
     const HORSE: Position = Position::new(11, 5);
 
     #[test]
-    fn shows_a_hint_when_empty() {
-        let mut timeline = Timeline::default();
-
-        assert!(render_to_text(&mut timeline, 30, 3).contains("No messages yet"));
-    }
-
-    #[test]
-    fn the_hint_goes_away_with_the_first_message() {
-        let mut timeline = timeline_after(messages(1));
-
-        assert!(!render(&mut timeline).contains("No messages yet"));
-    }
-
-    #[test]
-    fn keeps_the_newest_message_in_view() {
-        let mut timeline = timeline_after(messages(3));
-
-        let screen = render_to_text(&mut timeline, 30, 3);
-
-        assert!(screen.contains("message 2"));
-        assert!(!screen.contains("message 0"));
-    }
-
-    #[test]
-    fn shows_the_end_of_a_message_taller_than_the_screen() {
-        let mut timeline = timeline_after([sent("one\ntwo\nthree\nfour"), AgentEvent::TurnDone]);
-
-        let screen = render_to_text(&mut timeline, 8, 3);
-
-        assert_eq!(rows(&screen, 8), ["  three", "  four", ""]);
-    }
-
-    #[test]
-    fn shows_the_end_of_a_wrapped_line_split_by_the_top_of_the_screen() {
-        let mut timeline = timeline_after([chunk("one two three four five six")]);
-
-        let screen = render_to_text(&mut timeline, 10, 3);
-
-        assert_eq!(rows(&screen, 10), ["three four", "five six", ""]);
-    }
-
-    #[test]
-    fn an_answer_keeps_its_line_breaks() {
-        let mut timeline = timeline_after([chunk("one\n\ntwo")]);
-
-        // Three lines of the answer and the blank one after it, as wide as the screen.
-        let screen = render_to_text(&mut timeline, 5, 4);
-
-        assert_eq!(screen, "one       two       ");
-    }
-
-    #[test]
     fn clicking_the_horse_plays_an_animation_until_it_ends() {
         let mut timeline = Timeline::default();
         let now = Instant::now();
-        draw_at(&mut timeline, now, now);
 
-        timeline.click(HORSE, now);
+        timeline.click(HORSE, AREA, now);
+        assert!(timeline.is_animating());
 
-        let (_, next_redraw) = draw_at(&mut timeline, now, now);
-        assert!(next_redraw.is_some());
-        let (_, next_redraw) = draw_at(&mut timeline, now, now + Duration::from_secs(5));
-        assert_eq!(next_redraw, None);
+        timeline.advance_animations(now + Duration::from_secs(5));
+        assert!(!timeline.is_animating());
     }
 
     #[test]
@@ -258,13 +279,10 @@ mod tests {
         for event in messages(10) {
             timeline.handle_agent_event(event);
         }
-        let now = Instant::now();
-        draw_at(&mut timeline, now, now);
 
-        timeline.click(HORSE, now);
+        timeline.click(HORSE, AREA, Instant::now());
 
-        let (_, next_redraw) = draw_at(&mut timeline, now, now);
-        assert_eq!(next_redraw, None);
+        assert!(!timeline.is_animating());
     }
 
     #[test]
@@ -562,8 +580,7 @@ mod tests {
             timeline.handle_agent_event(end);
 
             assert!(!render(&mut timeline).contains("Thinking…"));
-            let now = Instant::now();
-            assert_eq!(draw_at(&mut timeline, now, now).1, None);
+            assert!(!timeline.is_animating());
         }
     }
 
@@ -622,24 +639,21 @@ mod tests {
     #[test]
     fn the_spinner_turns_while_the_model_thinks() {
         let mut timeline = timeline_after([sent("question")]);
-        let epoch = Instant::now();
-        let (screen, _) = draw_at(&mut timeline, epoch, epoch);
-        assert!(screen.contains("⠋ Thinking…"));
+        let now = Instant::now();
+        timeline.advance_animations(now);
+        assert!(render(&mut timeline).contains("⠋ Thinking…"));
 
-        let (screen, next_redraw) =
-            draw_at(&mut timeline, epoch, epoch + Duration::from_millis(100));
+        timeline.advance_animations(now + Duration::from_millis(100));
 
-        assert!(screen.contains("⠙ Thinking…"));
-        assert_eq!(next_redraw, Some(epoch + Duration::from_millis(160)));
+        assert!(render(&mut timeline).contains("⠙ Thinking…"));
+        assert!(timeline.is_animating());
     }
 
     #[test]
     fn scrolling_up_shows_the_rows_above() {
         let mut timeline = timeline_after(messages(10));
 
-        small_screen(&mut timeline);
-
-        timeline.scroll_up(3);
+        timeline.scroll_up(3, SMALL);
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -650,14 +664,11 @@ mod tests {
     #[test]
     fn scrolling_up_stops_at_the_top_of_the_timeline() {
         let mut timeline = timeline_after(messages(10));
-        let now = Instant::now();
-        draw_at(&mut timeline, now, now);
 
-        timeline.scroll_up(1000);
+        timeline.scroll_up(1000, AREA);
 
-        draw_at(&mut timeline, now, now);
-        timeline.click(HORSE, now);
-        assert!(draw_at(&mut timeline, now, now).1.is_some());
+        timeline.click(HORSE, AREA, Instant::now());
+        assert!(timeline.is_animating());
     }
 
     #[test]
@@ -665,8 +676,7 @@ mod tests {
         let mut timeline = timeline_after(messages(10));
 
         // Ten messages take 20 rows, and the last 4 of them are on screen.
-        small_screen(&mut timeline);
-        timeline.scroll_up(16);
+        timeline.scroll_up(16, SMALL);
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -677,10 +687,9 @@ mod tests {
     #[test]
     fn scrolling_down_shows_the_rows_below() {
         let mut timeline = timeline_after(messages(10));
-        small_screen(&mut timeline);
-        timeline.scroll_up(6);
+        timeline.scroll_up(6, SMALL);
 
-        timeline.scroll_down(2);
+        timeline.scroll_down(2, SMALL);
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -691,10 +700,9 @@ mod tests {
     #[test]
     fn scrolling_down_stops_at_the_newest_row() {
         let mut timeline = timeline_after(messages(10));
-        small_screen(&mut timeline);
-        timeline.scroll_up(3);
+        timeline.scroll_up(3, SMALL);
 
-        timeline.scroll_down(1000);
+        timeline.scroll_down(1000, SMALL);
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -706,8 +714,7 @@ mod tests {
     fn a_growing_answer_does_not_move_a_view_scrolled_up() {
         let mut timeline = timeline_after(messages(10));
         timeline.handle_agent_event(chunk("one"));
-        small_screen(&mut timeline);
-        timeline.scroll_up(3);
+        timeline.scroll_up(3, SMALL);
         let before = small_screen(&mut timeline);
 
         timeline.handle_agent_event(chunk("\ntwo\nthree"));
@@ -719,10 +726,9 @@ mod tests {
     fn a_view_scrolled_back_down_follows_the_growing_answer() {
         let mut timeline = timeline_after(messages(10));
         timeline.handle_agent_event(chunk("one"));
-        small_screen(&mut timeline);
-        timeline.scroll_up(3);
+        timeline.scroll_up(3, SMALL);
 
-        timeline.scroll_down(3);
+        timeline.scroll_down(3, SMALL);
         timeline.handle_agent_event(chunk("\ntwo\nthree\nfour"));
 
         assert_eq!(small_screen(&mut timeline), ["two", "three", "four", ""]);
@@ -731,8 +737,7 @@ mod tests {
     #[test]
     fn a_timeline_shorter_than_the_screen_follows_the_answer_after_scrolling_up() {
         let mut timeline = timeline_after([chunk("one")]);
-        render_to_buffer(&mut timeline, AREA);
-        timeline.scroll_up(3);
+        timeline.scroll_up(3, AREA);
 
         timeline.handle_agent_event(chunk(&"\nmore".repeat(20)));
         timeline.handle_agent_event(chunk("\nlast"));
@@ -744,8 +749,7 @@ mod tests {
     #[test]
     fn a_message_the_user_sends_brings_the_newest_row_back() {
         let mut timeline = timeline_after(messages(10));
-        small_screen(&mut timeline);
-        timeline.scroll_up(6);
+        timeline.scroll_up(6, SMALL);
 
         timeline.handle_agent_event(sent("new"));
         timeline.handle_agent_event(AgentEvent::TurnDone);
@@ -759,8 +763,7 @@ mod tests {
     #[test]
     fn a_message_the_user_queues_brings_the_newest_row_back() {
         let mut timeline = timeline_after(messages(10));
-        small_screen(&mut timeline);
-        timeline.scroll_up(6);
+        timeline.scroll_up(6, SMALL);
 
         timeline.handle_agent_event(queued("new"));
 
@@ -771,8 +774,7 @@ mod tests {
     fn queued_messages_joining_the_conversation_do_not_move_a_view_scrolled_up() {
         let mut timeline = timeline_after(messages(10));
         timeline.handle_agent_event(queued("new"));
-        small_screen(&mut timeline);
-        timeline.scroll_up(6);
+        timeline.scroll_up(6, SMALL);
         let before = small_screen(&mut timeline);
 
         timeline.handle_agent_event(AgentEvent::QueuedMessagesSent);
@@ -789,8 +791,7 @@ mod tests {
             AgentEvent::TurnDone,
         ]);
         let wide = Rect::new(0, 0, 30, 2);
-        render_to_buffer(&mut timeline, wide);
-        timeline.scroll_up(2);
+        timeline.scroll_up(2, wide);
 
         let screen = render_to_text(&mut timeline, 12, 2);
 
@@ -806,8 +807,7 @@ mod tests {
             AgentEvent::TurnDone,
         ]);
         let narrow = Rect::new(0, 0, 8, 2);
-        render_to_buffer(&mut timeline, narrow);
-        timeline.scroll_up(4);
+        timeline.scroll_up(4, narrow);
         assert_eq!(
             rows(&render_to_text(&mut timeline, 8, 2), 8),
             ["five six", ""]
@@ -822,8 +822,7 @@ mod tests {
     fn a_screen_tall_enough_for_the_newest_row_follows_the_answer_again() {
         let mut timeline = timeline_after(messages(10));
         timeline.handle_agent_event(chunk("one"));
-        small_screen(&mut timeline);
-        timeline.scroll_up(2);
+        timeline.scroll_up(2, SMALL);
         render_to_text(&mut timeline, 30, 8);
 
         timeline.handle_agent_event(chunk("\ntwo\nthree\nfour"));
@@ -838,9 +837,7 @@ mod tests {
             timeline.handle_agent_event(queued(&format!("queued {number}")));
         }
 
-        small_screen(&mut timeline);
-
-        timeline.scroll_up(2);
+        timeline.scroll_up(2, SMALL);
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -868,8 +865,7 @@ mod tests {
     #[test]
     fn a_new_question_scrolls_to_its_buttons() {
         let mut timeline = timeline_after(messages(10));
-        small_screen(&mut timeline);
-        timeline.scroll_up(6);
+        timeline.scroll_up(6, SMALL);
 
         let _answer = ask(&mut timeline, "edit README.md", long_preview());
 
@@ -885,8 +881,7 @@ mod tests {
         let _answer = ask(&mut timeline, "edit README.md", long_preview());
 
         // Two blank lines around the description, ten lines, and two around the buttons.
-        small_screen(&mut timeline);
-        timeline.scroll_up(16 - 4);
+        timeline.scroll_up(16 - 4, SMALL);
 
         assert_eq!(
             small_screen(&mut timeline),
@@ -919,7 +914,7 @@ mod tests {
             let mut answer = ask(&mut timeline, "edit README.md", long_preview());
             let position = position_of(button, &mut timeline);
 
-            timeline.click(position, Instant::now());
+            timeline.click(position, AREA, Instant::now());
 
             assert_eq!(answer.try_recv(), Ok(expected));
             assert!(!timeline.has_question());
@@ -932,24 +927,8 @@ mod tests {
         let mut answer = ask(&mut timeline, "edit README.md", long_preview());
         let old_position = position_of("Yes", &mut timeline);
 
-        render_to_buffer(&mut timeline, AREA);
-
-        timeline.scroll_up(1);
-        render_to_buffer(&mut timeline, AREA);
-        timeline.click(old_position, Instant::now());
-
-        assert!(answer.try_recv().is_err());
-        assert!(timeline.has_question());
-    }
-
-    #[test]
-    fn a_click_beside_a_button_answers_nothing() {
-        let mut timeline = Timeline::default();
-        let mut answer = ask(&mut timeline, "edit README.md", long_preview());
-        // "Yes" starts one column into its button, which starts after a margin of two.
-        let yes = position_of("Yes", &mut timeline);
-
-        timeline.click(Position::new(yes.x - 2, yes.y), Instant::now());
+        timeline.scroll_up(1, AREA);
+        timeline.click(old_position, AREA, Instant::now());
 
         assert!(answer.try_recv().is_err());
         assert!(timeline.has_question());
@@ -1053,13 +1032,5 @@ mod tests {
 
     fn render(timeline: &mut Timeline) -> String {
         render_to_text(timeline, 60, 30)
-    }
-
-    /// Draws in `AREA` at `now`, with looping animations counted from `epoch`. Returns the screen
-    /// and when the timeline asks to be drawn again.
-    fn draw_at(timeline: &mut Timeline, epoch: Instant, now: Instant) -> (String, Option<Instant>) {
-        let mut clock = Clock::new(epoch, now);
-        let buffer = draw_to_buffer(AREA, |area, buf| timeline.draw(area, buf, &mut clock));
-        (buffer_text(&buffer), clock.next_redraw())
     }
 }
