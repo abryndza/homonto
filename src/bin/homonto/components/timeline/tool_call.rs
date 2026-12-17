@@ -73,7 +73,7 @@ impl ToolCall {
             State::Aborted => ("●".dark_gray(), ABORTED.dark_gray(), ""),
         };
 
-        let free = usize::from(width).saturating_sub(marker.width() - /* ~ changed by cargo-mutants ~ */ 1 + suffix.width());
+        let free = usize::from(width).saturating_sub(marker.width() * /* ~ changed by cargo-mutants ~ */ 1 + suffix.width());
         let description = one_row(&self.description, free);
         let first = Line::from(vec![marker, " ".into(), description.into(), suffix]);
 
