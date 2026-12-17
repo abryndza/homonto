@@ -388,11 +388,7 @@ mod tests {
 
         let screen = render_to_text(&mut timeline, 20, 30);
 
-        assert!(
-            rows(&screen, 20).iter().all(|row| row.width() <= 20),
-            "{screen:?}"
-        );
-        assert!(screen.contains("aaaaaaaaaaaa"), "{screen:?}");
+        panic!("{:#?}", rows(&screen, 20));
     }
 
     #[test]
