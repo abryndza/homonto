@@ -8,8 +8,8 @@ use crossterm::{
 use futures_util::StreamExt;
 use ratatui::{
     DefaultTerminal,
+    buffer::Buffer,
     layout::{Position, Rect},
-    widgets::Widget,
 };
 
 use crate::terminal::{keymap, modes::Modes};
@@ -75,12 +75,11 @@ impl Terminal {
         None
     }
 
-    /// Draws the widget on the whole screen and returns the area it took.
-    pub(crate) fn draw(&mut self, widget: impl Widget) -> io::Result<Rect> {
-        let frame = self
-            .screen
-            .draw(|frame| frame.render_widget(widget, frame.area()))?;
-        Ok(frame.area)
+    /// Lets `draw` draw on the whole screen.
+    pub(crate) fn draw(&mut self, draw: impl FnOnce(Rect, &mut Buffer)) -> io::Result<()> {
+        self.screen
+            .draw(|frame| draw(frame.area(), frame.buffer_mut()))?;
+        Ok(())
     }
 
     /// Uses OSC 52: the terminal puts the text on the system clipboard, also over SSH.
