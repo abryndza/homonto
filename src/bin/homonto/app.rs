@@ -3,12 +3,12 @@ use std::time::Instant;
 use homonto::agent::{AgentEvent, PermissionRequest};
 use ratatui::{
     buffer::Buffer,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Margin, Rect},
     widgets::Widget,
 };
 
 use crate::{
-    components::{ChatInput, StatusLine, Timeline},
+    components::{ChatInput, SIDE_PADDING, StatusLine, Timeline},
     kit::{Clock, Handled},
     terminal::Input,
 };
@@ -101,12 +101,16 @@ impl App {
 
     fn layout(&self, area: Rect) -> [Rect; 3] {
         let chat_input_height = self.chat_input.height(area.width);
-        Layout::vertical([
+        let [timeline, chat_input, status_line] = Layout::vertical([
             Constraint::Fill(1),
             Constraint::Length(chat_input_height),
             Constraint::Length(1),
         ])
-        .areas(area)
+        .areas(area);
+
+        // The chat input pads its own text, inside the borders.
+        let padded = |area: Rect| area.inner(Margin::new(SIDE_PADDING, 0));
+        [padded(timeline), chat_input, padded(status_line)]
     }
 
     fn interrupt(&mut self) -> Effect {
