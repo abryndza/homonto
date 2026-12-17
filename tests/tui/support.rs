@@ -85,6 +85,16 @@ impl Tui {
         });
     }
 
+    /// Clicks `text` on the screen with the left button.
+    pub(crate) fn click(&self, text: &str) {
+        self.session
+            .get_by_text(text)
+            .click()
+            .unwrap_or_else(|error| {
+                panic!("{text:?} could not be clicked: {error}\n{}", self.screen())
+            });
+    }
+
     /// The screen changes a moment after the input, so check for text with this, not `screen`.
     pub(crate) fn wait_for(&self, text: &str) {
         self.session
