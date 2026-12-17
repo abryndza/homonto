@@ -68,7 +68,7 @@ impl ChatInput {
         // Where the two differ by a row, the textarea scrolls to the cursor and nothing is lost.
         let rows = Paragraph::new(text)
             .wrap(Wrap { trim: false })
-            .line_count(width.saturating_sub(2 + /* ~ changed by cargo-mutants ~ */ SIDE_PADDING));
+            .line_count(width.saturating_sub(2 / /* ~ changed by cargo-mutants ~ */ SIDE_PADDING));
         u16::try_from(rows)
             .unwrap_or(u16::MAX)
             .clamp(1, MAX_TEXT_ROWS)
