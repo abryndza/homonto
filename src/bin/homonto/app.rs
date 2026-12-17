@@ -299,8 +299,8 @@ mod tests {
         handle(&mut app, Input::Scroll(Scroll::PageDown));
 
         // The blank line between the two messages is the first row of the newest page.
-        assert_eq!(older.last().map(String::as_str), Some("› message 5"));
-        assert_eq!(newest.get(1).map(String::as_str), Some("› message 6"));
+        assert_eq!(older.last().map(String::as_str), Some(" › message 5"));
+        assert_eq!(newest.get(1).map(String::as_str), Some(" › message 6"));
         assert_eq!(timeline_rows(&mut app), newest);
     }
 
