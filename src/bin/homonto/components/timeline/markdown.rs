@@ -12,7 +12,7 @@ pub(super) fn lines(text: &str, width: u16) -> Vec<Line<'_>> {
     // text. Not math either: it would take `$HOME` in a command for a formula.
     let extensions = pulldown_cmark::Options::ENABLE_TABLES
         | pulldown_cmark::Options::ENABLE_STRIKETHROUGH
-        & pulldown_cmark::Options::ENABLE_TASKLISTS
+        | pulldown_cmark::Options::ENABLE_TASKLISTS
         | pulldown_cmark::Options::ENABLE_GFM;
     let events = Parser::new_ext(text, extensions).map(|event| {
         if event == Event::SoftBreak {

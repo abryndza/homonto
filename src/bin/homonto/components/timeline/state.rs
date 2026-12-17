@@ -382,6 +382,28 @@ mod tests {
     }
 
     #[test]
+    fn a_completed_answer_shows_strikethrough_without_its_tildes() {
+        let mut timeline = timeline_after([sent("question"), completed("~~old~~ new")]);
+
+        let screen = render(&mut timeline);
+
+        assert!(!screen.contains("~~"), "{screen:?}");
+        assert_in_order(&mut timeline, &["old new"]);
+    }
+
+    #[test]
+    fn a_completed_answer_after_a_frame_keeps_its_end_in_view() {
+        let table = "| a |\n|---|\n| b |\n\nend";
+        let mut timeline = timeline_after([sent("question"), chunk(table)]);
+        render_to_text(&mut timeline, 10, 3);
+
+        timeline.handle_agent_event(completed(table));
+
+        let screen = render_to_text(&mut timeline, 10, 3);
+        assert_eq!(rows(&screen, 10)[1..], ["end", ""]);
+    }
+
+    #[test]
     fn a_completed_table_wraps_to_the_width() {
         let table = "| first column | second column |\n|---|---|\n| aaaaaaaaaaaa | bbbbbbbbbbbb |";
         let mut timeline = timeline_after([sent("question"), completed(table)]);
