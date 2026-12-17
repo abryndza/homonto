@@ -85,10 +85,7 @@ impl Timeline {
                 self.thinking = None;
                 self.push_text(text);
             }
-            AgentEvent::TextCompleted(text) => {
-                self.thinking = None;
-                self.complete_text(text);
-            }
+            AgentEvent::TextCompleted(text) => self.complete_text(text),
             AgentEvent::ToolCallStarted {
                 call_id,
                 description,
@@ -157,6 +154,7 @@ impl Timeline {
 
     /// The full text takes the place of the chunks, if any came.
     fn complete_text(&mut self, text: String) {
+        self.thinking = None;
         let completed = Entry::CompletedAssistantMessage(text);
         if let Some(last @ Entry::AssistantMessage(_)) = self.entries.last_mut() {
             *last = completed;

@@ -12,9 +12,12 @@ pub(super) fn lines(text: &str, width: u16) -> Vec<Line<'_>> {
         | pulldown_cmark::Options::ENABLE_STRIKETHROUGH
         | pulldown_cmark::Options::ENABLE_TASKLISTS
         | pulldown_cmark::Options::ENABLE_GFM;
-    let events = Parser::new_ext(text, extensions).map(|event| match event {
-        Event::SoftBreak => Event::HardBreak,
-        event => event,
+    let events = Parser::new_ext(text, extensions).map(|event| {
+        if event == Event::SoftBreak {
+            Event::HardBreak
+        } else {
+            event
+        }
     });
     Options::default()
         .table_width(width)
