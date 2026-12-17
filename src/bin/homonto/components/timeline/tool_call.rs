@@ -58,12 +58,15 @@ impl ToolCall {
         self.state = State::Aborted;
     }
 
-    /// The description takes one row of `width` columns. Without a clock the time doesn't show.
+    /// The description takes one row of `width` columns. Without a clock the spinner stands still
+    /// and the time doesn't show.
     pub(super) fn lines(&self, width: u16, clock: Option<&mut Clock>) -> Vec<Line<'_>> {
         let (marker, suffix, error) = match &self.state {
             State::Running { started } => {
-                let (spinner, time) = running(*started, usize::from(width), clock);
-                (spinner, time, "")
+                let time = clock
+                    .as_deref()
+                    .and_then(|clock| time(*started, clock.now()));
+                (spinner(clock).yellow(), time.unwrap_or_default(), "")
             }
             State::Done => ("●".green(), Span::default(), ""),
             State::Failed(error) => ("●".red(), Span::default(), error.as_str()),
@@ -81,23 +84,8 @@ impl ToolCall {
     }
 }
 
-/// The spinner of a running call and, when it has run long enough and one column of the
-/// description still fits next to it, how long it has run.
-fn running(
-    started: Instant,
-    width: usize,
-    clock: Option<&mut Clock>,
-) -> (Span<'static>, Span<'static>) {
-    let now = clock.as_deref().map(Clock::now);
-    let marker = spinner(clock).yellow();
-
-    let room = width.saturating_sub(marker.width() + 1 + 1);
-    let time = now.and_then(|now| running_time(started, now));
-    let time = time.filter(|time| time.width() <= room);
-    (marker, time.unwrap_or_default())
-}
-
-fn running_time(started: Instant, now: Instant) -> Option<Span<'static>> {
+/// How long the call has run, once it is long enough to show.
+fn time(started: Instant, now: Instant) -> Option<Span<'static>> {
     let elapsed = now.saturating_duration_since(started);
     let shown = elapsed >= TIME_SHOWN_AFTER;
     shown.then(|| format!("  {}s", elapsed.as_secs()).dark_gray())
