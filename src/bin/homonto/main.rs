@@ -4,9 +4,9 @@ mod components;
 mod event_loop;
 #[expect(
     dead_code,
-    reason = "the front end starts to use the framework in the next step"
+    reason = "the front end starts to use the kit in the next step"
 )]
-mod framework;
+mod kit;
 mod terminal;
 #[cfg(test)]
 mod test_support;
