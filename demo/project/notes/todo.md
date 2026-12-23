@@ -1,0 +1,2 @@
+- fix the default name
+- add a --name flag

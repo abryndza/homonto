@@ -53,6 +53,22 @@ cargo run
 `Enter` sends the message, `Shift+Enter` or `Ctrl+J` starts a new line and
 `Ctrl+C` quits.
 
+### Demo without Azure
+
+```sh
+./demo.sh
+```
+
+One command: it builds both programs, starts `fake-responses-api` on a free port with the
+`demo.json` scenario, and runs homonto against it in a fresh temporary folder with a small sample
+project. Type any message and the model streams a long answer, runs `read`, `glob` and `grep` side
+by side, asks before an `edit` and before a `bash` command that writes, and runs a read-only
+`bash` without asking. `Enter` allows, `Esc` refuses. When you quit, the server stops and the
+folder is removed. The tools do run, but only inside that folder.
+
+A refusal ends the answer, and the server doesn't look at what you type, so your next message gets
+the next step of the script, not the first one. After the last step the tour starts again.
+
 ### Without Azure
 
 `fake-responses-api` is a local server that replays a recorded answer, whatever you
