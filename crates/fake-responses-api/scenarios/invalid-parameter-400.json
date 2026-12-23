@@ -1,0 +1,10 @@
+{
+ "replies": [
+  {
+   "json": {
+    "status": 400,
+    "body": "{\n  \"error\": {\n    \"message\": \"Invalid value: 'huge'. Supported values are: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', and 'max'.\",\n    \"type\": \"invalid_request_error\",\n    \"param\": \"reasoning.effort\",\n    \"code\": \"invalid_value\"\n  }\n}"
+   }
+  }
+ ]
+}

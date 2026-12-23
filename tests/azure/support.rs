@@ -1,0 +1,51 @@
+//! Helpers shared by the `AzureProvider` tests.
+
+use fake_responses_api::{API_KEY, FakeResponsesApi, Reply, Scenario};
+use futures_util::StreamExt;
+use homonto::provider::{
+    AzureConfig, AzureProvider, Effort, Input, ModelEvent, Provider, ProviderError,
+};
+use homonto::tool::tools_factory;
+
+pub(crate) const MODEL: &str = "gpt-5-mini";
+
+pub(crate) fn start(replies: impl IntoIterator<Item = Reply>) -> FakeResponsesApi {
+    FakeResponsesApi::start(Scenario::new(replies)).expect("the fake server did not start")
+}
+
+pub(crate) fn provider(server: &FakeResponsesApi) -> AzureProvider {
+    provider_with_key(server, API_KEY)
+}
+
+pub(crate) fn provider_with_key(server: &FakeResponsesApi, api_key: &str) -> AzureProvider {
+    let config = AzureConfig::new(server.url(), api_key.to_owned())
+        .expect("the fake server has an http URL");
+    AzureProvider::new(
+        reqwest::Client::new(),
+        config,
+        "Be brief.".to_owned(),
+        tools_factory::specs(),
+        &[],
+    )
+}
+
+/// Pushes a user message and reads the whole stream: the events, then the error it ended
+/// with, if any.
+pub(crate) async fn answer(
+    provider: &mut AzureProvider,
+    message: &str,
+) -> (Vec<ModelEvent>, Option<ProviderError>) {
+    provider.push(Input::UserMessage(message.to_owned()));
+    let mut events = Vec::new();
+    let mut stream = match provider.stream(MODEL, Effort::Low).await {
+        Ok(stream) => stream,
+        Err(error) => return (events, Some(error)),
+    };
+    while let Some(event) = stream.next().await {
+        match event {
+            Ok(event) => events.push(event),
+            Err(error) => return (events, Some(error)),
+        }
+    }
+    (events, None)
+}

@@ -1,0 +1,89 @@
+[package]
+name = "homonto"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+async-trait = "0.1.92"
+crossterm = { version = "0.29.0", features = ["event-stream", "osc52"] }
+fastrand = { version = "2.5.0", default-features = false, features = ["std"] }
+futures-util = "0.3.34"
+globset = { version = "0.4.22", default-features = false }
+grep-printer = { version = "0.3.2", default-features = false }
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+ignore = "0.4.35"
+ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
+ratatui-textarea = "0.9.4"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
+schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+termcolor = "1.4.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "fs", "io-util", "net", "process"] }
+tree-sitter = "0.27.3"
+tree-sitter-bash = "0.25.1"
+tui-markdown = { version = "0.3.15", default-features = false }
+unicode-truncate = { version = "2.0.1", default-features = false }
+
+[dev-dependencies]
+fake-responses-api = { path = "crates/fake-responses-api" }
+tokio = { version = "1.54.1", features = ["macros", "net", "io-util", "time", "test-util"] }
+tui-test-rs = "0.1.1"
+
+[workspace]
+members = ["crates/fake-responses-api"]
+
+[lints]
+workspace = true
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that ruff and uv both allow as too noisy.
+if_not_else = "allow"
+implicit_hasher = "allow"
+map_unwrap_or = "allow"
+match_same_arms = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+allow_attributes_without_reason = "warn"
+too_many_lines = "warn"
+self_named_module_files = "warn"
+format_push_string = "warn"
+implicit_clone = "warn"
+inefficient_to_string = "warn"
+large_futures = "warn"
+large_types_passed_by_value = "warn"
+needless_pass_by_value = "warn"
+or_fun_call = "warn"
+redundant_clone = "warn"
+trivially_copy_pass_by_ref = "warn"
+indexing_slicing = "warn"
+string_slice = "warn"
+let_underscore_must_use = "warn"
+unreachable = "warn"
+map_err_ignore = "warn"
+fn_params_excessive_bools = "warn"
+allow_attributes = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
+iter_over_hash_type = "warn"
+rc_buffer = "warn"
+wildcard_enum_match_arm = "warn"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "warn"
+unreachable_pub = "warn"
