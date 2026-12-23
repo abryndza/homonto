@@ -1,0 +1,8 @@
+/target
+/log
+.env
+/.reference
+.claude/*
+!.claude/skills/
+mutants.out*
+__pycache__

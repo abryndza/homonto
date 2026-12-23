@@ -1,0 +1,38 @@
+# The look of the recordings: the terminal colors of the "Opinionated Dark" theme from
+# https://github.com/abryndza/tweaks, and no window frame.
+
+[profiles.default.colors]
+background = "#121314"
+foreground = "#C5CAD3"
+cursor = "#C5CAD3"
+black = "#3A404B"
+red = "#F0525F"
+green = "#8FD14F"
+yellow = "#F2C14E"
+blue = "#3D9DF5"
+magenta = "#C162E8"
+cyan = "#2FC0CC"
+white = "#C5CAD3"
+bright_black = "#6B7280"
+bright_red = "#FF6B76"
+bright_green = "#A6E26A"
+bright_yellow = "#FFD166"
+bright_blue = "#5CB0FF"
+bright_magenta = "#D27CF5"
+bright_cyan = "#4FD6E0"
+bright_white = "#FFFFFF"
+
+[recording.style]
+canvas_padding = 0
+
+[recording.style.font]
+family = "'JetBrains Mono', monospace"
+
+[recording.style.window]
+title_bar = false
+
+[recording.style.border]
+radius = 0
+
+[recording.style.shadow]
+enabled = false
