@@ -59,15 +59,8 @@ cargo run
 ./demo.sh
 ```
 
-One command: it builds both programs, starts `fake-responses-api` on a free port with the
-`demo.json` scenario, and runs homonto against it in a fresh temporary folder with a small sample
-project. Type any message and the model streams a long answer, runs `read`, `glob` and `grep` side
-by side, asks before an `edit` and before a `bash` command that writes, and runs a read-only
-`bash` without asking. `Enter` allows, `Esc` refuses. When you quit, the server stops and the
-folder is removed. The tools do run, but only inside that folder.
-
-A refusal ends the answer, and the server doesn't look at what you type, so your next message gets
-the next step of the script, not the first one. After the last step the tour starts again.
+Builds both programs, starts the fake server with a scripted scenario and opens homonto in a
+temporary folder. Type any message and watch the tour. `Enter` allows a question, `Esc` refuses.
 
 ### Without Azure
 
