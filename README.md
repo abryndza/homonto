@@ -6,6 +6,8 @@ tools on its own (files, search, bash) under a permission system.
 A course project, work in progress: the model can read files on its own, and
 edit them and run commands with your approval. The other tools are still to come.
 
+![homonto in action: the model searches and reads files, then asks before editing a file and running a command](docs/media/demo.gif)
+
 ## 📛 Name
 
 *Homonto* comes from the Polish word **chomąto**: the part of a horse's
