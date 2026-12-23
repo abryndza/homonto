@@ -8,6 +8,7 @@ mod grep;
 mod interface;
 mod output;
 mod read;
+mod stop;
 pub mod tools_factory;
 
 pub use interface::{PreparedExecution, Preview, ToolError, ToolExecution, ToolOutput, ToolResult};
