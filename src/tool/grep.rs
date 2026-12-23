@@ -1,7 +1,6 @@
 use std::fmt::{Display, Write as _};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
@@ -15,6 +14,7 @@ use serde::Deserialize;
 use termcolor::NoColor;
 use tokio::task;
 
+use crate::tool::stop::StopOnDrop;
 use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
 
 const MAX_BYTES: usize = 64 * 1024;
@@ -193,7 +193,7 @@ impl PreparedExecution for Grep {
 
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
         let stop = StopOnDrop::default();
-        let stopped = Arc::clone(&stop.0);
+        let stopped = stop.flag();
         let found = task::spawn_blocking(move || self.search(&stopped))
             .await
             .map_err(|error| ToolError::Failed(error.to_string()))??;
@@ -211,16 +211,6 @@ impl PreparedExecution for Grep {
             );
         }
         Ok(())
-    }
-}
-
-/// A blocking task can't be cancelled, so the search checks this between files.
-#[derive(Default)]
-struct StopOnDrop(Arc<AtomicBool>);
-
-impl Drop for StopOnDrop {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
     }
 }
 
@@ -339,7 +329,7 @@ mod tests {
     #[test]
     fn a_dropped_call_stops_the_search() {
         let stop = StopOnDrop::default();
-        let stopped = Arc::clone(&stop.0);
+        let stopped = stop.flag();
 
         drop(stop);
 

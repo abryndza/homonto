@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 use async_trait::async_trait;
 use globset::{GlobBuilder, GlobMatcher};
 use ignore::{DirEntry, WalkBuilder};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use tokio::sync::oneshot;
+use tokio::task;
 
+use crate::tool::stop::StopOnDrop;
 use crate::tool::{Output, PreparedExecution, ToolError, ToolExecution};
 
 const MAX_FILES: usize = 100;
@@ -81,17 +83,15 @@ impl PreparedExecution for PreparedGlob {
     }
 
     async fn execute(self: Box<Self>, output: &mut Output) -> Result<(), ToolError> {
-        let (sender, receiver) = oneshot::channel();
-        tokio::task::spawn_blocking(move || {
-            let result = find(&self.root, &self.matcher, || sender.is_closed());
-            // Fails only when nobody waits for the result any more.
-            drop(sender.send(result));
-        });
-        // `spawn_blocking` can't be stopped from outside: `find` stops when this future is
-        // dropped, since that closes the channel.
-        let found = receiver
-            .await
-            .map_err(|error| ToolError::Failed(format!("the search stopped: {error}")))?;
+        let stop = StopOnDrop::default();
+        let stopped = stop.flag();
+        let found = task::spawn_blocking(move || {
+            find(&self.root, &self.matcher, || {
+                stopped.load(Ordering::Relaxed)
+            })
+        })
+        .await
+        .map_err(|error| ToolError::Failed(error.to_string()))?;
 
         output.push(found.paths.as_bytes());
         if found.is_cut {
