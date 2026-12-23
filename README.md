@@ -53,6 +53,15 @@ cargo run
 `Enter` sends the message, `Shift+Enter` or `Ctrl+J` starts a new line and
 `Ctrl+C` quits.
 
+### Demo without Azure
+
+```sh
+./demo.sh
+```
+
+Builds both programs, starts the fake server with a scripted scenario and opens homonto in a
+temporary folder. Type any message and watch the tour. `Enter` allows a question, `Esc` refuses.
+
 ### Without Azure
 
 `fake-responses-api` is a local server that replays a recorded answer, whatever you

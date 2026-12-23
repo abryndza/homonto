@@ -14,6 +14,7 @@ Converted once by hand (with a throwaway script) from `docs/api-transcripts.md`.
 - `invalid-parameter-400.json`: Transcript 11, JSON reply, status 400 (`invalid_value`).
 - `long-markdown.json`: Transcript 12, 106 events. Long markdown answer.
 - `long-markdown-with-summary.json`: Transcript 13, 560 events. Long markdown answer with a reasoning summary.
+- `demo.json`: made for `./demo.sh`, not from a transcript. 5 replies, events shaped like transcripts 7 and 13, with `wait_ms` pauses so the streaming can be followed: (1) reasoning summary, a long markdown text, then `read`, `glob` and `grep` together; (2) `edit`; (3) a read-only `bash`, which runs without a question; (4) a `bash` that writes, which asks; (5) a short closing text. The tools run for real in the working folder, so the paths are relative and every command stays inside it. A refusal ends the turn, and the server ignores what is sent, so the next message gets the next reply, not the first.
 
 Run one:
 
